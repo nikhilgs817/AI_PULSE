@@ -23,13 +23,19 @@ public sealed class TelemetryReceiver(Storage db,int port) : IAsyncDisposable
     public string Status{get;private set;}="Disabled";
     public async Task Start(CancellationToken ct)
     {
-        if(port is <1 or >65535)return;
+        if(port is <1 or >65535||app!=null)return;
         var builder=WebApplication.CreateSlimBuilder();builder.Logging.ClearProviders();
         builder.WebHost.UseKestrel(o=>{o.Listen(IPAddress.Loopback,port);o.Limits.MaxRequestBodySize=8*1024*1024;o.Limits.RequestHeadersTimeout=TimeSpan.FromSeconds(10);});
         app=builder.Build();app.MapGet("/health",()=>Results.Json(new{service="AIPULSE OTLP/HTTP",store=db.StoreId}));
         app.MapPost("/v1/logs",c=>Receive(c,"logs"));app.MapPost("/v1/traces",c=>Receive(c,"traces"));app.MapPost("/v1/metrics",c=>Receive(c,"metrics"));
         try{await app.StartAsync(ct);Status="Listening on 127.0.0.1:"+port;db.SourceState("OTLP receiver","Ready","Waiting for configured exporters. No exporter traffic means no coverage.");}
-        catch(Exception e){Paths.Log("otlp-start",e);Status="Receiver port unavailable";db.SourceState("OTLP receiver","Error",Status);await app.DisposeAsync();app=null;}
+        catch(Exception e)
+        {
+            var failed=app;app=null;
+            await failed.DisposeAsync();
+            if(e is OperationCanceledException&&ct.IsCancellationRequested)throw;
+            Paths.Log("otlp-start",e);Status="Receiver port unavailable";db.SourceState("OTLP receiver","Error",Status);
+        }
     }
     async Task Receive(HttpContext c,string signal)
     {
@@ -214,5 +220,5 @@ public sealed class TelemetryReceiver(Storage db,int port) : IAsyncDisposable
             }
         }}
     }
-    public async ValueTask DisposeAsync(){if(app!=null){await app.StopAsync();await app.DisposeAsync();}}
+    public async ValueTask DisposeAsync(){if(app!=null){try{await app.StopAsync();}finally{await app.DisposeAsync();}}}
 }

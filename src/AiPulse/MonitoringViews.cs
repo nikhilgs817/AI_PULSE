@@ -10,7 +10,7 @@ public sealed partial class MainWindow
 {
     // ---------------------------------------------------------------- Coverage health card
     string repairNotice = "";
-    bool repairArmed, repairRunning;
+    bool repairRunning;
 
     internal enum Health { Receiving, Waiting, Stale, Broken, Unavailable }
 
@@ -103,13 +103,12 @@ public sealed partial class MainWindow
         }
         if (source == "Persistent Ollama capture" && health is Health.Broken or Health.Stale && OperatingSystem.IsWindows())
         {
-            var repair = Btn(repairRunning ? "Repairing…" : repairArmed ? "Confirm: restarts Ollama" : "Repair capture");
+            var repair = Btn(repairRunning ? "Repairing…" : "Retry capture");
             repair.IsEnabled = !repairRunning;
-            ToolTip.SetTip(repair, "Re-runs Enable-OllamaCapture.ps1 -Repair: stops Ollama's own server and tray (unloading models), parks a restored Ollama startup entry, and restarts the relay with its watchdog.");
+            ToolTip.SetTip(repair, "Makes sure the capture relay is registered and running. If Ollama owns a route, that route stays outside capture until you migrate it with the workload idle.");
             repair.Click += async (_, _) =>
             {
-                if (!repairArmed) { repairArmed = true; RenderBody(); return; }
-                repairArmed = false; repairRunning = true; repairNotice = ""; RenderBody();
+                repairRunning = true; repairNotice = ""; RenderBody();
                 repairNotice = await Task.Run(RunCaptureRepair);
                 repairRunning = false; RenderBody();
             };
@@ -125,16 +124,16 @@ public sealed partial class MainWindow
     {
         string? script = CaptureScript();
         string? app = Environment.ProcessPath;
-        if (script is null || app is null) return "Repair script not found next to AiPulse.exe. Run docs/telemetry/Enable-OllamaCapture.ps1 -Repair -RestartOllama manually.";
+        if (script is null || app is null) return "Find Enable-OllamaCapture.ps1 in the app documentation and run it with -Repair.";
         try
         {
             var psi = new ProcessStartInfo("powershell.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-            foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-App", app, "-DataDir", Paths.Root, "-Repair", "-RestartOllama" }) psi.ArgumentList.Add(arg);
+            foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-App", app, "-DataDir", Paths.Root, "-Repair" }) psi.ArgumentList.Add(arg);
             using var process = Process.Start(psi) ?? throw new IOException("powershell.exe did not start");
             var output = process.StandardOutput.ReadToEndAsync();
             var error = process.StandardError.ReadToEndAsync();
             if (!process.WaitForExit(120_000)) { try { process.Kill(true); } catch (InvalidOperationException) { } return "Repair timed out after 2 minutes. Check logs/app.log."; }
-            if (process.ExitCode == 0) return "Repaired: the relay owns port 11434 again and its watchdog task restarts it if it stops.";
+            if (process.ExitCode == 0) return "Relay retry finished. Check the capture row for current route coverage.";
             Paths.Note("capture-repair", "Repair script exited with code " + process.ExitCode);
             string reason = error.Result.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0 && !l.StartsWith("At ") && !l.StartsWith("+")) ?? "unknown error";
             return "Repair failed: " + (reason.Length > 240 ? reason[..240] : reason);

@@ -1,0 +1,158 @@
+using System.Collections.Immutable;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.VisualTree;
+
+namespace AiPulse;
+
+internal sealed record MetricHistoryLine(string Name,string SensorId,string Color,string? FallbackId=null,double Scale=1,bool OmitWhenEmpty=false);
+internal sealed record HistoryMetric(string Id,string Name,string Device,string Unit,bool HasSamples);
+internal sealed record HistoryPageSnapshot(long Input,long Output,long Cached,ImmutableArray<HistoryMetric> Metrics);
+
+// The UI thread owns the request and only publishes the result of the current request.
+internal sealed class HistoryLoad<T>(SemaphoreSlim lane)
+{
+    CancellationTokenSource? pending;
+    long refreshAfter;
+
+    public void Request(long intervalMilliseconds,Func<CancellationToken,T> read,Action<T> publish,Action failed)
+    {
+        if(pending is not null||Environment.TickCount64<refreshAfter)return;
+        pending=new CancellationTokenSource();
+        _=Run(pending,intervalMilliseconds,read,publish,failed);
+    }
+
+    public void Reset()
+    {
+        var previous=pending;
+        pending=null;
+        refreshAfter=0;
+        previous?.Cancel();
+    }
+
+    async Task Run(CancellationTokenSource request,long intervalMilliseconds,Func<CancellationToken,T> read,Action<T> publish,Action failed)
+    {
+        T result=default!;
+        bool success=false;
+        try
+        {
+            await lane.WaitAsync(request.Token);
+            try
+            {
+                request.CancelAfter(TimeSpan.FromSeconds(15));
+                result=await Task.Run(()=>read(request.Token),request.Token);
+                success=!request.IsCancellationRequested;
+            }
+            finally{lane.Release();}
+        }
+        catch(OperationCanceledException) when(request.IsCancellationRequested){}
+        catch(Exception error){Paths.Log("chart-history",error);}
+        finally
+        {
+            request.Dispose();
+        }
+        if(pending!=request)return;
+        pending=null;
+        refreshAfter=Environment.TickCount64+intervalMilliseconds;
+        if(success)publish(result);
+        else failed();
+    }
+}
+
+internal sealed record MetricHistoryRequest(string Id,Storage Store,long Start,long End,IReadOnlyList<MetricHistoryLine> Lines)
+{
+    public long Duration=>End-Start;
+    public bool SameSelection(MetricHistoryRequest next)=>
+        Id==next.Id&&ReferenceEquals(Store,next.Store)&&Duration==next.Duration&&Lines.SequenceEqual(next.Lines);
+}
+
+internal sealed class MetricHistoryPlot : StackPanel
+{
+    readonly HistoryLoad<ImmutableArray<ChartSeries>> load;
+    readonly WrapPanel legend=new(){Orientation=Orientation.Horizontal,ItemSpacing=16};
+    readonly TrendChart chart;
+    MetricHistoryRequest request;
+    bool light;
+
+    public MetricHistoryPlot(MetricHistoryRequest request,SemaphoreSlim lane,string automationName,string unit,double? maximum,int height,bool light)
+    {
+        this.request=request;
+        this.light=light;
+        load=new(lane);
+        Spacing=6;
+        chart=new TrendChart{Height=height,Unit=unit,MaxValue=maximum};
+        AutomationProperties.SetName(chart,automationName);
+        Children.Add(legend);
+        Children.Add(chart);
+        ClearPlot();
+    }
+
+    public string Id=>request.Id;
+
+    public void UpdateFrom(MetricHistoryPlot next)
+    {
+        bool sameSelection=request.SameSelection(next.request);
+        request=next.request;
+        if(chart.MaxValue!=next.chart.MaxValue)
+        {
+            chart.MaxValue=next.chart.MaxValue;
+            chart.InvalidateVisual();
+        }
+        if(!sameSelection)
+        {
+            load.Reset();
+            ClearPlot();
+        }
+        if(light!=next.light)
+        {
+            light=next.light;
+            ShowLegend(chart.Series);
+        }
+        if(this.IsAttachedToVisualTree())Refresh();
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        Refresh();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        load.Reset();
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    void Refresh()
+    {
+        var selected=request;
+        load.Request(selected.Duration<=86400?15_000:60_000,
+            ct=>selected.Store.ReadMetricHistory(selected.Start,selected.End,selected.Lines,ct),
+            series=>Show(selected,series,"Collecting history…"),
+            ()=>{chart.EmptyMessage="History is temporarily unavailable";chart.InvalidateVisual();});
+    }
+
+    void ClearPlot()=>Show(request,request.Lines.Select(line=>new ChartSeries(line.Name,ImmutableArray<MetricPoint>.Empty,line.Color)).ToImmutableArray(),"Loading history…");
+
+    void Show(MetricHistoryRequest window,ImmutableArray<ChartSeries> series,string emptyMessage)
+    {
+        chart.Series=series;
+        chart.WindowStart=window.Start;
+        chart.WindowEnd=window.End;
+        chart.ExpectedIntervalSeconds=Storage.HistoryBucket(window.Start,window.End);
+        chart.EmptyMessage=emptyMessage;
+        chart.InvalidateVisual();
+        if(legend.Children.Count==series.Length&&legend.Children.Cast<TextBlock>().Select(item=>item.Text).SequenceEqual(series.Select(item=>"● "+item.Name)))return;
+        ShowLegend(series);
+    }
+
+    void ShowLegend(IReadOnlyList<ChartSeries> series)
+    {
+        legend.Children.Clear();
+        foreach(var item in series)
+            legend.Children.Add(new TextBlock{Text="● "+item.Name,FontSize=11,Foreground=Brush.Parse(MainWindow.ThemeInk(item.Color,light))});
+    }
+}

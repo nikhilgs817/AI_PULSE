@@ -109,7 +109,7 @@ public sealed partial class MainWindow : Window
             int exitIndex=Array.IndexOf(Program.Arguments,"--exit-after");if(exitIndex>=0&&Program.Arguments.Length>exitIndex+1&&int.TryParse(Program.Arguments[exitIndex+1],out int seconds)){await Task.Delay(Math.Clamp(seconds,1,3600)*1000);Quit();}
         };
         KeyDown+=(_,e)=>{if(e.Key==Key.D&&e.KeyModifiers.HasFlag(KeyModifiers.Control))ToggleMode();if(e.Key==Key.Q&&e.KeyModifiers.HasFlag(KeyModifiers.Control))Quit();};
-        ApplyWindowLayout();timer.Tick+=(_,_)=>TimerTick();timer.Start();Closed+=(_,_)=>{fleet?.Dispose();assistantRequest?.Cancel();assistant.Dispose();};Refresh();
+        ApplyWindowLayout();timer.Tick+=(_,_)=>TimerTick();timer.Start();Closed+=(_,_)=>{timer.Stop();StopHistoryPage();fleet?.Dispose();assistantRequest?.Cancel();assistant.Dispose();};Refresh();
     }
     void FinishCompactMove()
     {
@@ -198,6 +198,10 @@ public sealed partial class MainWindow : Window
         if(rebuilding)return;rebuilding=true;
         try
         {
+            bool hostPage=page is not ("Settings" or "Cluster" or "Disk" or "Drive");
+            bool fleetOverview=fleet!=null&&fleet.SelectedHost=="";
+            bool waitingForHost=fleet!=null&&fleet.SelectedMonitor?.RemoteSnapshot==null;
+            if(localService.Settings.Compact||page!="History"||fleetOverview||waitingForHost)StopHistoryPage();
             if(localService.Settings.Compact)
             {
                 if(compactMovePointer!=null)return;
@@ -213,7 +217,7 @@ public sealed partial class MainWindow : Window
                 bool collapsed=localService.Settings.SidebarCollapsed;
                 var layout=new Grid{ColumnDefinitions=new ColumnDefinitions(collapsed?"60,*":"174,*")};var nav=new StackPanel{Spacing=6,Margin=new Thickness(8,14)};
                 var collapse=Btn(collapsed?"»":"«  Collapse menu");ToolTip.SetTip(collapse,collapsed?"Expand menu":"Collapse menu");Avalonia.Automation.AutomationProperties.SetName(collapse,collapsed?"Expand menu":"Collapse menu");collapse.Click+=(_,_)=>{localService.Settings.SidebarCollapsed=!collapsed;Paths.Save(localService.Settings);layoutPage=null;RenderBody();};nav.Children.Add(collapse);
-                foreach(var item in new[]{"Overview","Hardware","Sensors","Models","Agents","Token","History","Alerts","Disk","Drive","Settings"})
+                foreach(var item in new[]{"Overview","Hardware","Sensors","Cluster","Models","Agents","Token","History","Alerts","Disk","Drive","Settings"})
                 {
                     var contents=new StackPanel{Orientation=Orientation.Horizontal,Spacing=12};contents.Children.Add(NavIcon(item));if(!collapsed)contents.Children.Add(Text(item,13));
                     var b=new Button{Content=contents,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Left,Padding=new Thickness(12,12),Cursor=new Cursor(StandardCursorType.Hand),Background=Paint("#1c283b","#e4edf9")};
@@ -236,7 +240,13 @@ public sealed partial class MainWindow : Window
                 footerActions.Content=overview?OverviewFooterActions():null;
                 footerActions.Tag=RequestedThemeVariant;
             }
-            Reconciler.Show(scroller!,fleet!=null&&page is not ("Settings" or "Disk" or "Drive")&&fleet.SelectedHost==""?FleetOverview():fleet!=null&&page is not ("Settings" or "Disk" or "Drive")&&fleet.SelectedMonitor?.RemoteSnapshot==null?Message("Waiting for host",SelectedHostLabel()):page switch{"Overview"=>Overview(),"Hardware"=>HardwarePage(),"Sensors"=>SensorsPage(),"Models"=>ModelsPage(),"Agents"=>AgentsPage(),"Token"=>TokenPage(),"History"=>HistoryPage(),"Alerts"=>AlertsPage(),"Disk"=>DiskPage(),"Drive"=>DrivePage(),_=>SettingsPage()});scroller.Offset=offset;
+            var content=hostPage&&fleetOverview?FleetOverview():hostPage&&waitingForHost?Message("Waiting for host",SelectedHostLabel()):page switch
+            {
+                "Overview"=>Overview(),"Hardware"=>HardwarePage(),"Sensors"=>SensorsPage(),"Cluster"=>ClusterPage(),
+                "Models"=>ModelsPage(),"Agents"=>AgentsPage(),"Token"=>TokenPage(),"History"=>HistoryPage(),
+                "Alerts"=>AlertsPage(),"Disk"=>DiskPage(),"Drive"=>DrivePage(),_=>SettingsPage()
+            };
+            Reconciler.Show(scroller!,content);scroller!.Offset=offset;
             if(entering)Motion.Enter(scroller);
         }
         catch(Microsoft.Data.Sqlite.SqliteException e)when(e.SqliteErrorCode is 11 or 26){ShowDatabaseError();}
@@ -262,6 +272,7 @@ public sealed partial class MainWindow : Window
             "Overview"=>"M2,2 H8 V8 H2 Z M12,2 H18 V8 H12 Z M2,12 H8 V18 H2 Z M12,12 H18 V18 H12 Z",
             "Hardware"=>"M5,5 H15 V15 H5 Z M8,1 V5 M12,1 V5 M8,15 V19 M12,15 V19 M1,8 H5 M1,12 H5 M15,8 H19 M15,12 H19",
             "Sensors"=>"M1,10 H5 L8,3 L12,17 L15,10 H19",
+            "Cluster"=>"M6,2 H14 V7 H6 Z M2,12 H8 V18 H2 Z M12,12 H18 V18 H12 Z M10,7 V10 M5,12 V10 H15 V12",
             "Models"=>"M10,1 L19,6 L10,11 L1,6 Z M1,10 L10,15 L19,10 M1,14 L10,19 L19,14",
             "Agents"=>"M4,6 H16 V16 H4 Z M10,2 V6 M7,10 H8 M12,10 H13 M7,13 H13 M1,9 V13 M19,9 V13",
             "Token"=>"M10,1 L18,5 V15 L10,19 L2,15 V5 Z M6,7 H14 M10,7 V14",

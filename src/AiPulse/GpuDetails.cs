@@ -54,27 +54,40 @@ public static class GpuDetails
         return tool == "" ? null : tool;
     }
 
-    static string? Run(string arguments)
+    static async Task<string?> Run(string arguments,CancellationToken ct)
     {
         if (Tool() is not { } path) return null;
+        ct.ThrowIfCancellationRequested();
         try
         {
             using var process = Process.Start(new ProcessStartInfo(path, arguments) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true });
             if (process == null) return null;
-            var output = process.StandardOutput.ReadToEndAsync();
-            if (!process.WaitForExit(3000)) { try { process.Kill(); } catch (InvalidOperationException) { } return null; }
-            return process.ExitCode == 0 ? output.Result : null;
+            using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);
+            deadline.CancelAfter(TimeSpan.FromSeconds(3));
+            var output=process.StandardOutput.ReadToEndAsync(deadline.Token);
+            var errors=process.StandardError.ReadToEndAsync(deadline.Token);
+            try
+            {
+                await Task.WhenAll(process.WaitForExitAsync(deadline.Token),output,errors);
+                return process.ExitCode==0?await output:null;
+            }
+            catch(OperationCanceledException)
+            {
+                try{process.Kill();}catch(InvalidOperationException){}
+                ct.ThrowIfCancellationRequested();
+                return null;
+            }
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException) { return null; }
     }
 
     /// <summary>Returns null values when nvidia-smi is missing or does not answer within 3 seconds.</summary>
-    public static (List<GpuProcess>? Processes, GpuThrottle? Throttle) Read()
+    public static async Task<(List<GpuProcess>? Processes,GpuThrottle? Throttle)> ReadAsync(CancellationToken ct)
     {
         if (Tool() == null) return (null, null);
-        var processes = Run("--query-compute-apps=pid,process_name,used_memory --format=csv,noheader,nounits") is { } p ? ParseProcesses(p) : null;
-        var throttle = Run("--query-gpu=clocks_throttle_reasons.active --format=csv,noheader") is { } t ? ParseThrottle(t)
-            : Run("--query-gpu=clocks_event_reasons.active --format=csv,noheader") is { } e ? ParseThrottle(e) : null;
+        var processes = await Run("--query-compute-apps=pid,process_name,used_memory --format=csv,noheader,nounits",ct) is { } p ? ParseProcesses(p) : null;
+        var throttle = await Run("--query-gpu=clocks_throttle_reasons.active --format=csv,noheader",ct) is { } t ? ParseThrottle(t)
+            : await Run("--query-gpu=clocks_event_reasons.active --format=csv,noheader",ct) is { } e ? ParseThrottle(e) : null;
         return (processes, throttle);
     }
 }

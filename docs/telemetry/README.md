@@ -18,7 +18,7 @@ For Windows default-port capture, quit AIPULSE with Ctrl+Q and run the supplied 
 & '.\docs\telemetry\Enable-OllamaCapture.ps1' -App '.\AiPulse.exe' -RestartOllama
 ```
 
-The setup is per user, requires installed Ollama, restarts its processes and unloads resident models. It preserves model files and the original startup shortcut/settings in the **local data folder**. It starts the relay at sign-in and gives only the managed backend a process-scoped `OLLAMA_HOST=127.0.0.1:11436`. Clients keep their ordinary 11434 address. Launch AIPULSE again to import captured metadata. Do not point clients to 11436 or independently start the Ollama tray while capture owns its ports.
+The setup is per user, requires installed Ollama, restarts its processes and unloads resident models. It preserves model files and the original startup shortcut/settings in the **local data folder**. It starts the relay at sign-in and gives only the managed backend a process-scoped `OLLAMA_HOST=127.0.0.1:11436`. Clients keep their ordinary 11434 address. The app checks that IPv4 and IPv6 loopback reach one relay and a ready private backend. A conflicting direct listener stays available and appears as partial coverage. Launch AIPULSE again to import captured metadata. Keep clients on port 11434 while using default-port capture.
 
 To restore the original Ollama startup, quit AIPULSE and run the same command with `-Disable -RestartOllama`. Original startup configuration and retained usage are preserved. The relay owns its backend process: stopping/replacing the relay requires an idle workload and one backend restart. For upgrades, quit the dashboard, disable capture with the old setup, install the update and re-enable it. Do not copy over running relay binaries.
 
@@ -108,7 +108,7 @@ Every request through the relay or gateway records time to first token (TTFT), a
 
 ## Coverage health and repair
 
-**Token** and **Alerts** start with a coverage card: each source is *Receiving*, *Waiting for traffic*, *Stale*, *Broken* or *Not available*. **Repair capture** re-runs `Enable-OllamaCapture.ps1 -Repair -RestartOllama`. It stops Ollama's own server and tray (which unloads models), parks a startup entry that an Ollama update restored, and restarts the relay. Both enable and repair register a per-user **AIPULSE Usage Relay Watchdog** task that relaunches the relay every 5 minutes if it stopped. The relay now restarts its Ollama backend with back-off instead of exiting. Backend request and error lines go to `relay/ollama-backend.log`; the **Ollama request log** source compares that log (and Ollama's own `server.log`) with captured usage to show requests that bypassed capture.
+**Token** and **Alerts** show the status and last observation for each source. **Retry capture** runs `Enable-OllamaCapture.ps1 -Repair` to start the relay and re-register its watchdog. An occupied loopback route stays outside capture. After Ollama jobs finish, run `Enable-OllamaCapture.ps1 -Repair -RestartOllama` to migrate a listener and park any restored Ollama startup entry. Both enable and repair register a per-user **AIPULSE Usage Relay Watchdog** task that relaunches the relay every 5 minutes if it stopped. The relay retries missing addresses and restarts an exited managed backend with back-off. Backend request and error lines go to `relay/ollama-backend.log`. The **Ollama request log** source compares those logs and Ollama's own server logs with captured usage to show requests that bypassed capture.
 
 ## Lab sessions
 

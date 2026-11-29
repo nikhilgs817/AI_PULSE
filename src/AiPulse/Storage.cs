@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.Data.Sqlite;
 using System.Text.Json;
 
@@ -7,6 +8,7 @@ public sealed partial class Storage : IDisposable
 {
     readonly object gate=new();
     readonly SqliteConnection db;
+    readonly string databasePath;
     readonly object backupGate=new();
     int retentionDays=90;
     public int RetentionDays {get=>Volatile.Read(ref retentionDays);set=>Volatile.Write(ref retentionDays,Math.Clamp(value,7,365));}
@@ -15,7 +17,8 @@ public sealed partial class Storage : IDisposable
         RetentionDays=retentionDays;
         Replication=replication;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=Path.GetFullPath(path),Pooling=false}.ToString());
+        databasePath=Path.GetFullPath(path);
+        db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=databasePath,Pooling=false}.ToString());
         try
         {
         db.Open();
@@ -44,9 +47,11 @@ public sealed partial class Storage : IDisposable
         }
         catch{db.Dispose();throw;}
     }
-    SqliteCommand Command(string sql,params object?[] values)
+    SqliteCommand Command(string sql,params object?[] values)=>Command(db,null,sql,values);
+    static SqliteCommand Command(SqliteConnection connection,SqliteTransaction? transaction,string sql,params object?[] values)
     {
-        var c=db.CreateCommand();c.CommandText=sql;
+        var c=connection.CreateCommand();c.CommandText=sql;
+        if(transaction is not null)c.Transaction=transaction;
         for(int i=0;i<values.Length;i++) c.Parameters.AddWithValue("@p"+i,values[i]??DBNull.Value);
         return c;
     }
@@ -95,7 +100,13 @@ public sealed partial class Storage : IDisposable
     }
     public (long Input,long Output,long Cached,long Requests) Totals(long since)
     {
-        lock(gate){using var c=Command("SELECT coalesce(sum(input),0),coalesce(sum(output),0),coalesce(sum(cached),0),count(*) FROM usage WHERE time>=@p0 AND source NOT LIKE '%OTLP%'",since);using var r=c.ExecuteReader();r.Read();return(r.GetInt64(0),r.GetInt64(1),r.GetInt64(2),r.GetInt64(3));}
+        lock(gate)return Totals(db,null,since);
+    }
+    static (long Input,long Output,long Cached,long Requests) Totals(SqliteConnection connection,SqliteTransaction? transaction,long since)
+    {
+        using var command=Command(connection,transaction,"SELECT coalesce(sum(input),0),coalesce(sum(output),0),coalesce(sum(cached),0),count(*) FROM usage WHERE time>=@p0 AND source NOT LIKE '%OTLP%'",since);
+        using var reader=command.ExecuteReader();reader.Read();
+        return(reader.GetInt64(0),reader.GetInt64(1),reader.GetInt64(2),reader.GetInt64(3));
     }
     public (string Model,double Rate,long Time)? LatestOllamaDecode(long since,long now)
     {
@@ -153,41 +164,91 @@ public sealed partial class Storage : IDisposable
         }
     }
     public static long HistoryBucket(long since,long end)=>end-since>7*86400?3600:end-since>86400?300:60;
-    internal List<(string Id,string Name,string Device,string Unit,bool HasSamples)> HistoryMetrics()
+    SqliteConnection OpenReadConnection()
     {
-        lock(gate)
+        var connection=new SqliteConnection(new SqliteConnectionStringBuilder
         {
-            using var command=Command("""
+            DataSource=databasePath, Mode=SqliteOpenMode.ReadOnly, Pooling=false, DefaultTimeout=2
+        }.ToString());
+        try{connection.Open();return connection;}
+        catch{connection.Dispose();throw;}
+    }
+    T ReadHistorySnapshot<T>(CancellationToken cancellation,Func<SqliteConnection,SqliteTransaction,T> read)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        using var connection=OpenReadConnection();
+        SQLitePCL.raw.sqlite3_progress_handler(connection.Handle!,1000,state=>((CancellationToken)state).IsCancellationRequested?1:0,cancellation);
+        try
+        {
+            using var transaction=connection.BeginTransaction(deferred:true);
+            var result=read(connection,transaction);
+            cancellation.ThrowIfCancellationRequested();
+            return result;
+        }
+        catch(SqliteException) when(cancellation.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(cancellation);
+        }
+    }
+    internal HistoryPageSnapshot ReadHistoryPage(long since,long end,CancellationToken cancellation)
+    {
+        long retentionStart=end-RetentionDays*86400L;
+        return ReadHistorySnapshot(cancellation,(connection,transaction)=>
+        {
+            var totals=Totals(connection,transaction,Math.Max(since,retentionStart));
+            using var command=Command(connection,transaction,"""
                 SELECT id,name,device,unit,EXISTS(
                     SELECT 1 FROM minute_metrics AS m WHERE m.id=s.id AND m.time>=@p0
                 ) FROM sensors AS s ORDER BY name,device,id
-                """,J.Now-RetentionDays*86400L);
+                """,retentionStart);
             using var reader=command.ExecuteReader();
-            var metrics=new List<(string,string,string,string,bool)>();
+            var metrics=ImmutableArray.CreateBuilder<HistoryMetric>();
             while(reader.Read())
-                metrics.Add((reader.GetString(0),reader.GetString(1),reader.GetString(2),reader.GetString(3),reader.GetBoolean(4)));
-            return metrics;
-        }
+            {
+                cancellation.ThrowIfCancellationRequested();
+                metrics.Add(new(reader.GetString(0),reader.GetString(1),reader.GetString(2),reader.GetString(3),reader.GetBoolean(4)));
+            }
+            return new HistoryPageSnapshot(totals.Input,totals.Output,totals.Cached,metrics.ToImmutable());
+        });
+    }
+    internal ImmutableArray<ChartSeries> ReadMetricHistory(long since,long end,IReadOnlyList<MetricHistoryLine> lines,CancellationToken cancellation)
+    {
+        since=Math.Max(since,end-RetentionDays*86400L);
+        return ReadHistorySnapshot(cancellation,(connection,transaction)=>
+        {
+            var series=ImmutableArray.CreateBuilder<ChartSeries>(lines.Count);
+            foreach(var line in lines)
+            {
+                var points=ReadHistory(connection,transaction,line.SensorId,since,end,line.FallbackId,line.Scale,cancellation);
+                if(!line.OmitWhenEmpty||points.Length>0)series.Add(new(line.Name,points,line.Color));
+            }
+            return series.ToImmutable();
+        });
     }
     public List<MetricPoint> History(string id,long since,long? until=null,string? fallbackId=null)
     {
-        lock(gate)
+        lock(gate)return ReadHistory(db,null,id,since,until??J.Now,fallbackId,1,CancellationToken.None).ToList();
+    }
+    static ImmutableArray<MetricPoint> ReadHistory(SqliteConnection connection,SqliteTransaction? transaction,string id,long since,long end,string? fallbackId,double scale,CancellationToken cancellation)
+    {
+        long bucket=HistoryBucket(since,end);
+        const string primary="SELECT time,total,count,minimum,maximum FROM minute_metrics WHERE id=@p0 AND time BETWEEN @p1 AND @p3";
+        const string fallback="""
+             UNION ALL SELECT time,total,count,minimum,maximum FROM minute_metrics AS alternate
+             WHERE id=@p4 AND time BETWEEN @p1 AND @p3 AND NOT EXISTS (
+                 SELECT 1 FROM minute_metrics WHERE id=@p0 AND time=alternate.time)
+             """;
+        var source=fallbackId is null?primary:primary+" "+fallback;
+        var sql=$"SELECT max(@p1,time/@p2*@p2),sum(total)/sum(count),min(minimum),max(maximum) FROM ({source}) GROUP BY time/@p2 ORDER BY time/@p2";
+        using var command=fallbackId is null?Command(connection,transaction,sql,id,since,bucket,end):Command(connection,transaction,sql,id,since,bucket,end,fallbackId);
+        using var reader=command.ExecuteReader();
+        var rows=ImmutableArray.CreateBuilder<MetricPoint>();
+        while(reader.Read())
         {
-            long end=until??J.Now,bucket=HistoryBucket(since,end);
-            const string primary="SELECT time,total,count,minimum,maximum FROM minute_metrics WHERE id=@p0 AND time BETWEEN @p1 AND @p3";
-            const string fallback="""
-                 UNION ALL SELECT time,total,count,minimum,maximum FROM minute_metrics AS alternate
-                 WHERE id=@p4 AND time BETWEEN @p1 AND @p3 AND NOT EXISTS (
-                     SELECT 1 FROM minute_metrics WHERE id=@p0 AND time=alternate.time)
-                 """;
-            var source=fallbackId is null?primary:primary+" "+fallback;
-            var sql=$"SELECT max(@p1,time/@p2*@p2),sum(total)/sum(count),min(minimum),max(maximum) FROM ({source}) GROUP BY time/@p2 ORDER BY time/@p2";
-            using var command=fallbackId is null?Command(sql,id,since,bucket,end):Command(sql,id,since,bucket,end,fallbackId);
-            using var reader=command.ExecuteReader();
-            var rows=new List<MetricPoint>();
-            while(reader.Read())rows.Add(new(reader.GetInt64(0),reader.GetDouble(1),reader.GetDouble(2),reader.GetDouble(3)));
-            return rows;
+            cancellation.ThrowIfCancellationRequested();
+            rows.Add(new(reader.GetInt64(0),reader.GetDouble(1)*scale,reader.GetDouble(2)*scale,reader.GetDouble(3)*scale));
         }
+        return rows.ToImmutable();
     }
     public (long Offset,string State) Checkpoint(string path)
     {

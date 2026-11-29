@@ -1,4 +1,4 @@
-using System.Text.Json;
+using System.Collections.Concurrent;
 
 namespace AiPulse;
 
@@ -19,10 +19,16 @@ public sealed class MonitorService : IDisposable
     public List<Reading> Readings {get;private set;}=[];
     public long LastSample{get;private set;}
     public string Health{get;private set;}="Starting";
+    public sealed record CollectorStatus(string Name,long LastCompleted,long NextAttempt,string? LastError);
+    readonly ConcurrentDictionary<string,CollectorStatus> collectors=new();
+    public IReadOnlyList<CollectorStatus> CollectorHealth=>collectors.Values.OrderBy(s=>s.Name).ToArray();
     readonly CancellationTokenSource stop=new();
-    Task? hardwareTask,modelTask,agentTask,metricsTask;
+    readonly List<Task> workers=[];
     Task<string?>? backupTask;
-    readonly object backupRequests=new();
+    readonly object lifetime=new();
+    bool started,disposed;
+    volatile Hardware.WindowsSample? windowsSample;
+    internal Func<IWindowsSensors> OpenWindowsSensors {get;init;}=WindowsSensorFactory.Create;
     readonly Dictionary<string,long> breaches=[];
     public bool IsRemote {get;}
     public bool RemoteLive {get;private set;}
@@ -38,9 +44,11 @@ public sealed class MonitorService : IDisposable
     public List<GpuProcess> GpuProcesses { get; private set; } = [];
     /// <summary>Current NVIDIA clock throttle reasons, or null when nvidia-smi is unavailable.</summary>
     public GpuThrottle? GpuThrottle { get; private set; }
-    long gpuDetailsRead;
+    readonly int? relayPort;
     public List<ProcessInfo> Processes=>RemoteSnapshot?.Processes??Hardware?.Processes??[];
     public List<AgentResource> AgentApps=>RemoteSnapshot?.AgentApps??Hardware?.AgentApps??[];
+    public List<AgentProcess> OllamaRunners=>
+        DateTime.UtcNow-ProcessSampleTime<=TimeSpan.FromSeconds(15)?AgentResources.OllamaRunners(AgentApps):[];
     public DateTime ProcessSampleTime=>IsRemote&&!RemoteLive?default:RemoteSnapshot?.ProcessSampleTime??Hardware?.ProcessSampleTime??default;
     public int UnreadableProcesses=>RemoteSnapshot?.UnreadableProcesses??Hardware?.UnreadableProcesses??0;
     public string AgentStatus=>RemoteSnapshot?.AgentStatus??Agents.Status;
@@ -49,8 +57,10 @@ public sealed class MonitorService : IDisposable
     {
         Settings=settings;IsRemote=remote;Store=new(database??Paths.Database,settings.RetentionDays,replication);
         Agents=new(Store,settings.UsageRoots,OperatingSystem.IsWindows()&&System.Security.Principal.WindowsIdentity.GetCurrent().IsSystem?new MetadataAccess(metadataUserSid??""):null);
-        Gateway=new(Store,Ollama,settings,relayPort:remote?null:UsageRelay.ConfiguredPort());
-        Telemetry=new(Store,settings.TelemetryPort);Relay=new(Store);
+        relayPort=remote?null:UsageRelay.ConfiguredPort();
+        Relay=new(Store);
+        Gateway=new(Store,Ollama,settings,relayPort:relayPort,relay:Relay);
+        Telemetry=new(Store,settings.TelemetryPort);
     }
     public void ApplySnapshot(HostSnapshot snapshot,bool live)
     {
@@ -64,39 +74,103 @@ public sealed class MonitorService : IDisposable
     }
     public void Start()
     {
-        if(IsRemote)return;
-        if(Settings.MetricsPilotPort is >0 and <=65535)metricsTask=MetricsPilot.Run(this,Settings.MetricsPilotPort,stop.Token);
-        hardwareTask=Task.Run(async()=>
+        lock(lifetime)
         {
-            try{Hardware=new Hardware();}catch(Exception e){Paths.Log("collector-start",e);Health="Hardware collector unavailable";return;}
-            long maintenance=0;
-            while(!stop.IsCancellationRequested)
+            if(IsRemote||started||disposed)return;
+            started=true;
+            Hardware=new Hardware(useDriverMetrics:false,windowsSensorsInline:false);
+            var ct=stop.Token;
+            StartPoll("collector",2,SampleHardware);
+            if(OperatingSystem.IsWindows())
+            {
+                // Native drivers can stall. This reader owns its handles and only publishes readings in memory.
+                // Shutdown can leave it to finish without leaving a database writer behind.
+                _=Task.Run(async()=>
+                {
+                    try
+                    {
+                        using var reader=new Hardware(useDriverMetrics:true,windowsSensorsInline:true,openWindowsSensors:OpenWindowsSensors);
+                        await Poll("windows-sensors",2,token=>
+                        {
+                            var readings=reader.SampleWindows(token);
+                            token.ThrowIfCancellationRequested();
+                            windowsSample=readings;
+                            return Task.CompletedTask;
+                        },ct);
+                    }
+                    catch(Exception e){Paths.Log("windows-sensors",e);}
+                });
+            }
+            RunPoll("ollama-gateway",60,Gateway.Start);
+            RunPoll("otlp-receiver",60,Telemetry.Start);
+            RunPoll("relay-poll",8,Relay.Poll);
+            RunPoll("model-discovery",4,async token=>
+            {
+                await Ollama.Poll(Settings,token,relayPort,Relay.Runtime);
+                token.ThrowIfCancellationRequested();
+                long now=J.Now;Residency.Observe(Ollama.Models,Ollama.Status,now);Residency.Report(Store,Ollama.Models,now);
+            });
+            RunPoll("vllm-metrics",4,token=>Settings.VllmEndpoints.Count==0?Task.CompletedTask:Vllm.Poll(Settings.VllmEndpoints.ToArray(),Store,token));
+            RunPoll("gpu-details",10,async token=>
+            {
+                var (processes,throttle)=await GpuDetails.ReadAsync(token);GpuProcesses=processes??[];GpuThrottle=throttle;
+            });
+            long logReport=0;
+            StartPoll("ollama-server-log",4,token=>
+            {
+                ServerLog.Poll(token);
+                if(J.Now-logReport>=30){ServerLog.Report(Store,J.Now);logReport=J.Now;}
+            });
+            StartPoll("agent-import",8,token=>{if(Settings.ReadAgentUsage)Agents.Poll(token);});
+            StartPoll("maintenance",3600,token=>{Store.Retain(J.Now);EnsureBackup();},initialDelay:5);
+            if(Settings.MetricsPilotPort is >0 and <=65535)
+                workers.Add(Task.Run(()=>MetricsPilot.Run(this,Settings.MetricsPilotPort,ct)));
+
+            void RunPoll(string name,int interval,Func<CancellationToken,Task> work,int initialDelay=0)=>
+                workers.Add(Task.Run(()=>Poll(name,interval,work,ct,initialDelay)));
+            void StartPoll(string name,int interval,Action<CancellationToken> work,int initialDelay=0)=>
+                RunPoll(name,interval,token=>{work(token);return Task.CompletedTask;},initialDelay);
+        }
+    }
+    async Task Poll(string name,int interval,Func<CancellationToken,Task> work,CancellationToken ct,int initialDelay=0)
+    {
+        var status=new CollectorStatus(name,0,J.Now+initialDelay,null);
+        collectors[name]=status;
+        try
+        {
+            if(initialDelay>0)await Task.Delay(TimeSpan.FromSeconds(initialDelay),ct);
+            while(!ct.IsCancellationRequested)
             {
                 try
                 {
-                    var raw=Hardware.Sample();
-                    if(J.Now-SensorBridge.LastSeen<8){var deeper=SensorBridge.Readings.Where(r=>r.Value.HasValue).ToList();raw.RemoveAll(r=>deeper.Any(d=>d.Id==r.Id));raw.AddRange(deeper);}
-                    var rows=raw.GroupBy(r=>r.Id).Select(g=>g.First()).ToList();long sampled=J.Now;Store.Sample(sampled,rows);Readings=rows;LastSample=sampled;Health=Hardware.Status;
-                    CheckAlerts();
-                    if(J.Now-maintenance>3600){Store.Retain(J.Now);maintenance=J.Now;EnsureBackup();}
-                }catch(Exception e){Paths.Log("collector",e);Health="Collector error · check diagnostics";}
-                try{await Task.Delay(2000,stop.Token);}catch(OperationCanceledException){}
+                    await work(ct);
+                    status=status with{LastCompleted=J.Now};
+                }
+                catch(OperationCanceledException)when(ct.IsCancellationRequested){break;}
+                catch(Exception e)
+                {
+                    if(name=="collector")Health="Collector error · check diagnostics";
+                    status=status with{LastError=e.GetType().Name};Paths.Log(name,e);
+                }
+                status=status with{NextAttempt=J.Now+interval};
+                collectors[name]=status;
+                await Task.Delay(TimeSpan.FromSeconds(interval),ct);
             }
-        });
-        modelTask=Task.Run(async()=>
+        }
+        catch(OperationCanceledException)when(ct.IsCancellationRequested){}
+    }
+    void SampleHardware(CancellationToken ct)
+    {
+        var raw=Hardware.Sample(windowsSample,ct);
+        if(J.Now-SensorBridge.LastSeen<8)
         {
-            await Gateway.Start(stop.Token);var gatewayRetry=DateTime.UtcNow.AddSeconds(30);long logReport=0;
-            while(!stop.IsCancellationRequested)
-            {
-                // A held gateway port is usually another AI Pulse window; retry slowly instead of every poll.
-                try{if(!Gateway.Status.StartsWith("Listening")&&DateTime.UtcNow>=gatewayRetry){await Gateway.Start(stop.Token);gatewayRetry=DateTime.UtcNow.AddSeconds(60);}await Ollama.Poll(Settings,stop.Token);if(!IsRemote){Residency.Observe(Ollama.Models,Ollama.Status,J.Now);Residency.Report(Store,Ollama.Models,J.Now);}}catch(Exception e){Paths.Log("model-discovery",e);}
-                if(!IsRemote&&J.Now-gpuDetailsRead>=10){gpuDetailsRead=J.Now;try{var (processes,throttle)=await Task.Run(GpuDetails.Read,stop.Token);GpuProcesses=processes??[];GpuThrottle=throttle;}catch(Exception e)when(e is not OperationCanceledException){Paths.Log("gpu-details",e);}}
-                if(!IsRemote&&Settings.VllmEndpoints.Count>0)try{await Vllm.Poll(Settings.VllmEndpoints,Store,stop.Token);}catch(OperationCanceledException)when(stop.IsCancellationRequested){}catch(Exception e){Paths.Log("vllm-metrics",e);}
-                if(!IsRemote)try{ServerLog.Poll();if(J.Now-logReport>=30){ServerLog.Report(Store,J.Now);logReport=J.Now;}}catch(Exception e){Paths.Log("ollama-server-log",e);}
-                try{await Task.Delay(4000,stop.Token);}catch(OperationCanceledException){}
-            }
-        });
-        agentTask=Task.Run(async()=>{await Telemetry.Start(stop.Token);while(!stop.IsCancellationRequested){try{await Relay.Poll(stop.Token);}catch(Exception e){Paths.Log("relay-poll",e);}try{if(Settings.ReadAgentUsage)Agents.Poll();}catch(Exception e){Paths.Log("agent-import",e);}try{await Task.Delay(8000,stop.Token);}catch(OperationCanceledException){}}});
+            var deeper=SensorBridge.Readings.Where(r=>r.Value.HasValue).ToList();
+            raw.RemoveAll(r=>deeper.Any(d=>d.Id==r.Id));raw.AddRange(deeper);
+        }
+        var rows=raw.DistinctBy(r=>r.Id).ToList();
+        ct.ThrowIfCancellationRequested();
+        long sampled=J.Now;Store.Sample(sampled,rows);Readings=rows;LastSample=sampled;Health=Hardware.Status;
+        CheckAlerts();
     }
     public double? Value(string id)=>Readings.FirstOrDefault(r=>r.Id==id)?.Value;
     long budgetChecked;
@@ -126,8 +200,9 @@ public sealed class MonitorService : IDisposable
     }
     public Task<string?> BackupNow()
     {
-        lock(backupRequests)
+        lock(lifetime)
         {
+            if(disposed)return Task.FromResult<string?>(null);
             if(backupTask is {IsCompleted:false})return backupTask;
             return backupTask=Task.Run(()=>
             {
@@ -145,9 +220,17 @@ public sealed class MonitorService : IDisposable
     }
     public void Dispose()
     {
-        stop.Cancel();try{Task.WaitAll(new[]{hardwareTask,modelTask,agentTask,metricsTask,backupTask}.Where(x=>x!=null).Cast<Task>().ToArray(),6000);}catch{}
-        try{Gateway.DisposeAsync().AsTask().Wait(2000);}catch{}
-        try{Telemetry.DisposeAsync().AsTask().Wait(2000);}catch{}
+        Task[] pending;
+        lock(lifetime)
+        {
+            if(disposed)return;
+            disposed=true;
+            pending=backupTask==null?workers.ToArray():[..workers,backupTask];
+        }
+        stop.Cancel();
+        try{Task.WhenAll(pending).GetAwaiter().GetResult();}catch(Exception e){Paths.Log("collector-stop",e);}
+        try{Task.Run(()=>Task.WhenAll(Gateway.DisposeAsync().AsTask(),Telemetry.DisposeAsync().AsTask())).GetAwaiter().GetResult();}
+        catch(Exception e){Paths.Log("listener-stop",e);}
         Relay.Dispose();
         SensorBridge.Dispose();Hardware?.Dispose();Ollama.Dispose();Vllm.Dispose();Store.Dispose();stop.Dispose();
     }

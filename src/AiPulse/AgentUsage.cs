@@ -29,10 +29,11 @@ public sealed class AgentUsage(Storage db,List<string>? configuredRoots=null,Met
         public bool SkippingOversizedLine {get;set;}
     }
     T ReadUser<T>(Func<T> work)=>access==null?work():access.Read(work);
-    public void Poll()
-    {lock(importGate)try{PollCore();}catch(MetadataUserUnavailableException e){Status=e.Message;}}
-    void PollCore()
+    public void Poll(CancellationToken ct=default)
+    {lock(importGate)try{PollCore(ct);}catch(MetadataUserUnavailableException e){Status=e.Message;}}
+    void PollCore(CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         if(db.SyncState(SpawnImportVersion)!="yes")
         {
             db.ResetImportCheckpoints();
@@ -45,14 +46,33 @@ public sealed class AgentUsage(Storage db,List<string>? configuredRoots=null,Met
             files=ReadUser(()=>
             {
                 var found=new List<string>();
-                foreach(var root in roots)try{if(Directory.Exists(root))found.AddRange(Directory.EnumerateFiles(root,"*.jsonl",new EnumerationOptions{RecurseSubdirectories=true,IgnoreInaccessible=true,AttributesToSkip=FileAttributes.ReparsePoint}).Where(f=>File.GetLastWriteTimeUtc(f)>DateTime.UtcNow.AddDays(-db.RetentionDays)));}catch{}
+                var cutoff=DateTime.UtcNow.AddDays(-db.RetentionDays);
+                foreach(var root in roots)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    try
+                    {
+                        if(!Directory.Exists(root))continue;
+                        foreach(var file in Directory.EnumerateFiles(root,"*.jsonl",new EnumerationOptions{RecurseSubdirectories=true,IgnoreInaccessible=true,AttributesToSkip=FileAttributes.ReparsePoint}))
+                        {
+                            ct.ThrowIfCancellationRequested();
+                            if(File.GetLastWriteTimeUtc(file)>cutoff)found.Add(file);
+                        }
+                    }
+                    catch(Exception e)when(e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException){}
+                }
                 return found.OrderByDescending(File.GetLastWriteTimeUtc).ToList();
             });nextScan=DateTime.UtcNow.AddSeconds(30);
         }
         // Revisit hottest files each pass and rotate the backlog. Keep work bounded so sampling stays responsive.
         var selected=files.Take(4).Concat(files.Skip(nextFile).Take(4)).Distinct().ToArray();nextFile=files.Count==0?0:(nextFile+4)%files.Count;
         readErrors=0;parseErrors=0;
-        foreach(var file in selected)try{ReadNew(file);MarkRecentFile(file);}catch(MetadataUserUnavailableException){throw;}catch(Exception e){readErrors++;Paths.Log("usage-reader",e);}
+        foreach(var file in selected)
+        {
+            ct.ThrowIfCancellationRequested();
+            try{ReadNew(file,ct);MarkRecentFile(file);}
+            catch(Exception e)when(e is not(MetadataUserUnavailableException or OperationCanceledException)){readErrors++;Paths.Log("usage-reader",e);}
+        }
         Status=files.Count==0?"No supported local session records found":"Local usage records • "+files.Count+" files discovered • "+db.RetentionDays+"-day import";
         if(readErrors>0)Status+=$" · {readErrors} files unreadable";
         if(parseErrors>0)Status+=$" · {parseErrors} malformed records skipped";
@@ -70,7 +90,7 @@ public sealed class AgentUsage(Storage db,List<string>? configuredRoots=null,Met
         foreach(var path in (Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR")??"").Split(Path.PathSeparator,StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries))roots.Add(Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar))=="projects"?path:Path.Combine(path,"projects"));
         return roots.Distinct(OperatingSystem.IsWindows()?StringComparer.OrdinalIgnoreCase:StringComparer.Ordinal).ToArray();
     }
-    void ReadNew(string file)
+    void ReadNew(string file,CancellationToken ct)
     {
         var cp=db.Checkpoint(file);var state=JsonSerializer.Deserialize<ParseState>(cp.State)??new();
         var block=ReadUser(()=>
@@ -80,6 +100,7 @@ public sealed class AgentUsage(Storage db,List<string>? configuredRoots=null,Met
             stream.Position=position;var buffer=new byte[requested];int count=requested>0?stream.Read(buffer):0;
             return (Offset:position,Bytes:buffer,Read:count,Length:requested,Reset:cp.Offset>stream.Length);
         });
+        ct.ThrowIfCancellationRequested();
         if(block.Reset)state=new();if(block.Read<=0)return;
         long offset=block.Offset;var bytes=block.Bytes;int read=block.Read,length=block.Length;int last=Array.LastIndexOf(bytes,(byte)'\n',read-1,read);
         if(last<0){if(length>=4*1024*1024){state.SkippingOversizedLine=true;db.Checkpoint(file,offset+read,JsonSerializer.Serialize(state));}return;}
@@ -87,6 +108,7 @@ public sealed class AgentUsage(Storage db,List<string>? configuredRoots=null,Met
         int start=state.SkippingOversizedLine?Array.IndexOf(bytes,(byte)'\n',0,read)+1:0;state.SkippingOversizedLine=false;
         for(int i=start;i<=last;i++)if(bytes[i]==10)
         {
+            ct.ThrowIfCancellationRequested();
             // Only parse allowlisted metadata. Never persist raw JSON, prompts, responses or tool arguments.
             try{using var doc=JsonDocument.Parse(bytes.AsMemory(start,i-start));Parse(doc.RootElement,codex,state,J.Hash(file),db);}catch(JsonException){parseErrors++;}
             start=i+1;

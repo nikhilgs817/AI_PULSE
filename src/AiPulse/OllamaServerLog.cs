@@ -32,10 +32,11 @@ public sealed partial class OllamaServerLog
     [GeneratedRegex(@"^\[GIN\] (\d{4}/\d{2}/\d{2} - \d{2}:\d{2}:\d{2}) \|\s*(\d{3}) \|\s*([^|]+?)\s*\|\s*[^|]*\|\s*([A-Z]+)\s+""([^""]{1,256})""")]
     private static partial Regex Gin();
 
-    public void Poll()
+    public void Poll(CancellationToken ct=default)
     {
         foreach (var file in files())
         {
+            ct.ThrowIfCancellationRequested();
             try
             {
                 var info = new FileInfo(file);
@@ -48,6 +49,7 @@ public sealed partial class OllamaServerLog
                 stream.Position = offset;
                 var buffer = new byte[(int)Math.Min(MaxRead, length - offset)];
                 int read = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
+                ct.ThrowIfCancellationRequested();
                 int end = Array.LastIndexOf(buffer, (byte)'\n', Math.Max(0, read - 1));
                 if (end < 0) { if (read == MaxRead) offsets[file] = offset + read; continue; }
                 var parsed = Parse(Encoding.UTF8.GetString(buffer, 0, end + 1));

@@ -50,9 +50,8 @@ internal static class SubscriptionQuotaTests
             "Subscription polling detects missing or stale windows and keeps normal cadence for fresh readings");
         check(ProviderQuota.FreshWindow(oldWeekly,now) is null &&
             ProviderQuota.FreshWindow(freshShort,now) == freshShort &&
-            ProviderQuota.FreshWindow(freshShort with { ObservedAt = now, ResetsAt = now },now) is null &&
-            ProviderQuota.ShownWindow(oldWeekly,now) is not null && ProviderQuota.ShownWindow(oldWeekly with { ResetsAt = now },now) is null,
-            "Both dashboard views drop reset windows; older readings stay visible as last reported until reset");
+            ProviderQuota.FreshWindow(freshShort with { ObservedAt = now, ResetsAt = now },now) is null,
+            "Both dashboard views use only current readings and drop windows that have reset");
 
         long observed = now.ToUnixTimeSeconds();
         var first = ClaudeQuotaStatusLine.ParseStatusLine(

@@ -12,9 +12,8 @@ namespace AiPulse;
 /// Updates a page that is already on screen to match a freshly built copy, instead of swapping the whole tree.
 /// Pages are still written as plain "build the controls" functions. On every refresh the new tree is compared
 /// with the old one: plain visuals (text, borders, panels, shapes, bars, images) are patched in place, so they
-/// keep their layout, hover state and running animations. Anything interactive (buttons, inputs, expanders,
-/// custom-drawn charts, anything with a cursor or a pointer handler) is swapped for the new instance, so an
-/// event handler can never keep stale data captured from an earlier refresh.
+/// keep their layout, hover state and running animations. Interactive controls are swapped unless they
+/// supply an explicit update so their event handlers and data stay current.
 /// </summary>
 internal static class Reconciler
 {
@@ -60,6 +59,13 @@ internal static class Reconciler
         if (!CanPatch(current, next)) { swapped++; return next; }
         switch (current)
         {
+            case MetricHistoryPlot oldPlot:
+                oldPlot.UpdateFrom((MetricHistoryPlot)next);
+                break;
+            case MainWindow.ChartRangeDropdown oldRange:
+                oldRange.UpdateFrom((MainWindow.ChartRangeDropdown)next);
+                patched++;
+                return oldRange;
             case Panel oldPanel:
                 var newPanel = (Panel)next;
                 var incoming = newPanel.Children.ToList();
@@ -104,7 +110,11 @@ internal static class Reconciler
     static bool CanPatch(Control current, Control next)
     {
         var type = next.GetType();
-        if (current.GetType() != type || !Plain.Contains(type)) return false;
+        if (current.GetType() != type) return false;
+        if (current is MetricHistoryPlot oldPlot && next is MetricHistoryPlot newPlot) return oldPlot.Id == newPlot.Id;
+        if (current is MainWindow.ChartRangeDropdown && next is MainWindow.ChartRangeDropdown)
+            return AutomationProperties.GetName(current) == AutomationProperties.GetName(next);
+        if (!Plain.Contains(type)) return false;
         if (current.IsSet(InputElement.CursorProperty) || next.IsSet(InputElement.CursorProperty)) return false;
         if (current is TextBlock { Inlines.Count: > 0 } || next is TextBlock { Inlines.Count: > 0 }) return false;
         if (!current.Classes.SequenceEqual(next.Classes)) return false;

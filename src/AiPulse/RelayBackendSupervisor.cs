@@ -57,7 +57,7 @@ sealed class ProcessRelayBackend(Process process) : IRelayBackend
 // kills used to end the relay (and with it all capture until the next sign-in). Now an exited
 // backend is restarted with capped exponential back-off, and an already-healthy backend on the
 // private port (for example one started by a previous relay) is adopted instead of duplicated.
-public sealed class RelayBackendSupervisor(Func<bool> backendHealthy, Func<IRelayBackend?> launch) : IDisposable
+public sealed class RelayBackendSupervisor(Func<bool> backendHealthy, Func<IRelayBackend?> launch, Func<bool>? backendAvailable = null) : IDisposable
 {
     static readonly TimeSpan FirstDelay = TimeSpan.FromSeconds(2), MaxDelay = TimeSpan.FromSeconds(60), StableAfter = TimeSpan.FromMinutes(5);
     IRelayBackend? owned;
@@ -70,10 +70,11 @@ public sealed class RelayBackendSupervisor(Func<bool> backendHealthy, Func<IRela
 
     public void Tick(DateTime now)
     {
+        bool ready = backendHealthy();
         if (owned is { HasExited: false })
         {
-            if (now - startedAt >= StableAfter) delay = FirstDelay;
-            State = "Running";
+            if (ready && now - startedAt >= StableAfter) delay = FirstDelay;
+            State = ready ? "Running" : "Waiting for the Ollama API";
             return;
         }
         if (owned != null)
@@ -81,14 +82,13 @@ public sealed class RelayBackendSupervisor(Func<bool> backendHealthy, Func<IRela
             owned.Dispose(); owned = null; Restarts++;
             Paths.Note("relay-backend", "Managed model backend exited; restarting with back-off.");
         }
-        bool adopted;
-        try { adopted = backendHealthy(); } catch (Exception) { adopted = false; }
-        if (adopted) { State = "Adopted"; return; }
+        if (ready) { State = "Adopted"; return; }
+        if (backendAvailable?.Invoke() == false) { State = "Private backend port occupied"; return; }
         if (now < nextAttempt) { State = Restarts > 0 ? $"Restarting (attempt {Launches + 1} in {(int)Math.Ceiling((nextAttempt - now).TotalSeconds)} s)" : "Starting"; return; }
         try
         {
             owned = launch() ?? throw new IOException("The configured backend could not be started.");
-            startedAt = now; Launches++; State = "Running";
+            startedAt = now; Launches++; State = "Waiting for the Ollama API";
         }
         catch (Exception e) when (e is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {

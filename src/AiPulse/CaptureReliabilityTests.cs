@@ -19,10 +19,16 @@ internal static class CaptureReliabilityTests
         var supervisor = new RelayBackendSupervisor(() => healthy, () => { var b = new FakeBackend(); launched.Add(b); return b; });
         var t = new DateTime(2026, 11, 18, 12, 0, 0, DateTimeKind.Utc);
         supervisor.Tick(t);
-        check(launched.Count == 1 && supervisor.State == "Running", "Relay launches its backend on first tick");
+        check(launched.Count == 1 && !supervisor.Healthy, "Relay launches its backend and waits for the Ollama API");
+        healthy = true;
+        supervisor.Tick(t.AddSeconds(1));
+        check(supervisor.Healthy, "Relay reports ready when its running backend answers the Ollama API");
+        healthy = false;
+        supervisor.Tick(t.AddSeconds(2));
+        check(!supervisor.Healthy && !launched[0].Disposed, "A live process with an unavailable Ollama API is degraded and left running");
         launched[0].HasExited = true;
         supervisor.Tick(t.AddSeconds(5));
-        check(launched.Count == 2 && launched[0].Disposed && supervisor.Restarts == 1 && supervisor.Healthy,
+        check(launched.Count == 2 && launched[0].Disposed && supervisor.Restarts == 1 && !supervisor.Healthy,
             "A backend that exits is restarted instead of ending the relay");
         launched[1].HasExited = true;
         supervisor.Tick(t.AddSeconds(6));

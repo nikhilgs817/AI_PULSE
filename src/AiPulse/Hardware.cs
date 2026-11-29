@@ -9,6 +9,8 @@ public sealed class Hardware : IDisposable
 {
     IWindowsSensors? computer;
     readonly bool useDriverMetrics;
+    readonly bool windowsSensorsInline;
+    readonly Func<IWindowsSensors> openWindowsSensors;
     AmdGpuTemperature? amdGpuTemperature;
     string? adlxDevice;
     public string Status {get;private set;}="Starting collectors";
@@ -26,18 +28,38 @@ public sealed class Hardware : IDisposable
     readonly Dictionary<string,(long In,long Out)> network=[];
     readonly Dictionary<int,(long Started,double Seconds)> processTimes=[];
     List<PerformanceCounter> gpuCounters=[];
-    DateTime nextGpuRefresh=DateTime.MinValue;
-    public Hardware(bool useDriverMetrics=true)
+    DateTime nextGpuRefresh=DateTime.MinValue,nextWindowsOpen=DateTime.MinValue;
+    public Hardware(bool useDriverMetrics=true):this(useDriverMetrics,windowsSensorsInline:true){}
+    internal Hardware(bool useDriverMetrics,bool windowsSensorsInline,Func<IWindowsSensors>? openWindowsSensors=null)
     {
-        this.useDriverMetrics=useDriverMetrics;
-        if(OperatingSystem.IsWindows())
+        this.useDriverMetrics=useDriverMetrics;this.windowsSensorsInline=windowsSensorsInline;
+        this.openWindowsSensors=openWindowsSensors??WindowsSensorFactory.Create;
+        Status=OperatingSystem.IsWindows()?"Windows counters; deep sensors starting":"Linux procfs / hwmon / DRM";
+    }
+    internal sealed record WindowsSample(long Time,string Status,string Cpu,string Gpu,List<Reading> Readings);
+    internal WindowsSample SampleWindows(CancellationToken ct)
+    {
+        if(computer==null&&DateTime.UtcNow>=nextWindowsOpen)
         {
-            try {computer=WindowsSensorFactory.Create();Status="Windows + LibreHardwareMonitor";}
+            nextWindowsOpen=DateTime.UtcNow.AddSeconds(30);
+            try{computer=openWindowsSensors();Status="Windows + LibreHardwareMonitor";}
             catch(Exception e){Paths.Log("sensor-init",e);Status="Windows counters; deep sensors unavailable";}
         }
-        else Status="Linux procfs / hwmon / DRM";
+        ct.ThrowIfCancellationRequested();
+        var rows=new List<Reading>();
+        if(computer!=null)
+        {
+            try{rows.AddRange(computer.Sample());CpuName=computer.CpuName;GpuName=computer.GpuName;Status="Windows + LibreHardwareMonitor";}
+            catch(Exception e){Paths.Log("sensor-update",e);Status="Some sensors failed; OS counters active";}
+        }
+        ct.ThrowIfCancellationRequested();
+        SampleGpuEngines(rows,ct);
+        ct.ThrowIfCancellationRequested();
+        AddStandardAliases(rows);
+        return new(J.Now,Status,CpuName,GpuName,rows);
     }
-    public List<Reading> Sample()
+    public List<Reading> Sample()=>Sample(null,CancellationToken.None);
+    internal List<Reading> Sample(WindowsSample? windows,CancellationToken ct)
     {
         var list=new List<Reading>();
         void Add(string id,string name,string device,string unit,double? v,string source="OS")=>list.Add(new(id,name,device,unit,v,source));
@@ -47,22 +69,24 @@ public sealed class Hardware : IDisposable
             {ulong total=kernel+user-lastKernel-lastUser;double? load=lastKernel>0&&total>0?Math.Clamp(100.0*(total-(idle-lastIdle))/total,0,100):null;Add("cpu.load","CPU utilization",CpuName,"%",load);lastIdle=idle;lastKernel=kernel;lastUser=user;}
             var mem=new MemoryStatus();mem.Length=(uint)Marshal.SizeOf<MemoryStatus>();
             if(GlobalMemoryStatusEx(ref mem)){Add("ram.used","Physical memory used","System","GiB",(mem.TotalPhysical-mem.AvailablePhysical)/1073741824.0);Add("ram.total","Usable physical memory","System","GiB",mem.TotalPhysical/1073741824.0);Add("ram.available","Available memory","System","GiB",mem.AvailablePhysical/1073741824.0);Add("ram.load","Physical memory utilization","System","%",mem.Load);Add("ram.commit","Committed memory","System","GiB",(mem.TotalPageFile-mem.AvailablePageFile)/1073741824.0);}
-            if(computer!=null)
+            if(windowsSensorsInline)windows=SampleWindows(ct);
+            if(windows!=null&&J.Now-windows.Time<=8)
             {
-                try {list.AddRange(computer.Sample());CpuName=computer.CpuName;GpuName=computer.GpuName;}
-                catch(Exception e){Paths.Log("sensor-update",e);Status="Some sensors failed; OS counters active";}
+                list.AddRange(windows.Readings);CpuName=windows.Cpu;GpuName=windows.Gpu;Status=windows.Status;
             }
-            SampleGpuEngines(list);
+            else{Status=windows==null?"Windows counters; deep sensors starting":"Windows counters; deep sensors delayed";AddStandardAliases(list);}
         }
-        else SampleLinux(list);
-        AddStandardAliases(list);
+        else{SampleLinux(list);AddStandardAliases(list);}
+        ct.ThrowIfCancellationRequested();
         foreach(var drive in DriveInfo.GetDrives())
         {
+            ct.ThrowIfCancellationRequested();
             try{if(!HardwareInventory.IsStorageVolume(drive))continue;Add("disk."+drive.Name+".free","Disk available",drive.Name,"GiB",drive.AvailableFreeSpace/1073741824.0);Add("disk."+drive.Name+".size","Disk capacity",drive.Name,"GiB",drive.TotalSize/1073741824.0);Add("disk."+drive.Name+".used","Disk used",drive.Name,"GiB",(drive.TotalSize-drive.TotalFreeSpace)/1073741824.0);}catch{}
         }
         double dt=(DateTime.UtcNow-lastNetwork).TotalSeconds;double rx=0,tx=0;bool has=false;
         foreach(var nic in NetworkInterface.GetAllNetworkInterfaces())
         {
+            ct.ThrowIfCancellationRequested();
             if(nic.NetworkInterfaceType==NetworkInterfaceType.Loopback||OperatingSystem.IsWindows()&&NetworkMetrics.IsFilterAdapter(nic.Name,nic.Description))continue;
             try
             {
@@ -83,7 +107,7 @@ public sealed class Hardware : IDisposable
             }catch{}
         }
         lastNetwork=DateTime.UtcNow;Add("network.rx","Download","Network","MiB/s",has?rx/1048576:null);Add("network.tx","Upload","Network","MiB/s",has?tx/1048576:null);
-        if(ProcessSampleTime==default||(DateTime.UtcNow-lastProcesses).TotalSeconds>=5)SampleProcesses();
+        if(ProcessSampleTime==default||(DateTime.UtcNow-lastProcesses).TotalSeconds>=5)SampleProcesses(ct);
         foreach(var app in AgentApps)
         {
             var id="agent."+app.App.ToLowerInvariant();
@@ -122,7 +146,7 @@ public sealed class Hardware : IDisposable
             if(!rows.Any(r=>r.Id==item.Item1)){var capacity=Find(GpuName,"MiB",item.Item3);rows.Add(new(item.Item1,item.Item2,GpuName,"GiB",capacity?.Value/1024,capacity?.Source??"Not exposed"));}
         Alias("gpu.power","GPU power",Find(GpuName,"W","GPU Package","GPU Core","GPU Power"),"W",GpuName);
     }
-    void SampleGpuEngines(List<Reading> rows)
+    void SampleGpuEngines(List<Reading> rows,CancellationToken ct)
     {
         if(!OperatingSystem.IsWindows())return;
         try
@@ -132,14 +156,14 @@ public sealed class Hardware : IDisposable
                 foreach(var c in gpuCounters)c.Dispose();gpuCounters=[];
                 var category=new PerformanceCounterCategory("GPU Engine");
                 foreach(var name in category.GetInstanceNames().Where(n=>n.Contains("engtype_Compute")||n.Contains("engtype_3D")))
-                {var c=new PerformanceCounter("GPU Engine","Utilization Percentage",name,true);c.NextValue();gpuCounters.Add(c);}
+                {ct.ThrowIfCancellationRequested();var c=new PerformanceCounter("GPU Engine","Utilization Percentage",name,true);gpuCounters.Add(c);c.NextValue();}
                 nextGpuRefresh=DateTime.UtcNow.AddSeconds(30);return;
             }
             var engines=new Dictionary<string,double>();
-            foreach(var c in gpuCounters){try{var key=c.InstanceName[(c.InstanceName.IndexOf("luid_",StringComparison.Ordinal))..];engines[key]=engines.GetValueOrDefault(key)+Math.Clamp(c.NextValue(),0,100);}catch{}}
+            foreach(var c in gpuCounters){ct.ThrowIfCancellationRequested();try{var key=c.InstanceName[(c.InstanceName.IndexOf("luid_",StringComparison.Ordinal))..];engines[key]=engines.GetValueOrDefault(key)+Math.Clamp(c.NextValue(),0,100);}catch{}}
             // Same physical engine is shared across process instances; use busiest engine, not sum across engines.
             if(engines.Count>0)rows.Add(new("gpu.engine","Busiest observed graphics/compute engine","Windows GPU engines","%",engines.Values.Max(),"PDH (all adapters)"));
-        }catch(Exception e){Paths.Log("gpu-counters",e);nextGpuRefresh=DateTime.UtcNow.AddMinutes(1);}
+        }catch(Exception e)when(e is not OperationCanceledException){Paths.Log("gpu-counters",e);nextGpuRefresh=DateTime.UtcNow.AddMinutes(1);}
     }
     void SampleLinux(List<Reading> rows)
     {
@@ -173,11 +197,12 @@ public sealed class Hardware : IDisposable
             }
         }catch(Exception e){Paths.Log("linux-hardware",e);Status="Some Linux counters unavailable";}
     }
-    void SampleProcesses()
+    void SampleProcesses(CancellationToken ct)
     {
         var now=DateTime.UtcNow;double elapsed=(now-lastProcesses).TotalSeconds;var rows=new List<AgentProcess>();var seen=new HashSet<int>();var parents=AgentResources.Parents();int unreadable=0;
         foreach(var p in Process.GetProcesses())using(p)
         {
+            if(ct.IsCancellationRequested)continue;
             try
             {
                 double t=p.TotalProcessorTime.TotalSeconds;long started=p.StartTime.ToUniversalTime().Ticks;
@@ -185,6 +210,7 @@ public sealed class Hardware : IDisposable
                 processTimes[p.Id]=(started,t);seen.Add(p.Id);rows.Add(new(p.Id,parents.GetValueOrDefault(p.Id),p.ProcessName,started,cpu,p.WorkingSet64/1048576.0));
             }catch{unreadable++;}
         }
+        ct.ThrowIfCancellationRequested();
         foreach(var id in processTimes.Keys.Where(id=>!seen.Contains(id)).ToArray())processTimes.Remove(id);
         AgentApps=AgentResources.Group(rows);UnreadableProcesses=unreadable;
         Processes=rows.OrderByDescending(p=>p.Cpu).ThenByDescending(p=>p.MemoryMiB).Take(25).Select(p=>new ProcessInfo(p.Id,p.Name,p.Cpu,p.MemoryMiB)).ToList();lastProcesses=now;ProcessSampleTime=now;

@@ -3,36 +3,69 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Logging;
 using System.Net;
+using System.Net.Sockets;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace AiPulse;
 
-public sealed class Gateway(Storage db,Ollama ollama,AppSettings settings,bool fullPassthrough=false,int? relayPort=null) : IAsyncDisposable
+public sealed class Gateway(Storage db,Ollama ollama,AppSettings settings,bool fullPassthrough=false,int? relayPort=null,UsageRelayClient? relay=null) : IAsyncDisposable
 {
     const string ObservationHeader="X-AIPULSE-Observation";
     public const string AgentHeader="X-Agent-Name",RunHeader="X-Agent-Run";
     // Requests currently streaming through this gateway, for live "agents working now".
     public System.Collections.Concurrent.ConcurrentDictionary<string,InFlightRequest> InFlight {get;}=new();
     public Action<WebApplication>? Configure {get;set;}
-    WebApplication? app;
+    readonly Dictionary<IPAddress,WebApplication> listeners=new();
     readonly HttpClient client=new(new SocketsHttpHandler{AllowAutoRedirect=false}){Timeout=Timeout.InfiniteTimeSpan};
+    readonly HttpClient localClient=new(new SocketsHttpHandler{AllowAutoRedirect=false,UseProxy=false}){Timeout=Timeout.InfiniteTimeSpan};
+    internal string InstanceId {get;}=Guid.NewGuid().ToString("N");
     public string Status{get;private set;}="Disabled";
+    internal bool IsListening=>listeners.Count>0;
+    internal static IPAddress[] Loopbacks=>Socket.OSSupportsIPv6?[IPAddress.Loopback,IPAddress.IPv6Loopback]:[IPAddress.Loopback];
+    internal static string LocalUrl(IPAddress address,int port)=>new UriBuilder("http",address.ToString(),port).Uri.GetLeftPart(UriPartial.Authority);
     public async Task Start(CancellationToken ct)
     {
-        if(!settings.EnableGateway||Status.StartsWith("Listening"))return;
-        if(app!=null){await app.DisposeAsync();app=null;}
-        try
+        if(!settings.EnableGateway)return;
+        var addresses=fullPassthrough?Loopbacks:[IPAddress.Loopback];
+        if(addresses.All(listeners.ContainsKey))return;
+        foreach(var address in addresses.Where(address=>!listeners.ContainsKey(address)))
         {
-            var builder=WebApplication.CreateSlimBuilder();builder.Logging.ClearProviders();builder.WebHost.UseKestrel(o=>{o.Listen(IPAddress.Loopback,settings.GatewayPort);o.Limits.MaxRequestBodySize=fullPassthrough?null:16*1024*1024;});
-            app=builder.Build();app.MapGet("/health",()=>Results.Json(new{service="AI Pulse observation gateway",version=typeof(Gateway).Assembly.GetName().Version?.ToString(3),store=db.StoreId}));
-            Configure?.Invoke(app);app.MapFallback("/{**path}",Forward);await app.StartAsync(ct);Status="Listening on 127.0.0.1:"+settings.GatewayPort;
-            db.SourceState("Ollama gateway","Ready","Requests through this address are observed. When the persistent relay handles a request, it records the usage once.");
-        }catch(Exception e){if(app!=null){try{await app.DisposeAsync();}catch{}app=null;}Paths.Log("gateway-start",e);Status="Port unavailable; direct Ollama remains usable";db.SourceState("Ollama gateway","Error",Status);}
+            WebApplication? app=null;
+            try
+            {
+                var builder=WebApplication.CreateSlimBuilder();
+                builder.Logging.ClearProviders();
+                builder.WebHost.UseKestrel(options=>
+                {
+                    options.Listen(address,settings.GatewayPort);
+                    options.Limits.MaxRequestBodySize=fullPassthrough?null:16*1024*1024;
+                });
+                app=builder.Build();
+                app.MapGet("/health",()=>Results.Json(new{service="AI Pulse observation gateway",version=typeof(Gateway).Assembly.GetName().Version?.ToString(3),store=db.StoreId,relay=fullPassthrough?InstanceId:null}));
+                Configure?.Invoke(app);
+                app.MapFallback("/{**path}",Forward);
+                await app.StartAsync(ct);
+                listeners.Add(address,app);
+            }
+            catch(Exception e)
+            {
+                if(app!=null)await app.DisposeAsync();
+                if(e is OperationCanceledException&&ct.IsCancellationRequested)throw;
+                if(e is not IOException||Status=="Disabled")Paths.Log("gateway-start",e);
+            }
+        }
+        string previous=Status;
+        var listening=addresses.Where(listeners.ContainsKey).Select(address=>LocalUrl(address,settings.GatewayPort)).ToArray();
+        var unavailable=addresses.Where(address=>!listeners.ContainsKey(address)).Select(address=>LocalUrl(address,settings.GatewayPort)).ToArray();
+        Status=IsListening?"Listening on "+string.Join(", ",listening):"Port unavailable";
+        if(unavailable.Length>0)Status+=" · unavailable: "+string.Join(", ",unavailable);
+        if(previous!=Status)
+            db.SourceState("Ollama gateway",IsListening?(unavailable.Length==0?"Ready":"Degraded"):"Error",Status);
     }
     async Task Forward(HttpContext context)
     {
-        if(context.Request.Headers.TryGetValue("Origin",out var origin)&&origin.Count>0&&origin.ToString()!=$"http://127.0.0.1:{settings.GatewayPort}"&&origin.ToString()!=$"http://localhost:{settings.GatewayPort}"){context.Response.StatusCode=403;return;}
+        if(context.Request.Headers.TryGetValue("Origin",out var origin)&&origin.Count>0&&origin.ToString()!=$"http://127.0.0.1:{settings.GatewayPort}"&&origin.ToString()!=$"http://localhost:{settings.GatewayPort}"&&origin.ToString()!=$"http://[::1]:{settings.GatewayPort}"){context.Response.StatusCode=403;return;}
         string path=context.Request.Path.Value??"";
         var inference=new[]{"/api/chat","/api/generate","/api/embed","/api/embeddings","/v1/chat/completions","/v1/completions","/v1/embeddings","/v1/responses","/v1/messages"};
         bool generation=context.Request.Method=="POST"&&inference.Contains(path);
@@ -43,9 +76,11 @@ public sealed class Gateway(Storage db,Ollama ollama,AppSettings settings,bool f
         var watch=System.Diagnostics.Stopwatch.StartNew();var usage=new InferenceUsageObserver();bool active=false,observe=true,streaming=false;double? firstChunk=null;int httpStatus=0;
         // Optional attribution from agent frameworks: identifiers only, never content.
         string agent=AgentLabel.Clean(context.Request.Headers[AgentHeader].FirstOrDefault()??context.Request.Headers["X-AIPULSE-Agent"].FirstOrDefault()),run=AgentLabel.Clean(context.Request.Headers[RunHeader].FirstOrDefault()??context.Request.Headers["X-AIPULSE-Run"].FirstOrDefault());
+        if(generation&&fullPassthrough)context.Response.Headers[ObservationHeader]="relay";
         try
         {
-            using var request=new HttpRequestMessage(new HttpMethod(context.Request.Method),Ollama.Validate(settings.OllamaUrl)+path+context.Request.QueryString);
+            string target=relay?.Runtime?.Select(settings.OllamaUrl)??settings.OllamaUrl;
+            using var request=new HttpRequestMessage(new HttpMethod(context.Request.Method),Ollama.Validate(target)+path+context.Request.QueryString);
             if(generation)
             {
                 using var buffer=new MemoryStream();byte[] bytes=new byte[16384];int n;
@@ -66,12 +101,11 @@ public sealed class Gateway(Storage db,Ollama ollama,AppSettings settings,bool f
             if(request.Content!=null)request.Content.Headers.TryAddWithoutValidation("Content-Type",context.Request.ContentType??"application/json");
             foreach(string name in new[]{"Range","If-None-Match","Accept",AgentHeader,RunHeader})if(context.Request.Headers.TryGetValue(name,out var h))request.Headers.TryAddWithoutValidation(name,h.ToArray());
             // Configured Ollama only. Never forward client account credentials or cookies.
-            using var response=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,context.RequestAborted);
+            using var response=await (request.RequestUri!.IsLoopback?localClient:client).SendAsync(request,HttpCompletionOption.ResponseHeadersRead,context.RequestAborted);
             // Only the configured loopback relay can take ownership from this gateway.
             // If plain Ollama holds the same port, the desktop gateway still records.
-            if(generation&&request.RequestUri is {IsLoopback:true,Scheme:"http"} upstream&&upstream.Port==relayPort&&
+            if(generation&&request.RequestUri is {IsLoopback:true,Scheme:"http"} upstream&&upstream.Port==(relay?.Runtime?.Port??relayPort)&&
                response.Headers.TryGetValues(ObservationHeader,out var markers)&&markers.Contains("relay"))observe=false;
-            if(generation&&fullPassthrough)context.Response.Headers[ObservationHeader]="relay";
             context.Response.StatusCode=httpStatus=(int)response.StatusCode;context.Response.ContentType=response.Content.Headers.ContentType?.ToString()??"application/json";
             foreach(string name in new[]{"Content-Range","ETag","Location"})if(response.Headers.TryGetValues(name,out var v)||response.Content.Headers.TryGetValues(name,out v))context.Response.Headers[name]=v.ToArray();
             outcome=response.IsSuccessStatusCode?"Usage unavailable":"HTTP "+(int)response.StatusCode;
@@ -98,7 +132,18 @@ public sealed class Gateway(Storage db,Ollama ollama,AppSettings settings,bool f
             }
         }
     }
-    public async ValueTask DisposeAsync(){if(app!=null){await app.StopAsync();await app.DisposeAsync();}client.Dispose();}
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            await Task.WhenAll(listeners.Values.Select(async app=>
+            {
+                try{await app.StopAsync();}
+                finally{await app.DisposeAsync();}
+            }));
+        }
+        finally{client.Dispose();localClient.Dispose();}
+    }
 }
 
 public record InFlightRequest(string Agent,string Run,string Model,long StartMs);

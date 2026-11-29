@@ -11,6 +11,7 @@ using System.Diagnostics;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using Avalonia.Interactivity;
+using System.Collections.Immutable;
 
 namespace AiPulse;
 
@@ -27,13 +28,22 @@ public sealed partial class MainWindow
     {
         var stack=new StackPanel{Spacing=12};stack.Children.Add(Text("Loaded models · "+service.Ollama.Models.Count,16,null,true));
         foreach(var status in service.Ollama.Status)stack.Children.Add(Text(status.Key+"  ·  "+status.Value,11,status.Value=="Connected"?"#59dfae":"#e8b65f"));
+        if(service.Ollama.Status.ContainsKey(Ollama.DirectIpv6Host))
+            stack.Children.Add(Text("A separate Ollama instance is reachable on IPv6. Its direct requests bypass AI Pulse token capture.",12,"#e8b65f"));
         if(service.Ollama.Models.Count>0)
         {
             var largest=service.Store.LargestPrompt(J.Now-86400);
             string Context(ModelInfo m)=>m.Context<=0?"—":largest.TryGetValue(m.Name,out long peak)&&peak>0?$"{J.Count(m.Context)}\nlargest prompt {Math.Min(999,100.0*peak/m.Context):0}%":J.Count(m.Context);
             stack.Children.Add(Table(["Model / host","State","Model memory","GPU-reported","Context · 24 h peak use"],service.Ollama.Models.Select(m=>new[]{m.Name+"\n"+ModelHost(m),m.State,J.Size(m.MemoryGiB),J.Size(m.GpuGiB),Context(m)}),"2.2*,*,*,*,1.2*"));
         }
-        else stack.Children.Add(Text("No models are loaded. Start an Ollama request to see residency here.",13,"#8da1bd"));
+        else stack.Children.Add(Text("Ollama has not reported any resident models.",13,"#8da1bd"));
+        var runners=service.OllamaRunners;
+        if(runners.Count>0)
+        {
+            stack.Children.Add(Text("Ollama runner processes",14,null,true));
+            stack.Children.Add(Text("Runner memory can rise during loading, before Ollama reports a resident model.",12,"#8da1bd"));
+            stack.Children.Add(Table(["Process","PID","Working set"],runners.Select(r=>new[]{r.Name,r.Id.ToString(),J.Size(r.MemoryMiB/1024)}),"2*,*,*"));
+        }
         if(inventory){stack.Children.Add(Text("Installed inventory",15,null,true));stack.Children.Add(Table(["Model","Host","Quantization","Disk size"],service.Ollama.Installed.Select(m=>new[]{m.Name,ModelHost(m),m.Quantization,J.Size(m.MemoryGiB)}),"2*,*,*,*"));}
         return Card(stack);
     }
@@ -52,6 +62,52 @@ public sealed partial class MainWindow
         if(sessions.Count==0)stack.Children.Add(Text("No sessions match. Search includes all retained sessions; up to 100 results are shown.",13,"#8da1bd"));return stack;
     }
     int historySeconds=86400;
+    HistoryLoad<HistoryPageSnapshot>? historyPageLoad;
+    HistoryPageSnapshot? historyPageSnapshot;
+    ImmutableArray<HistoryMetric> historyMetrics=[];
+    Storage? historyPageStore;
+    int historySummarySeconds;
+    bool historyPageUnavailable;
+
+    void StopHistoryPage()
+    {
+        historyPageLoad?.Reset();
+        historyPageSnapshot=null;
+        historyMetrics=[];
+        historyPageStore=null;
+        historyPageUnavailable=false;
+    }
+
+    void LoadHistoryPage(long since,long end)
+    {
+        var store=service.Store;
+        if(!ReferenceEquals(historyPageStore,store))StopHistoryPage();
+        if(historySummarySeconds!=historySeconds)
+        {
+            historyPageLoad?.Reset();
+            historyPageSnapshot=null;
+            historyPageUnavailable=false;
+        }
+        historyPageStore=store;
+        historySummarySeconds=historySeconds;
+        historyPageLoad??=new(historyLane);
+        historyPageLoad.Request(historySeconds<=86400?15_000:60_000,ct=>store.ReadHistoryPage(since,end,ct),
+            snapshot=>
+            {
+                historyPageSnapshot=snapshot;
+                historyMetrics=snapshot.Metrics;
+                historyPageUnavailable=false;
+                Publish();
+            },
+            ()=>{historyPageUnavailable=true;Publish();});
+
+        void Publish()
+        {
+            if(page=="History"&&!overviewDragPending&&!overviewShelfOpen&&
+                !this.GetVisualDescendants().OfType<ComboBox>().Any(combo=>combo.IsDropDownOpen))RenderBody();
+        }
+    }
+
     Control HistoryPage()
     {
         int retention=service.Settings.RetentionDays;
@@ -59,24 +115,26 @@ public sealed partial class MainWindow
         var stack=new StackPanel{Spacing=18};
 
         long historyEnd=J.Now,since=historyEnd-historySeconds;
-        var totals=service.Store.Totals(since);
-        var tokens=Metric("OBSERVED TOKENS",J.Count(totals.Input+totals.Output),$"Input {J.Count(totals.Input)} · output {J.Count(totals.Output)} · cached input {J.Count(totals.Cached)} (subset)");
+        LoadHistoryPage(since,historyEnd);
+        var tokens=historyPageSnapshot is {} totals
+            ?Metric("OBSERVED TOKENS",J.Count(totals.Input+totals.Output),$"Input {J.Count(totals.Input)} · output {J.Count(totals.Output)} · cached input {J.Count(totals.Cached)} (subset)")
+            :Metric("OBSERVED TOKENS","—",historyPageUnavailable?"History is temporarily unavailable":"Loading history…");
         OverviewTile MetricGraph(string id,string label,string unit,bool optional=false) =>
             new(id,label,2,()=>MetricChart("history:"+id,label,since,historyEnd,unit,unit=="%"?100:null,
-                (from,to)=>[new(label,service.Store.History(id,from,to),"#40d5ed")]),Optional:optional);
+                [new(label,id,"#40d5ed")]),Optional:optional);
 
         var graphs=new List<OverviewTile>
         {
             new("gpu.load","GPU utilization",2,()=>MetricChart("history:gpu.load","GPU utilization",since,historyEnd,"%",100,
-                (from,to)=>[GpuUtilizationSeries(from,to)])),
+                [GpuUtilizationLine])),
             new("gpu.temperature","GPU temperature",2,()=>MetricChart("history:gpu.temperature","GPU temperature",since,historyEnd,"°C",null,
-                (from,to)=>TemperatureSeries(from,to,includeCpu:false))),
+                TemperatureLines(includeCpu:false))),
             MetricGraph("cpu.load","CPU utilization","%"),
             MetricGraph("ram.used","System memory used","GiB")
         };
         var saved=(localService.Settings.HistoryGraphOrder??[]).ToHashSet(StringComparer.Ordinal);
         var defaultIds=graphs.Select(graph=>graph.Id).ToHashSet(StringComparer.Ordinal);
-        foreach(var metric in service.Store.HistoryMetrics())
+        foreach(var metric in historyMetrics)
         {
             if(defaultIds.Contains(metric.Id)||string.IsNullOrWhiteSpace(metric.Unit)||
                !metric.HasSamples&&!saved.Contains(metric.Id))continue;

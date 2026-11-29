@@ -66,6 +66,7 @@ public sealed class AppSettings
     public List<Endpoint> RemoteEndpoints { get; set; } = [];
     // vLLM servers read directly from /metrics. 8000 is vLLM's default port; non-vLLM servers are ignored.
     public List<string> VllmEndpoints { get; set; } = ["http://127.0.0.1:8000"];
+    public string ClusterPrometheusUrl { get; set; } = "";
     public double? X { get; set; }
     public double? Y { get; set; }
     public double CompactWidth { get; set; } = 650;

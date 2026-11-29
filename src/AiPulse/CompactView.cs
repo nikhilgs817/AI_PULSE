@@ -86,13 +86,19 @@ public sealed partial class MainWindow
             Grid.SetRow(quotas, toggleRow++);
             grid.Children.Add(quotas);
         }
-        string modelStatus=fresh?$"{service.Ollama.Active.Values.Sum(n=>(long)n)} requests · {service.Ollama.Models.Count} loaded":"Models unavailable";
+        var runners=service.OllamaRunners;
+        string modelStatus=!fresh?"Models unavailable":service.Ollama.Models.Count==0&&runners.Count>0
+            ?$"0 loaded · {runners.Count} {(runners.Count==1?"runner":"runners")}"
+            :$"{service.Ollama.Active.Values.Sum(n=>(long)n)} requests · {service.Ollama.Models.Count} loaded";
         var toggle=Btn((modelsExpanded?"▴":"▾")+"  "+modelStatus+" · "+freshness);ToolTip.SetTip(toggle,"Observed active gateway requests and resident models. Direct inference may not be counted. Select to show the model list.");toggle.Padding=new Thickness(6,2);toggle.MinHeight=24;toggle.FontSize=11;toggle.HorizontalAlignment=HorizontalAlignment.Stretch;toggle.HorizontalContentAlignment=HorizontalAlignment.Left;toggle.Background=Brush.Parse("#0cffffff");toggle.CornerRadius=new CornerRadius(12);
         Avalonia.Automation.AutomationProperties.SetName(toggle,"Toggle loaded models");toggle.Click+=(_,_)=>{modelsExpanded=!modelsExpanded;RenderBody();KeepOnScreen();};Grid.SetRow(toggle,toggleRow);grid.Children.Add(toggle);
         if(modelsExpanded)
         {
             var list=new StackPanel{Spacing=5,Margin=new Thickness(0,3,0,6)};
-            if(service.Ollama.Models.Count==0)list.Children.Add(Text(service.Ollama.Status.GetValueOrDefault("This PC")=="Connected"?"Ollama is ready. No models loaded.":"Waiting for Ollama…",11,"#8ea3c0"));
+            if(runners.Count>0&&service.Ollama.Models.Count==0)
+                list.Children.Add(Text($"Ollama runner working set: {J.Size(runners.Sum(r=>r.MemoryMiB)/1024)}. Ollama has not reported a resident model.",11,"#8ea3c0"));
+            else if(service.Ollama.Models.Count==0)
+                list.Children.Add(Text(service.Ollama.Status.Values.Contains("Connected")?"No models reported loaded.":"Waiting for Ollama…",11,"#8ea3c0"));
             var rates=service.Store.UsageSince(J.Now-3600).Where(u=>u.Source=="Ollama"&&u.DecodeRate.HasValue).GroupBy(u=>u.Model).ToDictionary(g=>g.Key,g=>g.First());
             foreach(var m in service.Ollama.Models.OrderBy(m=>m.Host).ThenBy(m=>m.Name))
             {

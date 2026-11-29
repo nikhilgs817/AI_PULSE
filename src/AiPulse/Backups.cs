@@ -114,7 +114,8 @@ public sealed partial class Storage
                 using(var dest=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=raw,Pooling=false}.ToString()))
                 {
                     dest.Open();
-                    lock(gate)db.BackupDatabase(dest);
+                    // A WAL reader can take a consistent snapshot while collection keeps writing.
+                    using(var source=OpenReadConnection())source.BackupDatabase(dest);
                     ct.ThrowIfCancellationRequested();
                     using var vacuum=dest.CreateCommand();
                     vacuum.CommandText="VACUUM";

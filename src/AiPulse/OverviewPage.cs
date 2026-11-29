@@ -10,6 +10,7 @@ namespace AiPulse;
 public sealed partial class MainWindow
 {
     int overviewSeconds=900;
+    readonly SemaphoreSlim historyLane=new(1,1);
     async void ShowMeasuredExplanation()
     {
         var now=DateTimeOffset.Now;
@@ -69,7 +70,11 @@ public sealed partial class MainWindow
         string gpuTemperatureCaption=gpuTemperatureId!="gpu.temperature"?"GPU VR SoC · voltage regulator":
             IsAmdEdgeTemperature?"GPU edge · AMD driver":"GPU core sensor";
         Tile("GPU TEMPERATURE",Live(gpuTemperatureId),gpuTemperatureCaption);
-        Tile("LOADED MODELS",service.IsRemote&&!fresh?"—":service.Ollama.Models.Count.ToString(),$"{Math.Max(0,service.Ollama.Active.Values.Sum())} observed gateway requests active");
+        var runners=service.OllamaRunners;
+        string modelCaption=runners.Count>0&&service.Ollama.Models.Count==0
+            ?$"Ollama runners · {J.Size(runners.Sum(r=>r.MemoryMiB)/1024)} working set"
+            :$"{Math.Max(0,service.Ollama.Active.Values.Sum())} observed gateway requests active";
+        Tile("LOADED MODELS",service.IsRemote&&!fresh?"—":service.Ollama.Models.Count.ToString(),modelCaption);
         Tile("ACTIVE AGENTS",service.Settings.ReadAgentUsage&&(!service.IsRemote||fresh)?activity.ActiveAgents.ToString("N0"):"—","Sessions and named agents active within 5 min");
         Tile("ON-PREM TOKENS · TODAY",CompactCount(tokens.LocalRequests),"Observed model requests · input + output");
         Tile("TOOL TOKENS · TODAY",CompactCount(tokens.ToolRequests),"Codex / Claude Code · cache included");
@@ -77,11 +82,11 @@ public sealed partial class MainWindow
         Tile("AGENT SPAWNS · TODAY",spawns.Count==0?"—":J.Count(spawns.Sum(s=>s.Count)),"Distinct reported agent starts");
 
         tiles.Add(new("utilization","CPU / GPU utilization",2,()=>MetricChart("overview:utilization","CPU / GPU utilization",start,now,"%",100,
-            (from,to)=>[new("CPU",service.Store.History("cpu.load",from,to),"#40d5ed"),GpuUtilizationSeries(from,to)])));
+            [new("CPU","cpu.load","#40d5ed"),GpuUtilizationLine])));
         tiles.Add(new("memory","System memory trend",2,()=>MetricChart("overview:memory","System memory",start,now,"GiB",service.Value("ram.total"),
-            (from,to)=>[new("RAM used",service.Store.History("ram.used",from,to),"#40d5ed")])));
+            [new("RAM used","ram.used","#40d5ed")])));
         tiles.Add(new("temperature","CPU / GPU temperature",2,()=>MetricChart("overview:temperature","CPU / GPU temperature",start,now,"°C",null,
-            (from,to)=>TemperatureSeries(from,to,includeCpu:true))));
+            TemperatureLines(includeCpu:true))));
         tiles.Add(new("network","Wi-Fi speed & traffic",2,()=>WifiPanel(NetworkMetrics.From(service.Readings),start,now,fresh)));
         tiles.Add(new("models","Models",2,OverviewModels));
         tiles.Add(new("apps","Agent resource consumption",2,OverviewApps));
@@ -123,7 +128,7 @@ public sealed partial class MainWindow
         explain.Click+=(_,_)=>ShowMeasuredExplanation();
         return explain;
     }
-    sealed record ChartRange(int Seconds,string Label)
+    internal sealed record ChartRange(int Seconds,string Label)
     {
         public override string ToString()=>Label;
     }
@@ -143,20 +148,53 @@ public sealed partial class MainWindow
             new TextBlock{Text="Chart range",FontSize=11,VerticalAlignment=VerticalAlignment.Center},picker}};
     }
 
-    ComboBox RangeDropdown(string name,IReadOnlyList<ChartRange> ranges,int selectedSeconds,Action<int> apply)
+    ComboBox RangeDropdown(string name,IReadOnlyList<ChartRange> ranges,int selectedSeconds,Action<int> apply)=>
+        new ChartRangeDropdown(name,ranges,selectedSeconds,seconds=>{apply(seconds);RenderBody();});
+
+    internal sealed class ChartRangeDropdown : ComboBox
     {
-        var picker=new ComboBox{ItemsSource=ranges,SelectedItem=ranges.First(r=>r.Seconds==selectedSeconds),
-            FontSize=11,MinHeight=26,VerticalAlignment=VerticalAlignment.Center};
-        AutomationProperties.SetName(picker,name);
-        picker.SelectionChanged+=(_,_)=>
+        protected override Type StyleKeyOverride=>typeof(ComboBox);
+        IReadOnlyList<ChartRange> ranges;
+        Action<int> apply;
+        int selectedSeconds;
+        bool updating;
+
+        internal ChartRangeDropdown(string name,IReadOnlyList<ChartRange> ranges,int selectedSeconds,Action<int> apply)
         {
-            if(picker.SelectedItem is ChartRange range&&range.Seconds!=selectedSeconds)
+            this.ranges=ranges;
+            this.selectedSeconds=selectedSeconds;
+            this.apply=apply;
+            ItemsSource=ranges;
+            SelectedItem=ranges.First(range=>range.Seconds==selectedSeconds);
+            FontSize=11;
+            MinHeight=26;
+            VerticalAlignment=VerticalAlignment.Center;
+            AutomationProperties.SetName(this,name);
+            SelectionChanged+=(_,_)=>
             {
-                apply(range.Seconds);
-                RenderBody();
+                if(updating||SelectedItem is not ChartRange range||range.Seconds==this.selectedSeconds)return;
+                this.selectedSeconds=range.Seconds;
+                this.apply(range.Seconds);
+            };
+        }
+
+        internal void UpdateFrom(ChartRangeDropdown next)
+        {
+            apply=next.apply;
+            updating=true;
+            try
+            {
+                if(!ranges.SequenceEqual(next.ranges))
+                {
+                    ranges=next.ranges;
+                    ItemsSource=ranges;
+                }
+                selectedSeconds=next.selectedSeconds;
+                if(SelectedItem is not ChartRange range||range.Seconds!=selectedSeconds)
+                    SelectedItem=ranges.First(item=>item.Seconds==selectedSeconds);
             }
-        };
-        return picker;
+            finally{updating=false;}
+        }
     }
 
     Control GraphHeader(string id,string title,long pageStart,long end,out long start)
@@ -186,29 +224,26 @@ public sealed partial class MainWindow
         Grid.SetColumn(picker,1);header.Children.Add(picker);
         return header;
     }
-    ChartSeries GpuUtilizationSeries(long start,long end)=>
-        new("GPU",service.Store.History("gpu.load",start,end,"gpu.engine"),"#ad8bfa");
+    static readonly MetricHistoryLine GpuUtilizationLine=new("GPU","gpu.load","#ad8bfa","gpu.engine");
 
-    ChartSeries[] TemperatureSeries(long start,long end,bool includeCpu)
+    MetricHistoryLine[] TemperatureLines(bool includeCpu)
     {
-        var series=new List<ChartSeries>();
-        if(includeCpu)series.Add(new("CPU",service.Store.History("cpu.temperature",start,end),"#40d5ed"));
-        var core=service.Store.History("gpu.temperature",start,end);
-        if(core.Count>0||GpuVrSocSensor is null)series.Add(new(IsAmdEdgeTemperature?"GPU edge":"GPU core",core,"#ad8bfa"));
-        if(GpuVrSocSensor is {} soc)series.Add(new("GPU VR SoC",service.Store.History(soc.Id,start,end),"#e8b65f"));
+        var series=new List<MetricHistoryLine>();
+        if(includeCpu)series.Add(new("CPU","cpu.temperature","#40d5ed"));
+        var soc=GpuVrSocSensor;
+        series.Add(new(IsAmdEdgeTemperature?"GPU edge":"GPU core","gpu.temperature","#ad8bfa",OmitWhenEmpty:soc!=null));
+        if(soc is not null)series.Add(new("GPU VR SoC",soc.Id,"#e8b65f"));
         return series.ToArray();
     }
     bool IsAmdEdgeTemperature=>service.Readings.Any(r=>r.Id=="gpu.temperature"&&r.Source=="AMD ADLX");
 
     Control MetricChart(string id,string title,long pageStart,long end,string unit,double? maximum,
-        Func<long,long,ChartSeries[]> readSeries)
+        IReadOnlyList<MetricHistoryLine> lines)
     {
         var s=new StackPanel{Spacing=6};s.Children.Add(GraphHeader(id,title,pageStart,end,out long start));
-        var series=readSeries(start,end);
-        var legend=new WrapPanel{Orientation=Orientation.Horizontal,ItemSpacing=16};foreach(var item in series)legend.Children.Add(Text("● "+item.Name,11,item.Color));s.Children.Add(legend);
         long bucket=Storage.HistoryBucket(start,end);
-        var chart=new TrendChart{Height=185,Series=series.ToList(),WindowStart=start,WindowEnd=end,Unit=unit,MaxValue=maximum,ExpectedIntervalSeconds=bucket};
-        AutomationProperties.SetName(chart,title+" · dated time axis · "+unit+" · "+TimeZoneInfo.Local.Id);s.Children.Add(chart);
+        s.Children.Add(new MetricHistoryPlot(new(id,service.Store,start,end,lines),historyLane,
+            title+" · dated time axis · "+unit+" · "+TimeZoneInfo.Local.Id,unit,maximum,185,LightTheme));
         s.Children.Add(Text((service.IsRemote?service.HostName+" Host Agent":"Local collector")+$" · {bucket/60}-minute averages · gaps indicate missing observations",10,"#8ba0bd"));return Card(s);
     }
     record WifiChoice(string Id,string Name){public override string ToString()=>Name;}
@@ -230,17 +265,22 @@ public sealed partial class MainWindow
         string Rate(double? v)=>fresh&&selected.Connected&&v.HasValue?$"{v.Value*NetworkMetrics.MiBToMegabits:0.00} Mbps":"—";
         panel.Children.Add(Pair("Download",Rate(selected.DownloadMiBs)));panel.Children.Add(Pair("Upload",Rate(selected.UploadMiBs)));
         panel.Children.Add(Text(selected.Name+" · "+(selected.Connected?"connected":"disconnected")+" · link "+(fresh&&selected.Connected&&selected.LinkMbps.HasValue?$"{selected.LinkMbps:0.#} Mbps":"—"),11,"#8ba0bd"));
-        List<MetricPoint> Megabits(string suffix)=>service.Store.History(selected.Id+suffix,start,end).Select(p=>new MetricPoint(p.Time,p.Average*NetworkMetrics.MiBToMegabits,p.Minimum*NetworkMetrics.MiBToMegabits,p.Maximum*NetworkMetrics.MiBToMegabits)).ToList();
         long bucket=Storage.HistoryBucket(start,end);
-        var chart=new TrendChart{Height=150,Unit="Mbps",MaxValue=null,WindowStart=start,WindowEnd=end,ExpectedIntervalSeconds=bucket,Series=[new("Download",Megabits(".rx"),"#40d5ed"),new("Upload",Megabits(".tx"),"#ad8bfa")]};AutomationProperties.SetName(chart,"Wi-Fi throughput · dated time axis · Mbps");
-        var legend=new StackPanel{Orientation=Orientation.Horizontal,Spacing=16};legend.Children.Add(Text("● Download",11,"#40d5ed"));legend.Children.Add(Text("● Upload",11,"#ad8bfa"));panel.Children.Add(legend);panel.Children.Add(chart);panel.Children.Add(Text($"Actual interface traffic · {bucket/60}-minute averages. Link speed is the router connection rate.",10,"#8ba0bd"));return Card(panel);
+        var request=new MetricHistoryRequest("overview:network",service.Store,start,end,
+            [new("Download",selected.Id+".rx","#40d5ed",Scale:NetworkMetrics.MiBToMegabits),new("Upload",selected.Id+".tx","#ad8bfa",Scale:NetworkMetrics.MiBToMegabits)]);
+        panel.Children.Add(new MetricHistoryPlot(request,historyLane,"Wi-Fi throughput · dated time axis · Mbps","Mbps",null,150,LightTheme));
+        panel.Children.Add(Text($"Actual interface traffic · {bucket/60}-minute averages. Link speed is the router connection rate.",10,"#8ba0bd"));return Card(panel);
     }
     Control OverviewModels()
     {
         var s=new StackPanel{Spacing=10};s.Children.Add(Text("Model activity",16,null,true));
         foreach(var status in service.Ollama.Status)s.Children.Add(Text(status.Key+" · "+status.Value,11,status.Value=="Connected"?"#59dfae":"#e8b65f"));
         if(service.Ollama.Models.Count>0)s.Children.Add(Table(["Model / runtime host","State","Memory"],service.Ollama.Models.Take(5).Select(m=>new[]{m.Name+"\n"+ModelHost(m),m.State,J.Size(m.MemoryGiB)}),"2*,*,*"));
-        else s.Children.Add(Text("No models are currently reported loaded.",12,"#8ba0bd"));s.Children.Add(OpenPage("All models ("+service.Ollama.Models.Count+")","Models"));return Card(s);
+        else s.Children.Add(Text("No models are currently reported loaded.",12,"#8ba0bd"));
+        var runners=service.OllamaRunners;
+        if(runners.Count>0&&service.Ollama.Models.Count==0)
+            s.Children.Add(Text($"Ollama runners are using {J.Size(runners.Sum(r=>r.MemoryMiB)/1024)} of working-set memory.",12,"#8ba0bd"));
+        s.Children.Add(OpenPage("All models ("+service.Ollama.Models.Count+")","Models"));return Card(s);
     }
     Control OverviewApps()
     {

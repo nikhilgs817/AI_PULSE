@@ -37,6 +37,15 @@ public static partial class SelfTests
         check(AgentResources.Group(Enumerable.Range(1,120).Select(i=>new AgentProcess(i,i==1?0:1,i==1?"claude":"helper",i,0,1))).Single().Processes.Count==120,"Agent resource totals include every readable process beyond the top-25 sensor table");
         check(AgentResources.CpuDelta(10,8,(10,4),2,4)==50&&AgentResources.CpuDelta(11,8,(10,4),2,4)==null&&AgentResources.CpuDelta(10,8,null,2,4)==null&&AgentResources.CpuDelta(10,3,(10,4),2,4)==null,"Process CPU uses host capacity and warms up for first samples, PID reuse and reset counters");
         check(AgentResources.Group([new(1,0,"claude",10,null,20)]).Single().Cpu==null,"Unknown CPU samples remain unavailable instead of reporting false idle");
+        var runners=AgentResources.OllamaRunners(AgentResources.Group([
+            new(10,0,"ollama",10,null,25),new(11,10,"llama-server.exe",11,null,24576),
+            new(12,0,"llama-server",12,null,8192)]));
+        check(runners.Single().Id==11&&runners[0].MemoryMiB==24576,"Ollama runner working set includes only recognized child processes");
+        var localOllama=new AppSettings();
+        check(Ollama.DirectIpv6Endpoint(localOllama,11434)?.AbsoluteUri=="http://[::1]:11434/"&&
+            Ollama.DirectIpv6Endpoint(localOllama,null)==null,"IPv6 discovery is limited to the configured local relay port");
+        localOllama.RemoteEndpoints.Add(new("Ollama IPv6","http://[::1]:11434/"));
+        check(Ollama.DirectIpv6Endpoint(localOllama,11434)==null,"An explicitly configured IPv6 endpoint is not polled twice");
         check(AgentResources.Parents().GetValueOrDefault(Environment.ProcessId)>0,"Native process discovery finds this process's parent on the current OS");
         check(J.SensorValue(-316368.19,"%")==null&&J.SensorValue(101,"%")==null&&J.SensorValue(double.NaN,"°C")==null&&J.SensorValue(32,"°C")==32&&J.SensorValue(0,"%")==0,"Impossible sensor values are unavailable; valid idle and temperature readings survive");
         using(var assistantMonitor=new MonitorService(new(){EnableGateway=false,ReadAgentUsage=true},Path.Combine(root,"assistant-summary.db"),remote:true))
