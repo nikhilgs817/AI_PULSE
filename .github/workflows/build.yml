@@ -112,7 +112,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path build/ui-checks -Force | Out-Null
           $fixture=Start-Process python -ArgumentList 'tests/ui_fixture.py' -WindowStyle Hidden -PassThru
-          @{EnableGateway=$false;ReadAgentUsage=$false;OllamaUrl='http://127.0.0.1:11436'} | ConvertTo-Json | Set-Content build/ui-checks/settings.json
+          @{EnableGateway=$false;ReadAgentUsage=$false;OllamaUrl='http://127.0.0.1:11436';UsageRoots=@('build/ui-checks/fixture-usage')} | ConvertTo-Json | Set-Content build/ui-checks/settings.json
           try {
             $ready=$false
             for($attempt=0;$attempt -lt 30;$attempt++) {
@@ -294,7 +294,7 @@ jobs:
           python3 tests/ui_fixture.py &
           fixture_pid=$!
           trap 'kill "$fixture_pid"' EXIT
-          echo '{"EnableGateway":false,"ReadAgentUsage":false,"OllamaUrl":"http://127.0.0.1:11436"}' > build/ui-checks/settings.json
+          echo '{"EnableGateway":false,"ReadAgentUsage":false,"OllamaUrl":"http://127.0.0.1:11436","UsageRoots":["build/ui-checks/fixture-usage"]}' > build/ui-checks/settings.json
           xvfb-run -a sh -c 'openbox >/tmp/aipulse-openbox.log 2>&1 & build/linux-x64/AiPulse --ui-test --expect-models 12 --data-dir build/ui-checks'
           cat build/ui-checks/ui-test-results.txt
           ! grep -q '^FAIL:' build/ui-checks/ui-test-results.txt

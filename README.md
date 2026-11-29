@@ -6,7 +6,7 @@
 
 AI Pulse is a dark Windows and Ubuntu application for people running local AI. Pin it beside your work, see every loaded model, and expand it for sensors, token usage, history and backups.
 
-**0.3.6 source/local preview:** Compact mode shows observed Ollama tokens, vLLM server tokens, active sessions, and agent spawns since local midnight. AIPULSE imports supported Codex and Claude Code child-agent metadata. Custom orchestrators can export agent start events from a host, K3s, or Kubernetes. The supplied Collector profiles ingest vLLM counters by model and replica. [Set up token and agent monitoring](docs/telemetry/README.md) · [Accounting design and coverage](docs/TOKEN-COLLECTION.md).
+**0.3.7 source preview:** Ollama capture verifies IPv4 and IPv6 routes, the collector runs hardware and AI adapters independently, and history loads in the background. Compact mode shows observed Ollama tokens, vLLM server tokens, active sessions, and agent starts since local midnight. The Cluster page reads Kubernetes and GPU metrics from Prometheus. [Set up token and agent monitoring](docs/telemetry/README.md) · [Connect a cluster](docs/K3S.md).
 
 **0.3.3 source/local preview:** Backups now use compacted, compressed SQLite snapshots, independently configurable daily/weekly restore points and a 512 MiB default archive budget. Legacy snapshots remain restorable and can be losslessly converted before rotation. Large intermediate files stay out of the backup/sync folder. See [backup details](docs/DATA-AND-BACKUPS.md).
 

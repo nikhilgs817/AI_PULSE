@@ -63,6 +63,8 @@ The GitHub workflow builds packages and runs Linux tests; virtual graphics do no
 
 `--ui-test --data-dir <isolated test folder>` runs real Avalonia controls and saves screenshots/results. Never point it at your personal data directory: it changes test settings. `tests/ui_fixture.py` provides 12 explicitly synthetic Ollama models on loopback port 11436. Configure the isolated app's `OllamaUrl` accordingly and add `--expect-models 12` to verify discovery, every model row, bounded scrolling and scroll preservation. This is a UI/protocol simulation, not a model-performance benchmark.
 
+In the test settings, set `UsageRoots` to an empty directory inside the isolated test folder. Quota checks turn on usage import briefly, so using the default roots can pull real Codex or Claude session metadata into the test and change expected totals.
+
 Both platform CI jobs run the checks. They also cover both compact orientations, restored full-size header, Maximize/Restore, returning from maximized to compact, preserving the active header during input, sidebar collapse/expand, search focus across refresh, independent tab searches, empty results and the one-year history selector. Native pointer dragging and blank-header double-click are separately checked on Windows. Real Ollama inference uses the separate smoke test. Start with a fresh test settings file; the UI checks intentionally finish with 365-day retention.
 
 Agent resource checks cover process-tree ownership, descendants beyond the top-25 table, shared working sets, first-sample CPU, PID reuse and stale UI data. Windows tests wait for the synthetic Ollama endpoint to be ready; the UI harness also waits for model discovery rather than assuming a fixed startup time.
