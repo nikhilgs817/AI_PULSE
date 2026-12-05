@@ -10,6 +10,7 @@
       "appDir": "%LOCALAPPDATA%\\Programs\\AI Pulse",
       "stop": { "processes": [{ "name": "AiPulse.exe", "pathUnder": "{appDir}" }] },
       "update": { "run": "{asset} /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-", "admin": false, "interactive": false, "timeoutSec": 600 },
+      "uninstall": { "run": "\"{appDir}\\unins000.exe\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART", "admin": false, "interactive": false, "timeoutSec": 300 },
       "start": { "exe": "{appDir}\\AiPulse.exe", "onlyIfWasRunning": true },
       "preflight": ["authenticode-if-signed"],
       "health": { "file": "{appDir}\\AiPulse.exe", "fileVersion": "{version}" }
