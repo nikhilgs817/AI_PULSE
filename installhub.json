@@ -1,0 +1,18 @@
+{
+  "manifestVersion": 1,
+  "apps": [
+    {
+      "id": "ai-pulse",
+      "name": "AI Pulse",
+      "kind": "installer-exe",
+      "asset": "AI-Pulse-Setup-{version}-x64.exe",
+      "checksums": "SHA256SUMS-windows.txt",
+      "appDir": "%LOCALAPPDATA%\\Programs\\AI Pulse",
+      "stop": { "processes": [{ "name": "AiPulse.exe", "pathUnder": "{appDir}" }] },
+      "update": { "run": "{asset} /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-", "admin": false, "interactive": false, "timeoutSec": 600 },
+      "start": { "exe": "{appDir}\\AiPulse.exe", "onlyIfWasRunning": true },
+      "preflight": ["authenticode-if-signed"],
+      "health": { "file": "{appDir}\\AiPulse.exe", "fileVersion": "{version}" }
+    }
+  ]
+}
