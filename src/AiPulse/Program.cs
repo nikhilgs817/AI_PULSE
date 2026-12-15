@@ -15,6 +15,7 @@ public static class Program
         {
             Paths.Initialize(args);
             int waitIndex=Array.IndexOf(args,"--wait-for-exit");if(waitIndex>=0&&args.Length>waitIndex+1&&int.TryParse(args[waitIndex+1],out var parentId)){try{System.Diagnostics.Process.GetProcessById(parentId).WaitForExit(20000);}catch(ArgumentException){}}
+            if(args.Contains("--mcp"))return AppControl.Build().ServeStdio();   // Command Center (cc/1); no window, no instance lock
             if(args.Contains("--usage-relay"))return UsageRelay.Run();
             if(args.Contains("--usage-diagnostics"))return UsageDiagnostics.Run();
             if(args.Contains("--create-agent-config")||args.Contains("--check-fleet"))
