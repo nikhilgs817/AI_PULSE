@@ -117,13 +117,17 @@ internal static class Reconciler
         if (!Plain.Contains(type)) return false;
         if (current.IsSet(InputElement.CursorProperty) || next.IsSet(InputElement.CursorProperty)) return false;
         if (current is TextBlock { Inlines.Count: > 0 } || next is TextBlock { Inlines.Count: > 0 }) return false;
-        if (!current.Classes.SequenceEqual(next.Classes)) return false;
+        // Hover and focus belong to the attached control. A newly built copy has
+        // neither, so comparing pseudo-classes would detach the whole hovered page.
+        if (!current.Classes.Where(IsStyleClass).SequenceEqual(next.Classes.Where(IsStyleClass))) return false;
         if (current is Grid oldGrid && next is Grid newGrid &&
             (Definitions(oldGrid.ColumnDefinitions.Select(d => d.Width)) != Definitions(newGrid.ColumnDefinitions.Select(d => d.Width)) ||
              Definitions(oldGrid.RowDefinitions.Select(d => d.Height)) != Definitions(newGrid.RowDefinitions.Select(d => d.Height))))
             return false;
         return true;
     }
+
+    static bool IsStyleClass(string name) => !name.StartsWith(':');
 
     static string Definitions(IEnumerable<GridLength> lengths) => string.Join(",", lengths);
 

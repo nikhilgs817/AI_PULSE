@@ -5,6 +5,24 @@ using Xunit;
 
 public class ReconcilerTests
 {
+    [Fact]
+    public void HoverAndFocusDoNotReplaceChartContainersDuringRefresh()
+    {
+        var page = new StackPanel();
+        var card = new Border { Child = new TextBlock { Text = "old" } };
+        page.Children.Add(card);
+        ((Avalonia.Controls.IPseudoClasses)page.Classes).Set(":pointerover", true);
+        ((Avalonia.Controls.IPseudoClasses)card.Classes).Set(":focus-within", true);
+        var refreshed = new StackPanel { Children = { new Border { Child = new TextBlock { Text = "new" } } } };
+        Assert.Same(page, Reconciler.Reconcile(page, refreshed));
+        Assert.Same(card, page.Children[0]);
+        Assert.Equal("new", ((TextBlock)card.Child!).Text);
+        Assert.Contains(":pointerover", page.Classes);
+        var changedStyle = new StackPanel();
+        changedStyle.Classes.Add("different");
+        Assert.Same(changedStyle, Reconciler.Reconcile(page, changedStyle));
+    }
+
     static StackPanel Page(string value, string color, Action onClick, int rows)
     {
         var stack = new StackPanel { Spacing = 4 };

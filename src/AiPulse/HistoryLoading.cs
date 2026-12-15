@@ -11,6 +11,7 @@ namespace AiPulse;
 internal sealed record MetricHistoryLine(string Name,string SensorId,string Color,string? FallbackId=null,double Scale=1,bool OmitWhenEmpty=false);
 internal sealed record HistoryMetric(string Id,string Name,string Device,string Unit,bool HasSamples);
 internal sealed record HistoryPageSnapshot(long Input,long Output,long Cached,ImmutableArray<HistoryMetric> Metrics);
+internal sealed record MetricHistoryResult(ImmutableArray<ChartSeries> Series,string EmptyMessage);
 
 // The UI thread owns the request and only publishes the result of the current request.
 internal sealed class HistoryLoad<T>(SemaphoreSlim lane)
@@ -19,6 +20,9 @@ internal sealed class HistoryLoad<T>(SemaphoreSlim lane)
     long refreshAfter;
 
     public void Request(long intervalMilliseconds,Func<CancellationToken,T> read,Action<T> publish,Action failed)
+        =>RequestAsync(intervalMilliseconds,ct=>Task.FromResult(read(ct)),publish,failed);
+
+    public void RequestAsync(long intervalMilliseconds,Func<CancellationToken,Task<T>> read,Action<T> publish,Action failed)
     {
         if(pending is not null||Environment.TickCount64<refreshAfter)return;
         pending=new CancellationTokenSource();
@@ -33,7 +37,7 @@ internal sealed class HistoryLoad<T>(SemaphoreSlim lane)
         previous?.Cancel();
     }
 
-    async Task Run(CancellationTokenSource request,long intervalMilliseconds,Func<CancellationToken,T> read,Action<T> publish,Action failed)
+    async Task Run(CancellationTokenSource request,long intervalMilliseconds,Func<CancellationToken,Task<T>> read,Action<T> publish,Action failed)
     {
         T result=default!;
         bool success=false;
@@ -62,16 +66,19 @@ internal sealed class HistoryLoad<T>(SemaphoreSlim lane)
     }
 }
 
-internal sealed record MetricHistoryRequest(string Id,Storage Store,long Start,long End,IReadOnlyList<MetricHistoryLine> Lines)
+internal sealed record MetricHistoryRequest(string Id,Storage Store,long Start,long End,IReadOnlyList<MetricHistoryLine> Lines,FleetDashboard? Fleet=null,string HostId="")
 {
     public long Duration=>End-Start;
     public bool SameSelection(MetricHistoryRequest next)=>
-        Id==next.Id&&ReferenceEquals(Store,next.Store)&&Duration==next.Duration&&Lines.SequenceEqual(next.Lines);
+        Id==next.Id&&ReferenceEquals(Store,next.Store)&&Fleet==next.Fleet&&HostId==next.HostId&&Duration==next.Duration&&Lines.SequenceEqual(next.Lines);
+    public Task<MetricHistoryResult> Read(CancellationToken cancellation)=>Fleet!=null&&HostId.Length>0
+        ? Fleet.ReadChartHistory(HostId,Store,new(Start,End,Lines.ToArray()),cancellation)
+        : Task.FromResult(new MetricHistoryResult(Store.ReadMetricHistory(Start,End,Lines,cancellation),"No recorded samples in this range"));
 }
 
 internal sealed class MetricHistoryPlot : StackPanel
 {
-    readonly HistoryLoad<ImmutableArray<ChartSeries>> load;
+    readonly HistoryLoad<MetricHistoryResult> load;
     readonly WrapPanel legend=new(){Orientation=Orientation.Horizontal,ItemSpacing=16};
     readonly TrendChart chart;
     MetricHistoryRequest request;
@@ -129,9 +136,9 @@ internal sealed class MetricHistoryPlot : StackPanel
     void Refresh()
     {
         var selected=request;
-        load.Request(selected.Duration<=86400?15_000:60_000,
-            ct=>selected.Store.ReadMetricHistory(selected.Start,selected.End,selected.Lines,ct),
-            series=>Show(selected,series,"Collecting history…"),
+        load.RequestAsync(selected.Duration<=86400?15_000:60_000,
+            selected.Read,
+            history=>Show(selected,history.Series,history.EmptyMessage),
             ()=>{chart.EmptyMessage="History is temporarily unavailable";chart.InvalidateVisual();});
     }
 

@@ -29,7 +29,9 @@ public static class Program
             {
                 int i=Array.IndexOf(args,"--install-fleet"),source=Array.IndexOf(args,"--source-config");
                 if(i+1>=args.Length||source<0||source+1>=args.Length)throw new ArgumentException("Provide a role and configuration folder");
-                FleetInstaller.Install(args[i+1],args[source+1]);return 0;
+                int relay=Array.IndexOf(args,"--relay-config");
+                if(relay>=0&&relay+1>=args.Length)throw new ArgumentException("Provide the local relay configuration path");
+                FleetInstaller.Install(args[i+1],args[source+1],relay<0?null:args[relay+1]);return 0;
             }
             if(args.Contains("--fleet-test"))return FleetTests.Run().GetAwaiter().GetResult();
             if(args.Contains("--hub"))return FleetRuntime.Run("hub");

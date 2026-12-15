@@ -50,6 +50,10 @@ The agent opens outbound HTTPS connections; it exposes no network control listen
 
 ## Services, upgrades and removal
 
+When you install a Host Agent through Settings on a computer with persistent Ollama capture, setup connects the agent to that computer’s relay. The agent reads the saved request counts and sends them to the hub. This works independently of the optional Codex and Claude session importer.
+
+For a command-line installation or an existing agent that shows **Persistent Ollama capture · Not configured**, add `--relay-config "<path to the local usage-relay.json>"` to the agent installation command below. Use the original agent setup folder on the same machine. The service keeps its existing pairing and history. Repeat this step if you replace the relay credentials. Keep this file private. Only the local ports and metadata access key are copied to the protected agent folder.
+
 Windows service names are AIPULSEHub and AIPULSEAgent. Ubuntu units are aipulse-hub and aipulse-agent. Both use automatic startup and restart policies. Settings shows local service status and provides stop/remove actions with administrator authorization; these preserve stored history, configuration and runtime files. Removing only the desktop package leaves these independent services running. Run setup again with the newer package to update service binaries while preserving identities and credentials.
 
 For command-line administration (from an authorized elevated terminal), the same bundled executable supports:

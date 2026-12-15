@@ -15,11 +15,14 @@ public sealed partial class Storage
     }
     public long ReplicaSnapshot(string file)
     {
-        lock(gate)
+        return ReadHistorySnapshot(CancellationToken.None,(source,transaction)=>
         {
-            long sequence=JournalRange().Latest;Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            using var destination=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=file,Pooling=false}.ToString());destination.Open();db.BackupDatabase(destination);return sequence;
-        }
+            using var sequence=Command(source,transaction,"SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name='sync_events'),0)");
+            long latest=Convert.ToInt64(sequence.ExecuteScalar());
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            using var destination=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=file,Pooling=false}.ToString());
+            destination.Open();source.BackupDatabase(destination);return latest;
+        });
     }
     public void ResetReplica()
     {

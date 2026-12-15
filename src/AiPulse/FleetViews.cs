@@ -62,6 +62,11 @@ public sealed partial class MainWindow
         if(OperatingSystem.IsWindows())info.Verb="runas";
         else{info=new ProcessStartInfo("pkexec"){UseShellExecute=false};info.ArgumentList.Add(Environment.ProcessPath!);}
         foreach(var arg in new[]{remove?"--remove-fleet":"--install-fleet",role,"--source-config",folder,"--data-dir",Path.Combine(folder,"install-log")})info.ArgumentList.Add(arg);
+        if(!remove&&role=="agent"&&File.Exists(UsageRelay.ConfigFile))
+        {
+            info.ArgumentList.Add("--relay-config");
+            info.ArgumentList.Add(UsageRelay.ConfigFile);
+        }
         Process.Start(info);fleetNotice="Service installation requested. Approve the operating-system administrator prompt. The service starts at boot; check its status below before restarting the dashboard.";
     }
     Control FleetSettingsPanel()

@@ -31,10 +31,24 @@ public static class FleetInstaller
         var info=new ProcessStartInfo(exe){UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true,RedirectStandardOutput=true};foreach(var arg in arguments)info.ArgumentList.Add(arg);
         using var p=Process.Start(info)??throw new IOException("Could not start service manager");string output=p.StandardOutput.ReadToEnd()+p.StandardError.ReadToEnd();if(!p.WaitForExit(30000)||p.ExitCode!=0)throw new IOException("Service manager failed: "+Path.GetFileName(exe));
     }
-    public static void Install(string role,string sourceConfig)
+    internal static UsageRelayConfig ReadAgentRelay(string path)
+    {
+        using var doc=System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(path));
+        var source=doc.RootElement;
+        var key=source.Str("ReadKey");
+        if(key.Length!=64||!key.All(Uri.IsHexDigit)||
+            !source.TryGetProperty("ListenPort",out var listener)||!listener.TryGetInt32(out int port)||
+            !source.TryGetProperty("BackendPort",out var backend)||!backend.TryGetInt32(out int privatePort)||
+            port is <1024 or >65535||privatePort is <1024 or >65535||port==privatePort)
+            throw new InvalidDataException("Invalid relay connection. Reconnect Ollama capture before updating the Host Agent.");
+        // The service imports metadata only. Backend ownership stays with the user relay.
+        return new UsageRelayConfig { ListenPort=port,BackendPort=privatePort,ReadKey=key,LaunchBackend=false,OllamaExecutable="" };
+    }
+    public static void Install(string role,string sourceConfig,string? relayConfig=null)
     {
         if(role is not ("hub" or "agent"))throw new ArgumentException("Choose hub or agent");
         sourceConfig=Path.GetFullPath(sourceConfig);
+        var relay=role=="agent"&&relayConfig!=null?ReadAgentRelay(relayConfig):null;
         if(role=="hub")_ = FleetFiles.Read<HubConfig>(Path.Combine(sourceConfig,"hub.json"));else FleetFiles.ValidateConnection(FleetFiles.Read<HostAgentConfig>(Path.Combine(sourceConfig,"agent.json")).Connection);
         string root=ServiceRoot(role);
         string binaryRoot=OperatingSystem.IsWindows()?Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"AIPULSE Services",role):"/usr/lib/aipulse-services/"+role;
@@ -51,6 +65,7 @@ public static class FleetInstaller
             }
             CopyRuntime(AppContext.BaseDirectory,binaryRoot);
             CopyConfig(role,sourceConfig,root);
+            if(relay!=null)FleetFiles.Write(Path.Combine(root,"usage-relay.json"),relay);
             string command="\""+exe+"\" --"+role+" --data-dir \""+root+"\"";
             try{Run("sc.exe","create",service,"binPath=",command,"start=","auto","DisplayName=",role=="hub"?"AIPULSE Hub":"AIPULSE Host Agent");}
             catch(IOException){Run("sc.exe","config",service,"binPath=",command,"start=","auto");}
@@ -62,6 +77,7 @@ public static class FleetInstaller
             if(Environment.UserName!="root")throw new UnauthorizedAccessException("Service installation requires administrator privileges");
             Directory.CreateDirectory(root);Directory.CreateDirectory(binaryRoot);File.SetUnixFileMode(root,UnixFileMode.UserRead|UnixFileMode.UserWrite|UnixFileMode.UserExecute);
             CopyRuntime(AppContext.BaseDirectory,binaryRoot);CopyConfig(role,sourceConfig,root);
+            if(relay!=null)FleetFiles.Write(Path.Combine(root,"usage-relay.json"),relay);
             try{Run("id","aipulse");}catch(IOException){Run("useradd","--system","--no-create-home","--shell","/usr/sbin/nologin","aipulse");}
             string account="aipulse";
             if(role=="agent"&&FleetFiles.Read<HostAgentConfig>(Path.Combine(root,"agent.json")).UsageRoots.Count>0)
