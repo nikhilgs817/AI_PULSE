@@ -4,6 +4,13 @@ using Xunit;
 public class MilestoneTests
 {
     [Fact]
+    public void PlotTimeClampsToAxis()
+    {
+        Assert.Equal(100,TrendChart.At(-10,164,100,300));
+        Assert.Equal(200,TrendChart.At(98,164,100,300));
+        Assert.Equal(300,TrendChart.At(190,164,100,300));
+    }
+    [Fact]
     public void MissingCollectorsNeverLookHealthy()
     {
         Assert.Equal("No source reports",MainWindow.CoverageSummary([]));

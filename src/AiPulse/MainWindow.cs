@@ -57,7 +57,7 @@ public sealed partial class MainWindow : Window
         {
             if(!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)return;
             for(var v=e.Source as Visual;v!=null&&v!=this;v=v.GetVisualParent())
-                if(v is Button or TextBox or ComboBox or Slider or ScrollBar or NumericUpDown or ToggleSwitch or MenuItem||
+                if(v is TrendChart or Button or TextBox or ComboBox or Slider or ScrollBar or NumericUpDown or ToggleSwitch or MenuItem||
                     v is Control control&&ReferenceEquals(control.Tag,LayoutHandle))return;
             if(!localService.Settings.Compact&&e.ClickCount==2&&e.GetPosition(this).Y<header.Bounds.Bottom){e.Handled=true;Dispatcher.UIThread.Post(ToggleMaximize);return;}
             if(!localService.Settings.Compact||!OperatingSystem.IsWindows()){BeginMoveDrag(e);return;}
@@ -240,6 +240,7 @@ public sealed partial class MainWindow : Window
                 footerActions.Content=overview?OverviewFooterActions():null;
                 footerActions.Tag=RequestedThemeVariant;
             }
+            chartEvents=null;
             var content=hostPage&&fleetOverview?FleetOverview():hostPage&&waitingForHost?Message("Waiting for host",SelectedHostLabel()):page switch
             {
                 "Overview"=>Overview(),"Hardware"=>HardwarePage(),"Sensors"=>SensorsPage(),"Cluster"=>ClusterPage(),

@@ -84,25 +84,36 @@ internal sealed class MetricHistoryPlot : StackPanel
     MetricHistoryRequest request;
     bool light;
 
-    public MetricHistoryPlot(MetricHistoryRequest request,SemaphoreSlim lane,string automationName,string unit,double? maximum,int height,bool light)
+    public MetricHistoryPlot(MetricHistoryRequest request,SemaphoreSlim lane,string automationName,string unit,double? maximum,int height,bool light,ChartEvent[]? events=null)
     {
         this.request=request;
         this.light=light;
         load=new(lane);
         Spacing=6;
         chart=new TrendChart{Height=height,Unit=unit,MaxValue=maximum};
+        chart.Events=events??[];
+        chart.SelectWindow=(from,to)=>{
+            zoom=from<to?(from,to):null;
+            load.Reset();
+            ClearPlot();
+            Refresh();
+        };
         AutomationProperties.SetName(chart,automationName);
         Children.Add(legend);
         Children.Add(chart);
         ClearPlot();
     }
 
+    (long From,long To)? zoom;
+    MetricHistoryRequest Window=>zoom is {} z?request with{Start=z.From,End=z.To}:request;
     public string Id=>request.Id;
 
     public void UpdateFrom(MetricHistoryPlot next)
     {
         bool sameSelection=request.SameSelection(next.request);
         request=next.request;
+        chart.Events=next.chart.Events;
+        if(!sameSelection)zoom=null;
         if(chart.MaxValue!=next.chart.MaxValue)
         {
             chart.MaxValue=next.chart.MaxValue;
@@ -135,14 +146,14 @@ internal sealed class MetricHistoryPlot : StackPanel
 
     void Refresh()
     {
-        var selected=request;
+        var selected=Window;
         load.RequestAsync(selected.Duration<=86400?15_000:60_000,
             selected.Read,
             history=>Show(selected,history.Series,history.EmptyMessage),
             ()=>{chart.EmptyMessage="History is temporarily unavailable";chart.InvalidateVisual();});
     }
 
-    void ClearPlot()=>Show(request,request.Lines.Select(line=>new ChartSeries(line.Name,ImmutableArray<MetricPoint>.Empty,line.Color)).ToImmutableArray(),"Loading history…");
+    void ClearPlot()=>Show(Window,request.Lines.Select(line=>new ChartSeries(line.Name,ImmutableArray<MetricPoint>.Empty,line.Color)).ToImmutableArray(),"Loading history…");
 
     void Show(MetricHistoryRequest window,ImmutableArray<ChartSeries> series,string emptyMessage)
     {

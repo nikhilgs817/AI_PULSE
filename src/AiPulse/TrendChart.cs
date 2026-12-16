@@ -1,10 +1,12 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 
 namespace AiPulse;
 public record ChartSeries(string Name,IReadOnlyList<MetricPoint> Points,string Color);
 
+internal record ChartEvent(long Time,string Title);
 public sealed class TrendChart : Control
 {
     public IReadOnlyList<MetricPoint> Points{get;set;}=[];
@@ -20,14 +22,51 @@ public sealed class TrendChart : Control
     public static string TimeLabel(long time,TimeZoneInfo zone)=>TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeSeconds(time),zone).ToString("yyyy-MM-dd\nHH:mm");
     public static long[] TimeTicks(long first,long last,int count)=>Enumerable.Range(0,count).Select(i=>first+(long)((last-first)*(double)i/(count-1))).ToArray();
     IReadOnlyList<ChartSeries> Lines=>Series.Count>0?Series:[new("Value",Points,"#40d5ed")];
+    internal ChartEvent[] Events=[];
+    internal Action<long,long>? SelectWindow;
+    long? cursor,anchor;
+    internal static long At(double x,double width,long first,long last)
+        =>first+(long)((last-first)*Math.Clamp((x-48)/Math.Max(1,width-64),0,1));
+    void Share(long? time)
+    {
+        if(TopLevel.GetTopLevel(this) is not {} window)return;
+        foreach(var plot in window.GetVisualDescendants().OfType<TrendChart>())
+        {
+            if(plot.cursor==time)continue;
+            plot.cursor=time;
+            plot.InvalidateVisual();
+        }
+    }
     public TrendChart()
     {
+        PointerPressed+=(_,e)=>{
+            if(SelectWindow==null||!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)return;
+            e.Handled=true;
+            if(e.ClickCount==2){SelectWindow(0,0);return;}
+            if(WindowStart is long a&&WindowEnd is long b){
+                anchor=At(e.GetPosition(this).X,Bounds.Width,a,b);
+                e.Pointer.Capture(this);
+            }
+        };
+        PointerReleased+=(_,e)=>{
+            if(anchor is not long start||WindowStart is not long a||WindowEnd is not long b)return;
+            long end=At(e.GetPosition(this).X,Bounds.Width,a,b);
+            anchor=null;
+            e.Pointer.Capture(null);
+            Share(null);
+            if(Math.Abs(start-end)>=60)SelectWindow?.Invoke(Math.Min(start,end),Math.Max(start,end));
+        };
+        PointerCaptureLost+=(_,_)=>{anchor=null;InvalidateVisual();};
+        PointerExited+=(_,_)=>{if(anchor==null)Share(null);};
         PointerMoved+=(_,e)=>
         {
-            var lines=Lines.Where(s=>s.Points.Count>0).ToArray();if(lines.Length==0)return;
+            var lines=Lines.Where(s=>s.Points.Count>0).ToArray();if(lines.Length==0&&(WindowStart==null||WindowEnd==null))return;
             long first=WindowStart??lines.Min(s=>s.Points[0].Time),last=WindowEnd??lines.Max(s=>s.Points[^1].Time);
             double fraction=Math.Clamp((e.GetPosition(this).X-48)/Math.Max(1,Bounds.Width-64),0,1);
             long target=first+(long)((last-first)*fraction);var text=new List<string>();
+            Share(target);
+            foreach(var marker in Events.Where(m=>m.Time>=first&&m.Time<=last&&Math.Abs(m.Time-target)<=Math.Max(1,(last-first)*7/Math.Max(1,Bounds.Width-64))))
+                text.Add($"{DateTimeOffset.FromUnixTimeSeconds(marker.Time).ToLocalTime():MMM d HH:mm:ss} · {marker.Title}");
             foreach(var line in lines)
             {
                 var point=Nearest(line.Points,target);
@@ -103,6 +142,19 @@ public sealed class TrendChart : Control
                 if(series.Points.Count<(right-left)/3)
                     foreach(var point in series.Points.Where(p=>p.Time>=first&&p.Time<=last&&double.IsFinite(p.Average)))ctx.DrawEllipse(brush,null,XY(point),2,2);
             }
+        }
+        double X(long t)=>left+(double)(t-first)/(last-first)*(right-left);
+        var accent=Brush.Parse(light?"#995000":"#ffbe61");
+        foreach(var m in Events.Where(m=>m.Time>=first&&m.Time<=last))
+        {
+            var x=X(m.Time);
+            ctx.DrawLine(new Pen(accent,1),new(x,top),new(x,bottom));
+            ctx.DrawEllipse(accent,null,new(x,top),3,3);
+        }
+        if(cursor is long t&&t>=first&&t<=last)
+        {
+            if(anchor is long a)ctx.FillRectangle(Brush.Parse("#334f93ff"),new Rect(Math.Min(X(a),X(t)),top,Math.Abs(X(a)-X(t)),bottom-top));
+            ctx.DrawLine(new Pen(muted,1),new(X(t),top),new(X(t),bottom));
         }
         if(!hasData)Label(EmptyMessage,left+12,top+30);
     }
