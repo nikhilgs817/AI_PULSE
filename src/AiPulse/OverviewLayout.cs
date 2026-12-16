@@ -51,8 +51,18 @@ public sealed partial class MainWindow
         Grid.SetColumn(tools,1);heading.Children.Add(tools);
         if(!editing)
         {
-            if(history)tools.Children.Add(ChartRangePicker("History chart range",historySeconds,seconds=>historySeconds=seconds));
-            else tools.Children.Add(ChartRangePicker("Overview chart range",overviewSeconds,seconds=>overviewSeconds=seconds));
+            int current=history?historySeconds:overviewSeconds;
+            tools.Children.Add(ChartRangePicker(history?"History chart range":"Overview chart range",current,seconds=>{
+                if(history||linkedRange)historySeconds=seconds;
+                if(!history||linkedRange)overviewSeconds=seconds;
+            }));
+            var sync=Action(linkedRange?"Linked ✓":"Link ranges",()=>{
+                linkedRange=!linkedRange;
+                if(linkedRange)historySeconds=overviewSeconds=current;
+                RenderBody();
+            });
+            ToolTip.SetTip(sync,"Link Overview, History and Token. Individual graph ranges resume when unlinked.");
+            tools.Children.Add(sync);
         }
         Button Action(string label,Action action,string? name=null)
         {

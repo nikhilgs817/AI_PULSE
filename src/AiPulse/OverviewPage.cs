@@ -49,7 +49,28 @@ public sealed partial class MainWindow
         var tiles=new List<OverviewTile>();
         void Tile(string label,string value,string caption)
         {
-            tiles.Add(new(label,label,1,()=>Metric(label,value,caption,MetricLevel(label))));
+            tiles.Add(new(label,label,1,()=>
+            {
+                var card=Metric(label,value,caption,MetricLevel(label));
+                if(editingOverview)return card;
+                var target=label switch
+                {
+                    "LOADED MODELS"=>"Models",
+                    "ACTIVE AGENTS" or "AGENT SPAWNS · TODAY"=>"Agents",
+                    _ when label.Contains("TEMPERATURE")=>"Sensors",
+                    _ when label.Contains("TOKENS")=>"Token",
+                    _=>"Hardware"
+                };
+                var link=Btn("");
+                link.Content=card;
+                link.Padding=new Thickness(0);
+                link.HorizontalAlignment=link.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+                link.VerticalAlignment=link.VerticalContentAlignment=VerticalAlignment.Stretch;
+                AutomationProperties.SetName(link,label+" · open "+target);
+                ToolTip.SetTip(link,"Open "+target);
+                link.Click+=(_,_)=>{if(target=="Token"){linkedRange=false;tokenDays=0;} Navigate(target);};
+                return link;
+            }));
         }
         string? MetricLevel(string label)=>!fresh?null:label switch
         {
@@ -200,13 +221,14 @@ public sealed partial class MainWindow
     Control GraphHeader(string id,string title,long pageStart,long end,out long start)
     {
         var prefs=localService.Settings;
-        int selected=prefs.GraphRangeOverrides?.GetValueOrDefault(id)??0;
+        int selected=linkedRange?0:prefs.GraphRangeOverrides?.GetValueOrDefault(id)??0;
         if(!QuickChartRanges.Any(range=>range.Seconds==selected))selected=0;
         start=selected==0?pageStart:end-selected;
 
         var label=Text(title,15,null,true);
         if(page=="History"?editingHistory:editingOverview)return label;
 
+        if(linkedRange)return label;
         long pageSeconds=end-pageStart;
         var inherited=QuickChartRanges.FirstOrDefault(r=>r.Seconds==pageSeconds)?.Label??$"{pageSeconds/86400} days";
         var ranges=new List<ChartRange>{new(0,"Page · "+inherited)};
@@ -303,6 +325,16 @@ public sealed partial class MainWindow
     Control OverviewHealth()
     {
         var s=new StackPanel{Spacing=10};s.Children.Add(Text("Monitoring health",16,null,true));
+        var now=J.Now;
+        var states=service.Store.SourceStates();
+        var problems=states.Where(x=>Classify(x,now) is Health.Broken or Health.Stale).ToList();
+        var host=fleet?.Hosts.FirstOrDefault(h=>h.Id==fleet.SelectedHost);
+        string sample=service.LastSample>0?$"{Math.Max(0,now-service.LastSample)}s since sample":"No samples";
+        s.Children.Add(Text((service.Fresh?"Live · ":"Unavailable · ")+sample,13,service.Fresh?"#59dfae":"#ff6b7a",true));
+        if(host!=null)s.Children.Add(Text($"Hub · {host.Status} · {host.QueueCount:N0} queued · {(fleet!.CatchingUp?"syncing history":fleet.Status)}",12));
+        s.Children.Add(Text(CoverageSummary(states.Select(x=>Classify(x,now))),12,problems.Count>0?"#e8b65f":"#8ba0bd"));
+        foreach(var issue in problems.Take(3))s.Children.Add(Text($"{issue.Source} · {Classify(issue,now)} · {issue.State}",12,HealthColor(Classify(issue,now))));
+        s.Children.Add(OpenPage("Inspect coverage","Token"));
         s.Children.Add(Pair("Hardware",service.Health));s.Children.Add(Pair("Ollama gateway",service.GatewayStatus));
         s.Children.Add(Text(service.Settings.ReadAgentUsage?service.AgentStatus:"Local token metadata import disabled",12,"#8ba0bd"));
         s.Children.Add(Text(service.Settings.LastBackupError??(DateTimeOffset.TryParse(service.Settings.LastBackup,out var backup)?"Last verified backup · "+backup.ToLocalTime().ToString("MMM d HH:mm zzz"):"Backup pending"),12,service.Settings.LastBackupError!=null?"#e8b65f":"#8ba0bd"));

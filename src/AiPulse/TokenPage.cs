@@ -8,10 +8,11 @@ namespace AiPulse;
 
 public sealed partial class MainWindow
 {
+    bool linkedRange;
     int tokenDays=1;
     bool tokenExportBusy;
     string tokenNotice="";
-    long TokenWindowStart(long now)=>tokenDays==0?J.DayStart(DateTimeOffset.FromUnixTimeSeconds(now),TimeZoneInfo.Local):now-tokenDays*86400L;
+    long TokenWindowStart(long now)=>linkedRange?now-Math.Min(overviewSeconds,service.Settings.RetentionDays*86400):tokenDays==0?J.DayStart(DateTimeOffset.FromUnixTimeSeconds(now),TimeZoneInfo.Local):now-tokenDays*86400L;
     static bool OnPremSource(string source)=>TokenBreakdown.IsOnPrem(source);
     Control TokenPage()
     {
@@ -24,10 +25,11 @@ public sealed partial class MainWindow
         var periods=new WrapPanel{Orientation=Orientation.Horizontal};
         foreach(int days in new[]{0,1,7,30,90,180,365}.Where(d=>d<=service.Settings.RetentionDays).Append(service.Settings.RetentionDays).Distinct().Order())
         {
-            var b=Btn(days==0?"Today":days==1?"Last 24 hours":days==service.Settings.RetentionDays?$"All retained · {days} days":$"{days} days");b.Margin=new Thickness(0,0,8,8);if(days==tokenDays)b.Background=Selected;
+            var b=Btn(days==0?"Today":days==1?"Last 24 hours":days==service.Settings.RetentionDays?$"All retained · {days} days":$"{days} days");b.Margin=new Thickness(0,0,8,8);if(!linkedRange&&days==tokenDays)b.Background=Selected;
             Avalonia.Automation.AutomationProperties.SetName(b,"Token range: "+(days==0?"Today":days==service.Settings.RetentionDays?"All retained":days.ToString()));
-            b.Click+=(_,_)=>{tokenDays=days;RenderBody();};periods.Children.Add(b);
+            b.Click+=(_,_)=>{linkedRange=false;tokenDays=days;RenderBody();};periods.Children.Add(b);
         }
+        if(linkedRange)stack.Children.Add(Text("Linked to Overview and History · choosing a preset unlinks the range",12));
         stack.Children.Add(periods);
         stack.Children.Add(Text($"{DateTimeOffset.FromUnixTimeSeconds(since).ToLocalTime():MMM d, yyyy HH:mm} → {DateTimeOffset.FromUnixTimeSeconds(now).ToLocalTime():MMM d, yyyy HH:mm zzz} · {service.HostName}",12,"#9eb1ca"));
         var rows=service.Store.TokenBreakdown(since,now);
@@ -66,7 +68,7 @@ public sealed partial class MainWindow
         var older=coverage.Where(c=>c.LastSeen<since).ToList();
         if(older.Count>0)
         {
-            var show=Btn("Show older recorded usage");Avalonia.Automation.AutomationProperties.SetName(show,"Show older recorded usage");show.Click+=(_,_)=>{tokenDays=service.Settings.RetentionDays;RenderBody();};collection.Children.Add(show);
+            var show=Btn("Show older recorded usage");Avalonia.Automation.AutomationProperties.SetName(show,"Show older recorded usage");show.Click+=(_,_)=>{linkedRange=false;tokenDays=service.Settings.RetentionDays;RenderBody();};collection.Children.Add(show);
         }
         stack.Children.Add(Card(collection));
         string Empty(bool localSource)=>coverage.Any(c=>OnPremSource(c.Source)==localSource)?"No usage recorded in this window. Older records are available; choose a longer range or Show older recorded usage.":localSource?"No observed local usage yet. Send Ollama requests through the AIPULSE gateway to measure tokens; loading a model alone does not consume recorded tokens.":service.Settings.ReadAgentUsage?"No readable tool usage recorded yet. Codex / Claude Code must write supported token metadata; desktop Chat usage may not be available.":"Local usage import is disabled in Settings. Retained records remain available when present.";

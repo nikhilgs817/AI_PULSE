@@ -20,7 +20,7 @@ public sealed partial class MainWindow
     internal static Health Classify(UsageSourceState s, long now)
     {
         if (s.State is "Disconnected" or "Error" or "Storage error") return Health.Broken;
-        if (s.State is "Needs exporter" or "No token ledger") return Health.Unavailable;
+        if (s.State is "Needs exporter" or "No token ledger" or "Not configured") return Health.Unavailable;
         if (Polled(s.Source) && now - s.Checked > 180) return Health.Stale; // its collector stopped reporting
         return s.State switch
         {
@@ -31,6 +31,13 @@ public sealed partial class MainWindow
     }
 
     static string HealthColor(Health h) => h switch { Health.Receiving => "#59dfae", Health.Waiting => "#5aa9ff", Health.Stale => "#e8b65f", Health.Broken => "#ff6b7a", _ => "#7f93af" };
+
+    internal static string CoverageSummary(IEnumerable<Health> values)
+    {
+        var rows=values.ToArray();
+        if(rows.Length==0)return "No source reports";
+        return $"{rows.Count(x=>x==Health.Receiving)} connected · {rows.Count(x=>x==Health.Waiting)} waiting · {rows.Count(x=>x==Health.Unavailable)} unavailable · {rows.Count(x=>x is Health.Broken or Health.Stale)} need attention";
+    }
 
     Control HealthCard()
     {
@@ -60,7 +67,7 @@ public sealed partial class MainWindow
         int broken = rows.Count(r => r.Health == Health.Broken), stale = rows.Count(r => r.Health == Health.Stale);
         var title = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
         title.Children.Add(Text("Coverage health", 16, null, true));
-        title.Children.Add(Text(broken > 0 ? $"{broken} broken" : stale > 0 ? $"{stale} need attention" : "All sources healthy", 12, broken > 0 ? "#ff6b7a" : stale > 0 ? "#e8b65f" : "#59dfae", true));
+        title.Children.Add(Text(broken > 0 ? $"{broken} broken" : stale > 0 ? $"{stale} need attention" : CoverageSummary(rows.Select(r=>r.Health)), 12, broken > 0 ? "#ff6b7a" : stale > 0 ? "#e8b65f" : "#59dfae", true));
         stack.Children.Add(title);
         foreach (var row in rows.OrderBy(r => r.Health switch { Health.Broken => 0, Health.Stale => 1, Health.Receiving => 2, Health.Waiting => 3, _ => 4 }).ThenBy(r => r.Source))
         {
