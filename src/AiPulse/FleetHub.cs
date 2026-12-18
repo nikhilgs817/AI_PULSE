@@ -37,7 +37,9 @@ public sealed class FleetHub : IDisposable
     readonly HubState state;
     readonly object gate=new();
     readonly Dictionary<string,Storage> stores=[];
-    readonly Dictionary<string,(string Host,string File,long Created,Storage Reader)> baselines=[];
+    sealed record BaselineTransfer(string Host,string File,long LastRead,long Sequence,Storage Reader);
+    readonly object baselineGate=new();
+    readonly Dictionary<string,BaselineTransfer> baselines=[];
     readonly Dictionary<string,(long Start,int Count)> enrollmentRates=[];
     public FleetHub(string root)
     {
@@ -46,7 +48,8 @@ public sealed class FleetHub : IDisposable
         // Heartbeats from a prior process are never trusted as a current connection.
         foreach(var host in state.Hosts)host.ReceivedAt=0;
         string transfers=Path.Combine(root,"baseline-transfers");if(Directory.Exists(transfers))foreach(var file in Directory.EnumerateFiles(transfers))
-            if(Path.GetExtension(file) is ".db" or ".db-wal" or ".db-shm"&&Guid.TryParseExact(Path.GetFileNameWithoutExtension(file),"N",out _))File.Delete(file);
+            if(Path.GetExtension(file) is ".db" or ".db-wal" or ".db-shm"&&Guid.TryParseExact(Path.GetFileNameWithoutExtension(file),"N",out _))
+                try{File.Delete(file);}catch(IOException e){Paths.Log("fleet-baseline",e);} // still held by a closing hub: the next start removes it
     }
     void Save()=>FleetFiles.Write(Path.Combine(root,"hosts.json"),state);
     Storage Store(RegisteredHost host)
@@ -98,7 +101,7 @@ public sealed class FleetHub : IDisposable
     public IngestAck Ingest(RegisteredHost host,IngestBatch batch)
     {
         if(batch.InstallationId!=host.InstallationId||batch.Events.Count>1000||batch.Events.Sum(e=>e.Payload.Length)>1_000_000)throw new InvalidDataException("Invalid batch");
-        if(batch.Events.Any(e=>e.Sequence<=0||e.Kind is not ("sample" or "usage" or "session" or "alert" or "rollup" or "usage-source" or "usage-replacement" or "token-interval"))||batch.Events.Select(e=>e.Sequence).Distinct().Count()!=batch.Events.Count)throw new InvalidDataException("Invalid event envelope");
+        if(batch.Events.Any(e=>e.Sequence<=0||e.Kind is not ("sample" or "usage" or "session" or "alert" or "rollup" or "usage-source" or "usage-replacement" or "token-interval" or "agent-spawn" or "request-trace"))||batch.Events.Select(e=>e.Sequence).Distinct().Count()!=batch.Events.Count)throw new InvalidDataException("Invalid event envelope");
         lock(gate)
         {
             if(host.Revoked)throw new UnauthorizedAccessException();
@@ -120,31 +123,65 @@ public sealed class FleetHub : IDisposable
     {
         lock(gate){var h=state.Hosts.FirstOrDefault(h=>h.Id==id);if(h==null)return null;var store=Store(h);var range=store.JournalRange();return new(config.HubId,Summary(h),h.Snapshot is {} s?s with{RetentionDays=config.RetentionDays}:null,liveOnly?[]:store.Events(after),range.First,range.Latest);}
     }
-    public BaselineTicket BeginBaseline(string hostId)
+    internal FleetHistoryResult? MetricHistory(string hostId,FleetHistoryQuery query,CancellationToken cancellation)
     {
+        if(query.Start<0||query.End<=query.Start||query.End>J.Now+300||query.End-query.Start>366*86400L||
+            query.Lines is not {Length:>0 and <=8}||query.Lines.Any(l=>l is null||l.SensorId is not {Length:>0 and <=512}||
+                l.FallbackId is {Length:>512}||l.Name is not {Length:<=512}||l.Color is not {Length:<=32}||l.Scale is <=0 or >1000||!double.IsFinite(l.Scale)))
+            throw new InvalidDataException("Invalid chart range or series");
+        Storage store;
         lock(gate)
         {
-            var host=state.Hosts.FirstOrDefault(h=>h.Id==hostId)??throw new InvalidDataException("Unknown host");
-            foreach(var expiredId in baselines.Where(p=>p.Value.Created<J.Now-86400).Select(p=>p.Key).ToArray())ReleaseBaseline(baselines[expiredId].Host,expiredId);
+            var host=state.Hosts.FirstOrDefault(h=>h.Id==hostId);
+            if(host==null)return null;
+            store=Store(host);
+        }
+        return new(config.HubId,store.ReadMetricHistory(query.Start,query.End,query.Lines,cancellation));
+    }
+    public BaselineTicket BeginBaseline(string hostId,string? transfer=null)
+    {
+        string id=transfer??Guid.NewGuid().ToString("N");
+        if(!Guid.TryParseExact(id,"N",out _))throw new InvalidDataException("Invalid history transfer ID");
+        Storage store;
+        lock(gate)store=Store(state.Hosts.FirstOrDefault(h=>h.Id==hostId)??throw new InvalidDataException("Unknown host"));
+        lock(baselineGate)
+        {
+            ExpireBaselines();
+            if(baselines.TryGetValue(id,out var existing))
+            {
+                if(existing.Host!=hostId)throw new InvalidDataException("Wrong host for history transfer");
+                baselines[id]=existing with{LastRead=J.Now};
+                return new(id,existing.Sequence,config.RetentionDays);
+            }
             if(baselines.Values.Count(p=>p.Host==hostId)>=2)throw new InvalidOperationException("Two history transfers already active for this host");
-            string id=Guid.NewGuid().ToString("N"),file=Path.Combine(root,"baseline-transfers",id+".db");long sequence=Store(host).ReplicaSnapshot(file);baselines[id]=(hostId,file,J.Now,new Storage(file,config.RetentionDays));return new(id,sequence,config.RetentionDays);
+            string file=Path.Combine(root,"baseline-transfers",id+".db");
+            long sequence=store.ReplicaSnapshot(file);
+            baselines[id]=new(hostId,file,J.Now,sequence,new Storage(file,config.RetentionDays));
+            return new(id,sequence,config.RetentionDays);
         }
     }
     public BaselinePage ReadBaseline(string hostId,string id,BaselineCursor cursor)
     {
-        lock(gate)
+        lock(baselineGate)
         {
-            if(!baselines.TryGetValue(id,out var source)||source.Host!=hostId||source.Created<J.Now-86400)throw new InvalidDataException("History transfer expired");
+            if(!baselines.TryGetValue(id,out var source)||source.Host!=hostId||source.LastRead<J.Now-900)throw new InvalidDataException("History transfer expired");
+            baselines[id]=source with{LastRead=J.Now};
             return source.Reader.Baseline(cursor);
         }
     }
     public void ReleaseBaseline(string hostId,string id)
     {
-        lock(gate)
+        lock(baselineGate)
         {
             if(!baselines.TryGetValue(id,out var source)||source.Host!=hostId)return;
-            source.Reader.Dispose();foreach(var file in new[]{source.File,source.File+"-wal",source.File+"-shm"})File.Delete(file);baselines.Remove(id);
+            source.Reader.Dispose();baselines.Remove(id);
+            // A file still held briefly by the OS is removed by the startup sweep of baseline-transfers instead.
+            foreach(var file in new[]{source.File,source.File+"-wal",source.File+"-shm"})try{File.Delete(file);}catch(IOException e){Paths.Log("fleet-baseline",e);}
         }
+    }
+    void ExpireBaselines()
+    {
+        lock(baselineGate)foreach(var (id,source) in baselines.Where(p=>p.Value.LastRead<J.Now-900).ToArray())ReleaseBaseline(source.Host,id);
     }
     readonly Dictionary<string,DateOnly> backupDays=[];
     readonly object maintenanceGate=new();
@@ -155,11 +192,8 @@ public sealed class FleetHub : IDisposable
     void MaintainCore()
     {
         List<(string Id,Storage Store)> targets;
-        lock(gate)
-        {
-            foreach(var id in baselines.Where(p=>p.Value.Created<J.Now-86400).Select(p=>p.Key).ToArray())ReleaseBaseline(baselines[id].Host,id);
-            targets=state.Hosts.Select(h=>(h.Id,Store(h))).ToList();
-        }
+        ExpireBaselines();
+        lock(gate)targets=state.Hosts.Select(h=>(h.Id,Store(h))).ToList();
         var day=DateOnly.FromDateTime(DateTime.UtcNow);
         foreach(var (id,store) in targets)
         {
@@ -197,7 +231,9 @@ public sealed class FleetHub : IDisposable
             {if(!context.Response.HasStarted){context.Response.StatusCode=e is UnauthorizedAccessException?401:400;await context.Response.WriteAsJsonAsync(new{error="Request rejected. Check identity, schema, size and clock."},ct);}}
             finally{slots.Release();}
         });
-        app.MapPost("/fleet/v1/baseline/{id}",(string id)=>BeginBaseline(id));
+        app.MapPost("/fleet/v1/history/{id}",(string id,FleetHistoryQuery query,HttpContext context)=>
+            MetricHistory(id,query,context.RequestAborted) is {} history?Results.Ok(history):Results.NotFound());
+        app.MapPost("/fleet/v1/baseline/{id}",(string id,string? transfer)=>BeginBaseline(id,transfer));
         app.MapPost("/fleet/v1/baseline/{host}/{ticket}/page",(string host,string ticket,BaselineCursor cursor)=>ReadBaseline(host,ticket,cursor));
         app.MapPost("/fleet/v1/baseline/{host}/{ticket}/release",(string host,string ticket)=>{ReleaseBaseline(host,ticket);return Results.Ok();});
         app.MapPost("/fleet/v1/pair",()=>Pair());
@@ -212,5 +248,5 @@ public sealed class FleetHub : IDisposable
         var maintenance=Task.Run(async()=>{while(!maintenanceStop.IsCancellationRequested){try{await Task.Delay(TimeSpan.FromHours(1),maintenanceStop.Token);Maintain();}catch(OperationCanceledException){}catch(Exception e){Paths.Log("hub-maintenance",e);}}});
         try{await app.RunAsync(ct);}finally{await maintenanceStop.CancelAsync();await maintenance;await app.DisposeAsync();}
     }
-    public void Dispose(){lock(gate){foreach(var s in stores.Values)s.Dispose();foreach(var source in baselines.Values)source.Reader.Dispose();}}
+    public void Dispose(){lock(gate)foreach(var s in stores.Values)s.Dispose();lock(baselineGate)foreach(var source in baselines.Values)source.Reader.Dispose();}
 }

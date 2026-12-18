@@ -41,14 +41,6 @@ internal sealed record ProviderQuota(QuotaWindow? FiveHour, QuotaWindow? Weekly,
             ? window
             : null;
 
-    /// <summary>The last reading of a window that has not reset yet, however old. Claude usage is only
-    /// reported when Claude Code is used, so an older value is still the best known one.</summary>
-    internal static QuotaWindow? LastKnownWindow(QuotaWindow? window, DateTimeOffset now) =>
-        window?.ObservedAt is { } at && at <= now.AddMinutes(5) &&
-        (window.ResetsAt is { } reset ? reset > now : now - at < TimeSpan.FromHours(5))
-            ? window
-            : null;
-
     internal bool NeedsRefresh(DateTimeOffset now) =>
         FreshWindow(FiveHour, now) is null || FreshWindow(Weekly, now) is null;
 }
@@ -61,8 +53,46 @@ public sealed partial class MainWindow
     bool quotaReadPending;
     DateTimeOffset nextManualQuotaRead;
     string codexQuotaStatus = "Waiting for live Codex usage.";
-    string claudeQuotaStatus = "Reading Claude Code usage.";
-    string? claudeConnectMessage;
+    readonly QuotaForecast forecasts = new();
+    readonly Dictionary<string, bool> quotaAlerts = [];
+    readonly HashSet<string> quotaNotified = [];
+    Avalonia.Controls.Notifications.WindowNotificationManager? notifications;
+
+    IEnumerable<(string Key, string Provider, string Period, QuotaWindow? Window)> QuotaWindows() =>
+    [
+        ("codex-5h", "ChatGPT", "5-hour", codexQuota.FiveHour), ("codex-week", "ChatGPT", "weekly", codexQuota.Weekly),
+        ("claude-5h", "Claude", "5-hour", claudeQuota.FiveHour), ("claude-week", "Claude", "weekly", claudeQuota.Weekly),
+    ];
+
+    // Burn-rate projection per window; warns at 80% used or when the limit is under an hour away.
+    void TrackQuotaForecasts(DateTimeOffset now)
+    {
+        foreach (var (key, provider, period, reading) in QuotaWindows())
+        {
+            if (ProviderQuota.FreshWindow(reading, now) is not { } window) continue;
+            forecasts.Add(key, window, now);
+            var projection = forecasts.Project(key, now);
+            bool soon = projection?.LimitAt is { } hit && (projection.ResetsAt is null || hit < projection.ResetsAt) && hit - now < TimeSpan.FromHours(1);
+            bool active = window.UsedPercent >= 80 || soon;
+            string title = $"{provider} {period} usage at {window.UsedPercent:0}%";
+            string detail = $"{provider} {period} window: {window.UsedPercent:0}% used" + (projection is null ? "" : "; " + projection.Describe(now)) +
+                (window.ResetsAt is { } reset ? $". Resets {reset.ToLocalTime():MMM d, h:mm tt}." : ".");
+            // Store only transitions and active updates; quiet windows do not write every minute.
+            if (active || quotaAlerts.GetValueOrDefault(key))
+            {
+                try { localService.Store.Alert("quota:" + key, title, detail, active); } catch (Exception e) { Paths.Log("quota-alert", e); }
+                quotaAlerts[key] = active;
+            }
+            if (active && quotaNotified.Add(key + ":" + (window.ResetsAt?.ToUnixTimeSeconds() ?? 0)))
+            {
+                notifications ??= new(this) { Position = Avalonia.Controls.Notifications.NotificationPosition.TopRight, MaxItems = 2 };
+                notifications.Show(new Avalonia.Controls.Notifications.Notification(title, detail, Avalonia.Controls.Notifications.NotificationType.Warning, TimeSpan.FromSeconds(20)));
+            }
+        }
+    }
+    DateTimeOffset nextCodexLiveRead;
+    TimeSpan codexLiveDelay = TimeSpan.FromMinutes(1);
+    string codexLiveStatus = "Waiting for live Codex usage.";
 
     async Task RefreshSubscriptionQuotas(DateTimeOffset now, bool manual = false)
     {
@@ -77,19 +107,52 @@ public sealed partial class MainWindow
                 var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
                 var codexHome = Environment.GetEnvironmentVariable("CODEX_HOME");
                 if (string.IsNullOrWhiteSpace(codexHome)) codexHome = Path.Combine(home, ".codex");
-                ProviderQuota codex;
-                try { codex = await CodexLiveQuota.Read(); codexQuotaStatus = "Live Codex account usage."; }
-                catch (Exception e) { codex = new(null, null, null); codexQuotaStatus = e is OperationCanceledException ? "Codex usage request timed out. Retrying automatically." : "Codex usage unavailable. Check Codex installation and sign-in. Retrying automatically."; Paths.Log("codex-quota", e); }
-                // Claude: AI Pulse never calls Anthropic. It reads only what Claude Code already has:
-                // the status-line readings it recorded, and Claude Code's own saved usage reading.
-                var statusLine = ReadClaudeQuota(now);
+                // Session logs carry the same provider-reported windows for CLI, IDE and desktop Codex.
+                // They are the primary source; the live CLI call only refreshes them when available.
+                ProviderQuota? fromSessions = null;
+                try { fromSessions = CodexQuotaReader.Read(codexHome, now); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Paths.Log("codex-quota-sessions", e); }
+                ProviderQuota? live = null;
+                string liveStatus;
+                if (now < nextCodexLiveRead) liveStatus = codexLiveStatus;
+                else
+                {
+                    try { live = await CodexLiveQuota.Read(); liveStatus = "Live Codex account usage."; codexLiveDelay = TimeSpan.FromMinutes(1); }
+                    catch (FileNotFoundException) { liveStatus = "From Codex session logs (no codex command on PATH; set AIPULSE_CODEX for live reads)."; codexLiveDelay = TimeSpan.FromMinutes(30); }
+                    catch (Exception e)
+                    {
+                        liveStatus = e is OperationCanceledException ? "Live Codex read timed out; showing session-log readings." : "Live Codex read failed; showing session-log readings.";
+                        codexLiveDelay = TimeSpan.FromMinutes(Math.Min(30, codexLiveDelay.TotalMinutes * 2)); Paths.Log("codex-quota", e);
+                    }
+                    nextCodexLiveRead = now + codexLiveDelay; codexLiveStatus = liveStatus;
+                }
+                var codex = ProviderQuota.Merge(now, live, fromSessions, codexQuota);
+                codexQuotaStatus = live != null ? liveStatus
+                    : fromSessions?.ObservedAt == null ? "No Codex usage reading yet. Readings appear after your next Codex turn."
+                    : liveStatus.StartsWith("Live Codex account") ? "From Codex session logs."
+                    : liveStatus;
+                // Claude Code's status line is the primary source: it writes provider-reported windows after
+                // every reply with no network call. The rate-limited usage endpoint is asked only when those
+                // readings are missing or older than 15 minutes, and the reader throttles itself further
+                // (15-minute interval, back-off, Retry-After). A skipped or failed call keeps earlier readings.
+                var cached = ReadClaudeQuota(now);
+                // Claude Code also keeps its own last usage reading on disk (no network call needed).
                 var saved = ClaudeCodeUsage.ReadSaved();
-                var bestClaude = ProviderQuota.Merge(now, statusLine, saved, claudeQuota);
-                claudeQuotaStatus = ClaudeCodeUsage.Describe(bestClaude,
-                    ClaudeStatusLineSetup.Inspect(ClaudeStatusLineSetup.ExecutablePath()).Connection, DateTimeOffset.UtcNow);
+                ProviderQuota? remote = null;
+                if (ClaudeQuotaReader.ShouldCallEndpoint(ProviderQuota.Merge(now, cached, saved, claudeQuota), now))
+                    remote = await ClaudeQuotaReader.Read(now, manual,
+                        allowRenewal: ClaudeQuotaReader.RenewalAllowed(ClaudeQuotaStatusLine.LastSeen(), now));
+                else ClaudeQuotaReader.UsingStatusLine();
+                if (remote is not null)
+                {
+                    try { ClaudeQuotaStatusLine.Store(remote); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { Paths.Log("claude-quota-cache", e); }
+                }
+                var bestClaude = ProviderQuota.Merge(now, remote, cached, saved, claudeQuota);
                 return (codex, bestClaude);
             });
             (codexQuota, claudeQuota) = results;
+            TrackQuotaForecasts(DateTimeOffset.UtcNow);
         }
         catch (Exception e) { Paths.Log("subscription-refresh", e); }
         finally
@@ -141,69 +204,16 @@ public sealed partial class MainWindow
             RenderBody();
         };
         heading.Children.Add(refresh);
-        var content = new StackPanel { Spacing = 8, Children = { heading, row, Text(codexQuotaStatus + " Claude: " + claudeQuotaStatus, 11, "#9eb1ca") } };
-        if (localService.Settings.ReadAgentUsage) content.Children.Add(ClaudeConnectRow());
+        var content = new StackPanel { Spacing = 8, Children = { heading, row } };
+        var now = DateTimeOffset.UtcNow;
+        foreach (var (key, provider, period, window) in QuotaWindows())
+            if (localService.Settings.ReadAgentUsage && ProviderQuota.FreshWindow(window, now) is not null && forecasts.Project(key, now) is { } projection)
+                content.Children.Add(Text($"{provider} {period}: {projection.Describe(now)}", 12, projection.LimitAt is { } hit && (projection.ResetsAt is null || hit < projection.ResetsAt) ? "#e8b65f" : "#b3c8e2"));
+        content.Children.Add(Text(codexQuotaStatus + " Claude: " + ClaudeQuotaReader.Status, 11, "#9eb1ca"));
         if (localService.Settings.ReadAgentUsage && (codexQuota.NeedsRefresh(DateTimeOffset.UtcNow) || claudeQuota.NeedsRefresh(DateTimeOffset.UtcNow)))
             content.Children.Add(Text("A dash means a current reading is unavailable. Hover over a meter for details.", 11, "#9eb1ca"));
         return new Border { Child = content, Padding = new Thickness(14, 10), Background = Panel,
             CornerRadius = new CornerRadius(10), BorderBrush = Line, BorderThickness = new Thickness(1) };
-    }
-
-    /// <summary>One-click setup of the Claude Code status line, the live source of Claude usage.</summary>
-    Control ClaudeConnectRow()
-    {
-        var executable = ClaudeStatusLineSetup.ExecutablePath();
-        var state = ClaudeStatusLineSetup.Inspect(executable);
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-        string text;
-        Button? action = null;
-        switch (state.Connection)
-        {
-            case ClaudeStatusLineSetup.Connection.NoClaudeCode:
-                text = "Claude Code was not found on this computer. Claude usage appears once Claude Code is installed and used.";
-                break;
-            case ClaudeStatusLineSetup.Connection.Connected:
-                text = "Live Claude usage is connected through Claude Code's status line" +
-                       (state.ExistingCommand is null ? "." : "; your own status line still shows.");
-                action = Btn("Disconnect Claude Code");
-                action.Click += (_, _) => RunClaudeSetup(ClaudeStatusLineSetup.Disconnect,
-                    "Disconnected. Your previous Claude Code status line is restored.");
-                break;
-            case ClaudeStatusLineSetup.Connection.ConnectedToOtherCopy:
-                text = "Claude Code's status line points to another copy of AI Pulse.";
-                action = Btn("Reconnect to this copy");
-                break;
-            default:
-                text = "For live Claude usage, connect AI Pulse to Claude Code's status line. No sign-in or network access is needed" +
-                       (state.ExistingCommand is null ? "." : "; your current status line keeps showing.");
-                action = Btn("Connect Claude Code");
-                break;
-        }
-        if (action is not null && state.Connection != ClaudeStatusLineSetup.Connection.Connected)
-        {
-            action.IsEnabled = executable is not null;
-            action.Click += (_, _) => RunClaudeSetup(() => ClaudeStatusLineSetup.Connect(executable!),
-                "Connected. Claude usage updates after your next message in Claude Code (already open sessions pick it up too).");
-        }
-        var label = Text(claudeConnectMessage ?? text, 11, "#9eb1ca");
-        label.TextWrapping = TextWrapping.Wrap;
-        label.MaxWidth = 460;
-        label.VerticalAlignment = VerticalAlignment.Center;
-        row.Children.Add(label);
-        if (action is not null) row.Children.Add(action);
-        return row;
-    }
-
-    void RunClaudeSetup(Action change, string success)
-    {
-        try { change(); claudeConnectMessage = success; }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
-        {
-            claudeConnectMessage = "Claude Code settings were not changed: " + e.Message;
-            Paths.Log("claude-statusline-setup", e);
-        }
-        _ = RefreshSubscriptionQuotas(DateTimeOffset.UtcNow, manual: true);
-        RenderBody();
     }
 
     Control SubscriptionQuotaRow(bool compact)
@@ -216,25 +226,18 @@ public sealed partial class MainWindow
             HorizontalAlignment = compact ? HorizontalAlignment.Stretch : HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center };
         const string openAi = "#57dfa7", anthropic = "#ff9e64";
-        string claudeHint = claudeQuotaStatus;
+        string claudeHint = ClaudeQuotaReader.Status;
         Add("ChatGPT", "5h", codexQuota.FiveHour, codexQuota.ObservedAt, openAi, "" + codexQuotaStatus + "");
         Add("ChatGPT", "Weekly", codexQuota.Weekly, codexQuota.ObservedAt, openAi, "" + codexQuotaStatus + "");
-        Add("Claude", "5h", claudeQuota.FiveHour, claudeQuota.ObservedAt, anthropic, claudeHint, keepLastKnown: true);
-        Add("Claude", "Weekly", claudeQuota.Weekly, claudeQuota.ObservedAt, anthropic, claudeHint, keepLastKnown: true);
+        Add("Claude", "5h", claudeQuota.FiveHour, claudeQuota.ObservedAt, anthropic, claudeHint);
+        Add("Claude", "Weekly", claudeQuota.Weekly, claudeQuota.ObservedAt, anthropic, claudeHint);
         return row;
 
-        void Add(string provider, string period, QuotaWindow? window, DateTimeOffset? observedAt, string numberColor, string hint, bool keepLastKnown = false)
+        void Add(string provider, string period, QuotaWindow? window, DateTimeOffset? observedAt, string numberColor, string hint)
         {
             var previous = window is null ? null : window with { ObservedAt = window.ObservedAt ?? observedAt };
             window = enabled ? ProviderQuota.FreshWindow(previous, now) : null;
             bool stale = ProviderQuota.IsLastReported(previous, now);
-            bool lastKnown = false;
-            if (window is null && enabled && keepLastKnown && ProviderQuota.LastKnownWindow(previous, now) is { } known)
-            {
-                window = known;
-                lastKnown = true;
-                numberColor = "#c9a27f"; // Muted: a correct but older reading.
-            }
             observedAt = window?.ObservedAt;
             var number = window is null ? "—" : window.RemainingPercent.ToString(compact ? "0" : "0.#") + "%";
             double diameter = compact ? 36 : 62;
@@ -252,8 +255,7 @@ public sealed partial class MainWindow
                 ? $"{provider} {period} usage unavailable. " + (enabled ? (stale ? "The last reading is too old. " : "") + hint : "Enable local usage metadata in Settings.")
                 : $"{provider} {period}: {number} left, {window.UsedPercent:0.#}% used." +
                   (window.ResetsAt is { } reset ? $" Resets {reset.ToLocalTime():MMM d, h:mm tt}." : "") +
-                  (observedAt is { } observed ? $" Reported {observed.ToLocalTime():MMM d, h:mm tt}." : "") +
-                  (lastKnown ? " No newer reading since then; it updates with your next Claude Code message." : "");
+                  (observedAt is { } observed ? $" Reported {observed.ToLocalTime():MMM d, h:mm tt}." : "");
             ToolTip.SetTip(cell, description);
             AutomationProperties.SetName(cell, description);
             row.Children.Add(cell);

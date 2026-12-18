@@ -1,10 +1,12 @@
 using System.Net.Http.Json;
+using System.Net;
 
 namespace AiPulse;
 
 public sealed class FleetDashboard : IDisposable
 {
     readonly FleetConnection connection;
+    readonly HttpClient chartClient;
     readonly CancellationTokenSource stop=new();
     readonly Dictionary<string,MonitorService> monitors=[];
     readonly object gate=new();
@@ -17,7 +19,29 @@ public sealed class FleetDashboard : IDisposable
     public FleetDashboard(FleetConnection connection)
     {
         this.connection=connection;
+        chartClient=FleetFiles.Client(connection);
         try{if(File.Exists(HostCacheFile))Hosts=FleetFiles.Read<List<HostSummary>>(HostCacheFile).Select(h=>h with{Status="Unknown · hub unavailable"}).ToList();}catch{}
+    }
+    internal async Task<MetricHistoryResult> ReadChartHistory(string id,Storage cached,FleetHistoryQuery query,CancellationToken cancellation)
+    {
+        try
+        {
+            using var timeout=CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            using var response=await chartClient.PostAsJsonAsync("/fleet/v1/history/"+id,query,timeout.Token).ConfigureAwait(false);
+            if(response.IsSuccessStatusCode)
+            {
+                var result=await response.Content.ReadFromJsonAsync<FleetHistoryResult>(timeout.Token).ConfigureAwait(false)??throw new InvalidDataException();
+                string previous=cached.SyncState("hub-id");
+                if(previous.Length>0&&previous!=result.HubId)throw new InvalidDataException("Hub identity changed");
+                if(result.Series.IsDefault)throw new InvalidDataException("Missing chart series");
+                return new(result.Series,"No recorded samples in this range");
+            }
+        }
+        catch(OperationCanceledException)when(!cancellation.IsCancellationRequested){}
+        catch(Exception e)when(e is HttpRequestException or System.Text.Json.JsonException or InvalidDataException){Paths.Log("fleet-chart-history",e);}
+        var series=cached.ReadMetricHistory(query.Start,query.End,query.Lines,cancellation);
+        return new(series,"No cached samples in this range · hub history unavailable");
     }
     string HostCacheFile=>Path.Combine(Paths.Root,"fleet-cache",J.Hash(connection.Url)[..16],"hosts.json");
     public MonitorService? SelectedMonitor {get{lock(gate)return monitors.GetValueOrDefault(SelectedHost);}}
@@ -65,6 +89,7 @@ public sealed class FleetDashboard : IDisposable
     async Task PollHistory()
     {
         using var client=FleetFiles.Client(connection);
+        using var transferClient=FleetFiles.Client(connection);transferClient.Timeout=TimeSpan.FromMinutes(5);
         while(!stop.IsCancellationRequested)
         {
             try
@@ -79,7 +104,8 @@ public sealed class FleetDashboard : IDisposable
                         var ticket=System.Text.Json.JsonSerializer.Deserialize<BaselineTicket>(baseline)!;
                         var cursor=System.Text.Json.JsonSerializer.Deserialize<BaselineCursor>(monitor.Store.SyncState("baseline-cursor"))??new();
                         using var response=await client.PostAsJsonAsync($"/fleet/v1/baseline/{id}/{ticket.Id}/page",cursor,stop.Token);
-                        if(!response.IsSuccessStatusCode){monitor.Store.SyncState("baseline-ticket","");monitor.Store.SyncState("baseline-complete","");response.EnsureSuccessStatusCode();}
+                        if(response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound){monitor.Store.SyncState("baseline-ticket","");monitor.Store.SyncState("baseline-complete","");}
+                        response.EnsureSuccessStatusCode();
                         var data=await response.Content.ReadFromJsonAsync<BaselinePage>(stop.Token)??throw new InvalidDataException();
                         monitor.Store.ApplyBatch("baseline:"+ticket.Id,data.Events,false);monitor.Store.SyncState("baseline-cursor",System.Text.Json.JsonSerializer.Serialize(data.Next));CatchingUp=true;
                         if(data.Complete)
@@ -94,7 +120,9 @@ public sealed class FleetDashboard : IDisposable
                     if(view.Snapshot!=null)monitor.Store.RetentionDays=view.Snapshot.RetentionDays;
                     if(monitor.Store.SyncState("baseline-complete")!="yes"||after+1<view.FirstSequence||after>view.LatestSequence)
                     {
-                        using var response=await client.PostAsJsonAsync("/fleet/v1/baseline/"+id,new{},stop.Token);response.EnsureSuccessStatusCode();var ticket=await response.Content.ReadFromJsonAsync<BaselineTicket>(stop.Token)??throw new InvalidDataException();
+                        string request=monitor.Store.SyncState("baseline-request");
+                        if(!Guid.TryParseExact(request,"N",out _)){request=Guid.NewGuid().ToString("N");monitor.Store.SyncState("baseline-request",request);}
+                        using var response=await transferClient.PostAsJsonAsync($"/fleet/v1/baseline/{id}?transfer={request}",new{},stop.Token);response.EnsureSuccessStatusCode();var ticket=await response.Content.ReadFromJsonAsync<BaselineTicket>(stop.Token)??throw new InvalidDataException();
                         monitor.Store.ResetReplica();monitor.Store.RetentionDays=ticket.RetentionDays;monitor.Store.SyncState("hub-id",view.HubId);monitor.Store.SyncState("baseline-ticket",System.Text.Json.JsonSerializer.Serialize(ticket));monitor.Store.SyncState("baseline-cursor",System.Text.Json.JsonSerializer.Serialize(new BaselineCursor()));CatchingUp=true;
                         continue;
                     }
@@ -110,5 +138,5 @@ public sealed class FleetDashboard : IDisposable
         }
     }
     public void Dispose()
-    {stop.Cancel();try{task?.Wait(5000);}catch{}lock(gate)foreach(var m in monitors.Values)m.Dispose();stop.Dispose();}
+        {stop.Cancel();chartClient.Dispose();try{task?.Wait(5000);}catch{}lock(gate)foreach(var m in monitors.Values)m.Dispose();stop.Dispose();}
 }

@@ -11,6 +11,11 @@ public record AgentResource(string App, List<AgentProcess> Processes)
 
 public static class AgentResources
 {
+    internal static List<AgentProcess> OllamaRunners(IEnumerable<AgentResource> apps) =>
+        apps.Where(app=>app.App=="Ollama").SelectMany(app=>app.Processes)
+            .Where(process=>process.Name.ToLowerInvariant() is "llama-server" or "llama-server.exe" or "ollama_llama_server" or "ollama_llama_server.exe")
+            .ToList();
+
     static string? App(string name) => name.ToLowerInvariant() switch
     {
         "codex" or "codex.exe" => "Codex",

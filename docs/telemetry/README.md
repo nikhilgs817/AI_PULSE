@@ -18,7 +18,7 @@ For Windows default-port capture, quit AIPULSE with Ctrl+Q and run the supplied 
 & '.\docs\telemetry\Enable-OllamaCapture.ps1' -App '.\AiPulse.exe' -RestartOllama
 ```
 
-The setup is per user, requires installed Ollama, restarts its processes and unloads resident models. It preserves model files and the original startup shortcut/settings in the **local data folder**. It starts the relay at sign-in and gives only the managed backend a process-scoped `OLLAMA_HOST=127.0.0.1:11436`. Clients keep their ordinary 11434 address. Launch AIPULSE again to import captured metadata. Do not point clients to 11436 or independently start the Ollama tray while capture owns its ports.
+The setup is per user, requires installed Ollama, restarts its processes and unloads resident models. It preserves model files and the original startup shortcut/settings in the **local data folder**. It starts the relay at sign-in and gives only the managed backend a process-scoped `OLLAMA_HOST=127.0.0.1:11436`. Clients keep their ordinary 11434 address. The app checks that IPv4 and IPv6 loopback reach one relay and a ready private backend. A conflicting direct listener stays available and appears as partial coverage. Launch AIPULSE again to import captured metadata. Keep clients on port 11434 while using default-port capture.
 
 To restore the original Ollama startup, quit AIPULSE and run the same command with `-Disable -RestartOllama`. Original startup configuration and retained usage are preserved. The relay owns its backend process: stopping/replacing the relay requires an idle workload and one backend restart. For upgrades, quit the dashboard, disable capture with the old setup, install the update and re-enable it. Do not copy over running relay binaries.
 
@@ -84,6 +84,35 @@ For Ollama workloads, run one capture relay per Ollama instance alongside its AI
 **Agents → Agent spawns today** shows distinct child starts since local midnight, grouped by source. The separate **Active agents** count uses recent session activity. Codex child-thread metadata and Claude Code sidechain transcripts are imported from supported local logs. Historical starts appear as the importer catches up.
 
 For custom orchestrators on a host, K3s or Kubernetes, send an OTLP log with event name `aipulse.agent.started`, an event timestamp, resource attribute `service.name`, and log attribute `gen_ai.agent.id`. Use a stable unique ID for each created agent instance across retries. Set `k8s.cluster.name` for multi-cluster exports. The receiver stores a hashed identity, source and timestamp. Export events when the orchestrator creates an agent. A model request, pod start, or loaded model does not establish that an agent was spawned.
+
+## Naming agents on model calls (local models)
+
+Local agent frameworks call Ollama (or vLLM) directly, so nothing tells AI Pulse which agent made a request. Add two headers to each model request that goes through the relay (11434) or the gateway (11435):
+
+- `X-Agent-Name`: the agent's name, for example `planner` (1–80 letters, digits, space or `_ . : / @ # + -`).
+- `X-Agent-Run` (optional): one ID per agent run or task, so the timeline groups that run's calls.
+
+With `httpx` (Phoenix-style clients): `httpx.Client(base_url=..., headers={"X-Agent-Name": "planner", "X-Agent-Run": run_id})`. The headers are forwarded to Ollama and ignored there. AI Pulse stores only the name, run ID, timings and token counts.
+
+Then **Agents → Working now** lists agents with calls in progress, **Agent timeline** shows each run's model calls on a time axis, and the Overview **Active agents** count includes named agents active within 5 minutes.
+
+Frameworks instrumented with OpenTelemetry can send traces instead: export OTLP over **HTTP** (`OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, endpoint `http://127.0.0.1:4319`). AI Pulse reads OTel GenAI agent spans (`gen_ai.operation.name=invoke_agent`, `gen_ai.agent.name`) and OpenInference spans (`openinference.span.kind=AGENT|LLM`, `llm.token_count.*`, `llm.model_name`). The gRPC port 4317 is not served.
+
+## Timing, context and VRAM
+
+Every request through the relay or gateway records time to first token (TTFT), and for Ollama-native endpoints also load, prompt-processing and generation time. **Models** shows TTFT p50/p90, prompt and generation tok/s per model, a context-window gauge (last request versus the loaded context length), and VRAM residency events. An *Evicted* model was unloaded so another could load. Three evictions in 30 minutes raise a "models are swapping" alert. A model with part of its weights outside VRAM raises a CPU-offload alert.
+
+## vLLM without a Collector
+
+`VllmEndpoints` in `settings.json` (default `["http://127.0.0.1:8000"]`) lists vLLM servers read directly from `/metrics` and `/v1/models`: running and waiting requests, KV-cache usage, preemptions, TTFT, end-to-end latency and token throughput. Their token counters feed the same **vLLM tokens** ledger as the OTLP path. Use one path per server: do not also export the same server's counters through a Collector. Addresses that are not vLLM are re-checked once a minute. Alerts fire for KV cache ≥ 90%, preemptions, and 4 or more queued requests.
+
+## Coverage health and repair
+
+**Token** and **Alerts** show the status and last observation for each source. **Retry capture** runs `Enable-OllamaCapture.ps1 -Repair` to start the relay and re-register its watchdog. An occupied loopback route stays outside capture. After Ollama jobs finish, run `Enable-OllamaCapture.ps1 -Repair -RestartOllama` to migrate a listener and park any restored Ollama startup entry. Both enable and repair register a per-user **AIPULSE Usage Relay Watchdog** task that relaunches the relay every 5 minutes if it stopped. The relay retries missing addresses and restarts an exited managed backend with back-off. Backend request and error lines go to `relay/ollama-backend.log`. The **Ollama request log** source compares those logs and Ollama's own server logs with captured usage to show requests that bypassed capture.
+
+## Lab sessions
+
+**Agents → Lab session** records a window: press **Start recording** before a lab and **Stop and build report** after it. The Markdown report in `exports/` lists tokens per model and agent, TTFT and tokens/s, errors, VRAM/GPU/CPU peaks, model evictions, vLLM counters, and what the same local tokens would cost at the API rates in `lab-pricing.json`. Edit that file to add or change reference models, then use **Rebuild**.
 
 The shipped files are validated configuration profiles, not an automatically installed cluster stack. Before deployment, choose the namespace, signed/trusted images, persistent volume, hub reachability, workload target labels and network policy. The user's future cluster has not yet been connected, so pod discovery and real vLLM counters still need validation there.
 

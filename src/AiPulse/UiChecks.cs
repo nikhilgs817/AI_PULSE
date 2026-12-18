@@ -15,6 +15,18 @@ public sealed partial class MainWindow
         var results=new List<string>();timer.Stop();
         void Check(bool condition,string name){if(!condition)throw new InvalidOperationException(name);results.Add("PASS: "+name);}
         Button ButtonNamed(string name)=>this.GetVisualDescendants().OfType<Button>().First(b=>AutomationProperties.GetName(b)==name);
+        ComboBox RangeNamed(string name)=>this.GetVisualDescendants().OfType<ComboBox>().Single(b=>AutomationProperties.GetName(b)==name);
+        async Task<bool> WaitFor(Func<bool> condition)
+        {
+            for(int i=0;i<50&&!condition();i++)await Task.Delay(100);
+            return condition();
+        }
+        async Task SelectRange(string name,int seconds)
+        {
+            var picker=RangeNamed(name);
+            picker.SelectedItem=picker.Items.OfType<ChartRange>().Single(r=>r.Seconds==seconds);
+            await Task.Delay(200);
+        }
         async Task Click(string name){ButtonNamed(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(200);for(int i=0;i<20&&localService.Settings.Compact&&Math.Abs(Height-CompactHeight())>0.1;i++)await Task.Delay(50);}
         async Task Shot(string name){await Task.Delay(250);using var bitmap=new RenderTargetBitmap(new PixelSize((int)Bounds.Width,(int)Bounds.Height),new Vector(96,96));bitmap.Render(this);bitmap.Save(Path.Combine(Paths.Root,name+".png"));}
         bool CompactQuotasFit()
@@ -86,14 +98,14 @@ public sealed partial class MainWindow
             await Click("Ask Pulse");
             Check(chatWindow?.IsVisible==true&&chatScroll?.Content is StackPanel,"Ask Pulse opens an independent chat window");
             chatWindow!.Close();
-            async Task AddTile(string name)
+            async Task AddTile(string name,string shelfName="Widget shelf")
             {
-                var button=ButtonNamed("Widget shelf");
+                var button=ButtonNamed(shelfName);
                 var flyout=(Flyout)button.Flyout!;
                 var shelf=(StackPanel)((ScrollViewer)flyout.Content!).Content!;
                 flyout.ShowAt(button);
                 await Task.Delay(100);
-                shelf.Children.OfType<Button>().Single(b=>AutomationProperties.GetName(b)=="Add "+name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                shelf.GetVisualDescendants().OfType<Button>().Single(b=>AutomationProperties.GetName(b)=="Add "+name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 flyout.Hide();
                 await Task.Delay(100);
             }
@@ -115,7 +127,23 @@ public sealed partial class MainWindow
             ThemeSwitch().IsChecked=false;await Task.Delay(200);
             await Click("Show compact dashboard");await Click("Toggle compact theme");await Click("Expand dashboard");
             Check(this.GetVisualDescendants().OfType<TrendChart>().Count()>=3&&this.GetVisualDescendants().OfType<TrendChart>().All(c=>c.WindowEnd-c.WindowStart==900),"Overview trend panels share an explicit 15-minute dated time window");
-            await Click("Overview range: 1 hour");Check(this.GetVisualDescendants().OfType<TrendChart>().All(c=>c.WindowEnd-c.WindowStart==3600),"Overview time-range selection updates every trend together");
+            await SelectRange("Overview chart range",3600);
+            Check(this.GetVisualDescendants().OfType<TrendChart>().All(c=>c.WindowEnd-c.WindowStart==3600),"Overview time-range selection updates every trend together");
+            await SelectRange("Overview chart range",90*86400);
+            Check(this.GetVisualDescendants().OfType<TrendChart>().All(c=>c.WindowEnd-c.WindowStart==90*86400&&c.ExpectedIntervalSeconds==3600),"Overview charts share the 90-day range and use hourly aggregation");
+            var quick=RangeNamed("CPU / GPU utilization graph range").Items.OfType<ChartRange>().Select(r=>r.Seconds);
+            Check(quick.SequenceEqual(new[]{0,900,3600,21600,86400,7*86400}),"Each graph offers five quick ranges and can follow the page");
+            await SelectRange("CPU / GPU utilization graph range",86400);
+            var overviewCharts=this.GetVisualDescendants().OfType<TrendChart>().ToArray();
+            Check(overviewCharts.Single(c=>c.Series.Any(s=>s.Name=="GPU")).WindowEnd-
+                overviewCharts.Single(c=>c.Series.Any(s=>s.Name=="GPU")).WindowStart==86400&&
+                overviewCharts.Count(c=>c.WindowEnd-c.WindowStart==90*86400)==overviewCharts.Length-1&&
+                Paths.Load().GraphRangeOverrides["overview:utilization"]==86400,
+                "A chart override saves its range without changing the other Overview charts");
+            await SelectRange("CPU / GPU utilization graph range",0);
+            Check(this.GetVisualDescendants().OfType<TrendChart>().All(c=>c.WindowEnd-c.WindowStart==90*86400)&&
+                !Paths.Load().GraphRangeOverrides.ContainsKey("overview:utilization"),"Page range clears a chart override and follows the page again");
+            await SelectRange("Overview chart range",3600);
             await Click("Overview: open Agents");Check(page=="Agents","Overview resource drill-down opens the Agents page");await Click("Overview");
             Width=1280;Height=820;await Task.Delay(250);Refresh();await Task.Delay(150);
             await Shot("overview-expanded");
@@ -123,7 +151,7 @@ public sealed partial class MainWindow
             var wifiFixture=new List<NetworkSample>{new("nic.fixture-wifi","Fixture Wi-Fi",true,true,600,1,2)};
             scroller!.Content=WifiPanel(wifiFixture,wifiNow-900,wifiNow,true);await Task.Delay(150);
             Check(this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="8.39 Mbps")&&this.GetVisualDescendants().OfType<TextBlock>().Any(t=>(t.Text??"").Contains("link 600 Mbps"))&&this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="16.78 Mbps"),"Wi-Fi shows actual upload/download rates separately from the negotiated link speed");
-            Check(this.GetVisualDescendants().OfType<TrendChart>().Single().Series.Count==2&&this.GetVisualDescendants().OfType<TrendChart>().Single().Series.All(s=>s.Points.Count==6),"Wi-Fi graph contains separately identified download/upload histories");await Shot("wifi-speed-fixture");
+            Check(await WaitFor(()=>this.GetVisualDescendants().OfType<TrendChart>().SingleOrDefault() is { } wifiChart&&wifiChart.Series.Count==2&&wifiChart.Series.All(s=>s.Points.Count==6)),"Wi-Fi graph contains separately identified download/upload histories");await Shot("wifi-speed-fixture");
             scroller.Content=WifiPanel(wifiFixture,wifiNow-900,wifiNow,false);await Task.Delay(150);Check(!this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="8.39 Mbps"||t.Text=="16.78 Mbps"),"Stale Wi-Fi readings are unavailable rather than presented as current speed");
             Refresh();await Task.Delay(150);
             await Click("Collapse menu");Check(service.Settings.SidebarCollapsed&&ButtonNamed("Expand menu")!=null,"Sidebar collapses to named icon buttons");await Shot("sidebar-collapsed");
@@ -140,7 +168,7 @@ public sealed partial class MainWindow
             this.GetVisualDescendants().OfType<TextBox>().Single().Text="no-sensor-xyz";await Task.Delay(150);Refresh();await Task.Delay(150);Check(this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="No sensors match your search."),"Sensor search has an explicit empty state");
             this.GetVisualDescendants().OfType<TextBox>().Single().Text="CPU";await Shot("sensors-search");
             await Click("Hardware");Check(this.GetVisualDescendants().OfType<TextBox>().Single().Text=="CPU","Search survives tab changes");
-            await Click("Agents");Check(AutomationProperties.GetName(this.GetVisualDescendants().OfType<TextBox>().Single())=="Search Agents","Agents exposes searchable retained session metadata");
+            await Click("Agents");Check(this.GetVisualDescendants().OfType<TextBox>().Count(t=>AutomationProperties.GetName(t)=="Search Agents")==1,"Agents exposes searchable retained session metadata");
             Check(this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="Live app resource consumption")&&this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="Working set (sum)"),"Agents displays live app CPU, working-set memory and process counts separately from sessions");
             var resourceFixture=AgentResources.Group([new(801,0,"codex",1,2,100),new(802,801,"fixture-worker",2,3,50)]);
             expandedAgentApps.Add("Codex");scroller!.Content=AgentResourcePanel(resourceFixture,DateTime.UtcNow,0);await Task.Delay(150);
@@ -167,19 +195,61 @@ public sealed partial class MainWindow
             Check(this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="vLLM server tokens")&&this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="48"),"Token exposes vLLM server counters separately from observed requests");
             Check(this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text?.StartsWith("Codex · last recorded")==true)&&this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text?.Contains("Import disabled")==true),"Token page exposes last-recorded times and collection status separately from saved totals");
             var quotaNow = DateTimeOffset.UtcNow;
+            var quotaFixture = Path.Combine(Paths.Root, "quota-ui-fixture");
+            var fixtureEnvironment = new Dictionary<string, string>
+            {
+                ["AIPULSE_QUOTA_FILE"] = Path.Combine(quotaFixture, "claude-quota.json"),
+                ["CLAUDE_CONFIG_DIR"] = quotaFixture,
+                ["CODEX_HOME"] = quotaFixture,
+            };
+            var previousEnvironment = fixtureEnvironment.Keys.ToDictionary(key => key, Environment.GetEnvironmentVariable);
+            localService.Settings.ReadAgentUsage = true;
+            try
+            {
+                foreach (var (key, value) in fixtureEnvironment) Environment.SetEnvironmentVariable(key, value);
+                var statusLineInput = System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    rate_limits = new
+                    {
+                        five_hour = new { used_percentage = 84, resets_at = quotaNow.AddHours(2).ToUnixTimeSeconds() },
+                        seven_day = new { used_percentage = 50, resets_at = quotaNow.AddDays(4).ToUnixTimeSeconds() },
+                    },
+                });
+                var previousInput = Console.In;
+                using var fixtureInput = new StringReader(statusLineInput);
+                try
+                {
+                    Console.SetIn(fixtureInput);
+                    ClaudeQuotaStatusLine.Run();
+                }
+                finally { Console.SetIn(previousInput); }
+                nextCodexLiveRead = quotaNow.AddMinutes(5);
+                await RefreshSubscriptionQuotas(DateTimeOffset.UtcNow, manual: true);
+                Check(ClaudeQuotaStatusLine.LastSeen() is not null &&
+                    claudeQuota.FiveHour?.UsedPercent == 84 && claudeQuota.Weekly?.UsedPercent == 50 &&
+                    ClaudeQuotaReader.Status == "Current reading; no usage-endpoint call needed.",
+                    "Manual refresh reads both Claude Code status-line windows and skips the usage endpoint");
+            }
+            finally
+            {
+                foreach (var (key, value) in previousEnvironment) Environment.SetEnvironmentVariable(key, value);
+            }
             nextQuotaRead = quotaNow.AddMinutes(5);
             codexQuota = new(new(32, quotaNow.AddHours(1)), new(63, quotaNow.AddDays(2)), quotaNow);
-            claudeQuota = new(new(84, quotaNow.AddHours(2)), new(50, quotaNow.AddDays(4)), quotaNow);
-            localService.Settings.ReadAgentUsage = true;
             RenderBody();
             await Shot("token-subscription-quotas");
             var quotaRings = this.GetVisualDescendants().OfType<QuotaRing>().ToArray();
             Check(quotaRings.Length == 4 && quotaRings.All(r => r.TranslatePoint(new Point(0, 0), this)?.Y == quotaRings[0].TranslatePoint(new Point(0, 0), this)?.Y)
                 && new[] { "68%", "37%", "16%", "50%" }.All(percent => this.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == percent)),
                 "Token displays the four remaining percentages in one row");
-            Check(this.GetVisualDescendants().OfType<Button>().Any(b => b.Content as string is "Connect Claude Code" or "Disconnect Claude Code" or "Reconnect to this copy") ||
-                  this.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text?.StartsWith("Claude Code was not found") == true),
-                "Token offers the one-click Claude Code status-line connection");
+            var currentClaudeQuota = claudeQuota;
+            var staleClaudeQuota = claudeQuota with { FiveHour = claudeQuota.FiveHour! with { ObservedAt = quotaNow.AddMinutes(-16) } };
+            claudeQuota = staleClaudeQuota;
+            RenderBody();
+            Check(this.GetVisualDescendants().OfType<Control>().Any(c => AutomationProperties.GetName(c)?.StartsWith("Claude 5h usage unavailable.", StringComparison.Ordinal) == true) &&
+                !this.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "16%"),
+                "Token hides the stale Claude five-hour percentage while keeping its fresh weekly reading");
+            claudeQuota = currentClaudeQuota;
             localService.Settings.ReadAgentUsage = false;
             tokenDays=7;RenderBody();await Task.Delay(150);Check(tokenDays==7&&this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="Cache write¹"),"Token supports period selection and detailed cache/reasoning columns");
             await Click("Show compact dashboard");Check(this.GetVisualDescendants().OfType<Control>().Any(c=>AutomationProperties.GetName(c)=="LOCAL TOKENS TODAY: "+J.Count(1500)),"Compact daily token value updates from stored input/output observations");
@@ -192,11 +262,80 @@ public sealed partial class MainWindow
             await Shot("compact-subscription-quotas");
             Check(CompactQuotasFit() && new[] { "68%", "37%", "16%", "50%" }.All(percent => this.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == percent)),
                 "Compact quota rings show the same remaining percentages as Token");
+            claudeQuota = staleClaudeQuota;
+            RenderBody();
+            Check(this.GetVisualDescendants().OfType<Control>().Any(c => AutomationProperties.GetName(c)?.StartsWith("Claude 5h usage unavailable.", StringComparison.Ordinal) == true) &&
+                !this.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "16%"),
+                "Compact hides the same stale Claude reading as Token");
+            claudeQuota = currentClaudeQuota;
             localService.Settings.ReadAgentUsage = false;
             await Click("Expand dashboard");
+            var gpuAt=J.Now/60*60-3600;
+            service.Store.Sample(gpuAt,[new("gpu.load","GPU utilization","Fixture GPU","%",86,"UI fixture")]);
+            service.Store.Sample(gpuAt,[new("history.fixture.power","Test board power","Fixture GPU","W",42,"UI fixture")]);
             await Click("History");Check(!this.GetVisualDescendants().OfType<Button>().Any(b=>Equals(b.Content,"365 days")),"Default 90-day history does not offer unavailable year ranges");
-            service.Settings.RetentionDays=365;service.Store.RetentionDays=365;RenderBody();await Task.Delay(150);Check(this.GetVisualDescendants().OfType<Button>().Any(b=>Equals(b.Content,"365 days")),"One-year retention enables the 365-day history range");
+            Check(await WaitFor(()=>this.GetVisualDescendants().OfType<TrendChart>().FirstOrDefault() is { } gpuHistory&&gpuHistory.WindowEnd-gpuHistory.WindowStart==86400&&gpuHistory.Series.Any(s=>s.Points.Any(p=>p.Time==gpuAt&&p.Average==86))),"History opens with the last 24 hours of stored GPU utilization");
+            await SelectRange("GPU utilization graph range",900);
+            var shortGpuHistory=this.GetVisualDescendants().OfType<TrendChart>().First();
+            Check(shortGpuHistory.WindowEnd-shortGpuHistory.WindowStart==900&&
+                shortGpuHistory.Series.SelectMany(s=>s.Points).All(p=>p.Time!=gpuAt)&&
+                this.GetVisualDescendants().OfType<TrendChart>().Skip(1).All(c=>c.WindowEnd-c.WindowStart==86400),
+                "A History graph reads only its selected time frame while neighboring graphs follow the page");
+            await SelectRange("GPU utilization graph range",0);
+            const string powerGraph="Test board power · Fixture GPU";
+            var overviewOrder=localService.Settings.OverviewTileOrder.ToArray();
+            Check(await WaitFor(()=>historyMetrics.Any(metric=>metric.Id=="history.fixture.power")),"History graph shelf discovers retained measurements");
+            await AddTile(powerGraph,"Add graph");
+            Check(await WaitFor(()=>this.GetVisualDescendants().OfType<TrendChart>().Any(c=>c.Unit=="W"&&c.Series.Any(s=>s.Points.Any(p=>p.Average==42)))),
+                "History shelf adds a graph from a retained sensor that is not live");
+            await Click("Edit layout");
+            await Click("Move GPU temperature earlier");
+            var historyLayout=Paths.Load();
+            Check(historyLayout.HistoryGraphOrder.IndexOf("gpu.temperature")<historyLayout.HistoryGraphOrder.IndexOf("gpu.load")&&
+                historyLayout.HistoryGraphOrder.Contains("history.fixture.power")&&overviewOrder.SequenceEqual(historyLayout.OverviewTileOrder),
+                "History graph selection and order persist independently of Overview");
+            await Click("Remove "+powerGraph);
+            Check(Paths.Load().HiddenHistoryGraphs.Contains("history.fixture.power"),"Removing a history graph saves its hidden state");
+            await Click("Undo");
+            Check(!Paths.Load().HiddenHistoryGraphs.Contains("history.fixture.power"),"Undo restores the removed graph");
+            await Click("Done editing");
+            service.Settings.RetentionDays=365;service.Store.RetentionDays=365;RenderBody();await Task.Delay(150);
+            Check(RangeNamed("History chart range").Items.OfType<ChartRange>().Any(r=>r.Seconds==365*86400),"One-year retention enables the 365-day history range");
             await Shot("history-year");
+            if(expectedIndex>=0)
+            {
+                localService.Settings.ClusterPrometheusUrl=localService.Settings.OllamaUrl;
+                await Click("Cluster");
+                Check(await WaitFor(()=>this.GetVisualDescendants().OfType<TrendChart>().Any(c=>c.Series.Any(s=>s.Points.Count==3))&&
+                    new[]{"fixture-node","inference / fixture-pod / vllm","65 °C"}.All(expected=>this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text==expected))),
+                    "Cluster displays node, workload, and GPU data with dated Prometheus history");
+                RangeNamed("Cluster CPU graph range").SelectedIndex=0;
+                Check(await WaitFor(()=>this.GetVisualDescendants().OfType<TrendChart>().Any(c=>c.WindowEnd-c.WindowStart==3600)),"Cluster reloads Prometheus history for a selected range");
+                localService.Settings.ClusterPrometheusUrl="";
+            }
+            await Click("Disk");Check(page=="Disk"&&this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="Disk space"),"Disk page opens from the navigation");
+            await Task.Delay(300);Check(scroller!=null&&Math.Abs(scroller.Opacity-1)<0.001&&(scroller.RenderTransform is not Avalonia.Media.TranslateTransform t||Math.Abs(t.Y)<0.01),"Page entry animation settles fully in place");
+            var diskFixture=Path.Combine(Paths.Root,"disk-fixture");Directory.CreateDirectory(Path.Combine(diskFixture,"cache","huggingface","hub"));Directory.CreateDirectory(Path.Combine(diskFixture,"web","node_modules"));
+            File.WriteAllBytes(Path.Combine(diskFixture,"cache","huggingface","hub","weights.bin"),new byte[3<<20]);File.WriteAllBytes(Path.Combine(diskFixture,"web","node_modules","pkg.js"),new byte[1<<20]);
+            StartDiskScan(diskFixture);for(int i=0;i<100&&diskScan!=null;i++)await Task.Delay(100);await Task.Delay(150);
+            Check(diskRoot?.Size==(4<<20)&&this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text?.StartsWith("Hugging Face cache")==true)&&this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="cache"),"Disk scan sizes folders and labels AI caches");
+            Check(this.GetVisualDescendants().OfType<Button>().Count(b=>Equals(b.Content,"Delete…"))>=4,"Every scanned folder row offers delete");
+            await Shot("disk");
+            await Click("Drive");Check(page=="Drive"&&this.GetVisualDescendants().OfType<TextBox>().Any(t=>t.PlaceholderText?.StartsWith("Client ID")==true),"Drive page asks for an OAuth client before anything else");
+            await Shot("drive-setup");
+            localService.Settings.DriveClientId="test.apps.googleusercontent.com";driveAccount=null;File.WriteAllText(Path.Combine(Paths.Root,"drive-token.bin"),"x");
+            driveItems=[new("d1","Datasets",true,0,["root"],default,true),new("f1","train.parquet",false,6<<20,["d1"],new DateTime(2026,5,1),true),new("f2","photo.jpg",false,1<<20,["root"],default,true),new("f3","shared.bin",false,2<<20,["someone-else"],default,false)];
+            driveRoot=driveCurrent=DriveTree.Build(driveItems,"root");driveQuota=new(15L<<30,9L<<20,9L<<20,0);RenderBody();await Task.Delay(150);
+            Check(this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="Datasets")&&this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text==DriveTree.Elsewhere)&&this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="train.parquet"),"Drive tree shows folders, the outside-My-Drive bucket and largest files");
+            Check(this.GetVisualDescendants().OfType<Button>().Count(b=>Equals(b.Content,"Delete…"))==3,"Drive offers delete only where Drive allows trashing");
+            await Shot("drive");
+            File.Delete(Path.Combine(Paths.Root,"drive-token.bin"));localService.Settings.DriveClientId="";driveAccount=null;driveRoot=driveCurrent=null;driveItems=[];driveQuota=null;
+            await Click("Agents");Check(this.GetVisualDescendants().OfType<Button>().Any(b=>Equals(b.Content,"Run load sweep")),"Agents page offers the model bench");
+            this.GetVisualDescendants().OfType<Button>().First(b=>Equals(b.Content,"Run load sweep")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));for(int i=0;i<200&&benchWork==null&&lastSweep==null;i++)await Task.Delay(50);for(int i=0;i<300&&benchWork!=null;i++)await Task.Delay(100);
+            Check(lastSweep is {Points.Count:4} sw&&sw.Points.All(p=>p.Errors==0&&p.TokensPerSecond>0),"Load sweep runs 1, 2, 4 and 8 at a time with no errors"+$" ({benchNotice}; {string.Join(" ",lastSweep?.Points.Select(p=>$"{p.Concurrency}:{p.Errors}:{p.FirstError}")??[])}; work={benchWork!=null})");
+            this.GetVisualDescendants().OfType<Button>().First(b=>Equals(b.Content,"Run evals")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));for(int i=0;i<200&&benchWork==null&&lastEval==null;i++)await Task.Delay(50);for(int i=0;i<300&&benchWork!=null;i++)await Task.Delay(100);await Task.Delay(150);
+            Check(lastEval is {Passed:4,Answers.Count:5}&&this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="date-format"),"Evals score the sample suite and list the failing case"+(benchNotice!=""?" ("+benchNotice+")":""));
+            await Shot("bench");
             await Click("Settings");
             Check(this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="AI")&&
                 this.GetVisualDescendants().OfType<Button>().Any(b=>Equals(b.Content,"Download selected model")),"Settings contains the optional AI setup");
@@ -204,6 +343,7 @@ public sealed partial class MainWindow
             await Shot("settings");
             await RunFleetUiChecks(results);
             File.WriteAllLines(Path.Combine(Paths.Root,"ui-test-results.txt"),results);
+            if(Environment.GetEnvironmentVariable("AIPULSE_RENDER_BENCH")=="1")await RunRenderBench();
         }
         catch(Exception e){results.Add("FAIL: "+e);results.Add($"Layout: compact={localService.Settings.Compact}, vertical={localService.Settings.CompactVertical}, modelsExpanded={modelsExpanded}, width={Width}, height={Height}, bounds={Bounds}, transparency={ActualTransparencyLevel}");await Shot("ui-failure");File.WriteAllLines(Path.Combine(Paths.Root,"ui-test-results.txt"),results);Environment.ExitCode=1;}
         finally{if(Application.Current is App app){app.Quitting=true;(app.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.Shutdown(Environment.ExitCode);}}

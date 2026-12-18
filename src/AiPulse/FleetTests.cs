@@ -12,6 +12,16 @@ public static class FleetTests
         void Check(bool value,string name){if(!value)throw new InvalidOperationException(name);lines.Add("PASS: "+name);}
         try
         {
+            string relayFile=Path.Combine(root,"local-relay.json");
+            var relay=new UsageRelayConfig{ListenPort=21434,BackendPort=21436,LaunchBackend=true,OllamaExecutable="user-owned"};
+            FleetFiles.Write(relayFile,relay);
+            var reader=FleetInstaller.ReadAgentRelay(relayFile);
+            Check(reader.ReadKey==relay.ReadKey&&reader.ListenPort==relay.ListenPort&&reader.BackendPort==relay.BackendPort&&
+                !reader.LaunchBackend&&reader.OllamaExecutable=="","Host Agent receives the local relay connection without launching another Ollama backend");
+            File.WriteAllText(relayFile,"{}");
+            bool invalidRelay=false;
+            try{FleetInstaller.ReadAgentRelay(relayFile);}catch(InvalidDataException){invalidRelay=true;}
+            Check(invalidRelay,"Missing relay credentials fail before changes to the installed service");
             string hubRoot=Path.Combine(root,"hub");var connection=FleetFiles.InitializeHub(hubRoot);
             using var socket=new System.Net.Sockets.TcpListener(IPAddress.Loopback,0);socket.Start();int port=((IPEndPoint)socket.LocalEndpoint).Port;socket.Stop();
             var cfg=FleetFiles.Read<HubConfig>(Path.Combine(hubRoot,"hub.json"));cfg.Port=port;cfg.ListenAddress="127.0.0.1";FleetFiles.Write(Path.Combine(hubRoot,"hub.json"),cfg);connection.Url="https://localhost:"+port;
@@ -85,7 +95,25 @@ public static class FleetTests
                 }
                 var baselineHost=hub.Enroll(new(hub.Pair().Code,Guid.NewGuid().ToString("N"),"baseline-host","Private LAN"));var baselineIdentity=hub.AuthenticateHost(baselineHost.Token)!;
                 hub.Ingest(baselineIdentity,new(baselineIdentity.InstallationId,[new(1,"sample",JsonSerializer.Serialize(new SamplePayload(now,[new("baseline.cpu","CPU","d","%",40,"fixture")]))),new(2,"usage",JsonSerializer.Serialize(new Usage("base-one","Ollama","m","s",now,15,1,0,0,0,null,null,"Completed")))]));
-                var baselineTicket=hub.BeginBaseline(baselineHost.HostId);
+                string transfer=Guid.NewGuid().ToString("N");
+                var baselineTicket=hub.BeginBaseline(baselineHost.HostId,transfer);
+                var secondTicket=hub.BeginBaseline(baselineHost.HostId);
+                try
+                {
+                    using(var retry=await admin.PostAsJsonAsync($"/fleet/v1/baseline/{baselineHost.HostId}?transfer={transfer}",new{}))
+                        Check(await retry.Content.ReadFromJsonAsync<BaselineTicket>()==baselineTicket,"Retrying a lost baseline response reuses its snapshot even when all transfer slots are filled");
+                    using var emptyCache=new Storage(Path.Combine(root,"empty-chart-cache.db"));
+                    using var chartDashboard=new FleetDashboard(connection);
+                    var query=new FleetHistoryQuery(now/60*60,now+1,[new("CPU","baseline.cpu","#40d5ed")]);
+                    var chart=await chartDashboard.ReadChartHistory(baselineHost.HostId,emptyCache,query,CancellationToken.None);
+                    Check(chart.Series.Single().Points.Single().Average==40&&emptyCache.History("baseline.cpu",query.Start,query.End).Count==0,
+                        "A selected chart range loads from the correct hub host even with an empty dashboard cache and all bulk transfers occupied");
+                    using(var denied=await guest.PostAsJsonAsync($"/fleet/v1/history/{baselineHost.HostId}",query))
+                        Check(denied.StatusCode==HttpStatusCode.Unauthorized,"Chart history requires dashboard credentials");
+                    using(var invalid=await admin.PostAsJsonAsync($"/fleet/v1/history/{baselineHost.HostId}",query with{Start=query.End}))
+                        Check(invalid.StatusCode==HttpStatusCode.BadRequest,"Chart history rejects invalid ranges");
+                }
+                finally{hub.ReleaseBaseline(baselineHost.HostId,secondTicket.Id);}
                 hub.Ingest(baselineIdentity,new(baselineIdentity.InstallationId,[new(3,"usage",JsonSerializer.Serialize(new Usage("base-two","Ollama","m","s",now,5,1,0,0,0,null,null,"Completed"))),new(4,"sample",JsonSerializer.Serialize(new SamplePayload(now+1,[new("baseline.cpu","CPU","d","%",50,"fixture")])))]));
                 var paged=Enumerable.Range(0,2222).Select(i=>new SyncEvent(i+5,"usage",JsonSerializer.Serialize(new Usage("paged-"+i.ToString("D4"),"Ollama","m","s",now,0,0,0,0,0,null,null,"Completed")))).ToList();
                 foreach(var chunk in paged.Chunk(1000))hub.Ingest(baselineIdentity,new(baselineIdentity.InstallationId,chunk.ToList()));
@@ -120,25 +148,52 @@ public static class FleetTests
                 string agentRoot=Path.Combine(root,"real-agent");Directory.CreateDirectory(agentRoot);string realCode=hub.Pair().Code;
                 var realConfig=new HostAgentConfig{Name="Live collector test",PairingCode=realCode,Connection=new(){Url=connection.Url,CertificateSha256=connection.CertificateSha256}};
                 string realFile=Path.Combine(agentRoot,"agent.json");FleetFiles.Write(realFile,realConfig);
-                using(var monitor=new MonitorService(new(){EnableGateway=false,ReadAgentUsage=false},Path.Combine(agentRoot,"pulse.db"),replication:true))
+                using var releaseSensors=new ManualResetEventSlim();
+                var sensorStarting=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                using(var monitor=new MonitorService(new(){EnableGateway=false,ReadAgentUsage=false,TelemetryPort=0},Path.Combine(agentRoot,"pulse.db"),replication:true)
+                {
+                    OpenWindowsSensors=()=>
+                    {
+                        sensorStarting.TrySetResult();
+                        if(!releaseSensors.Wait(TimeSpan.FromSeconds(45)))throw new TimeoutException();
+                        return WindowsSensorFactory.Create();
+                    }
+                })
                 using(var agentStop=new CancellationTokenSource())
                 {
+                    monitor.Store.RecordAgentSpawn("Codex","fleet-fixture",J.Now);
+                    long traceEnd=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    monitor.Store.PutTrace(new("fleet-trace","Ollama","fixture","","",traceEnd-1000,traceEnd,0.2,null,0.8,null,12,7,200,"Completed"));
                     var worker=new FleetAgent(monitor,realConfig,realFile);var workerTask=worker.Run(agentStop.Token);
                     try
                     {
-                        for(int i=0;i<200&&(realConfig.HostId==""||hub.View(realConfig.HostId,0)?.Events.Any(e=>e.Kind=="sample")!=true);i++)await Task.Delay(100);
-                        Check(realConfig.HostId!=""&&hub.View(realConfig.HostId,0)!.Events.Any(e=>e.Kind=="sample"),"A real background Host Agent enrolls and sends this OS's hardware samples over HTTPS");
+                        if(OperatingSystem.IsWindows())await sensorStarting.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                        bool HasOsSample()=>realConfig.HostId!=""&&hub.View(realConfig.HostId,0)?.Events.Any(e=>e.Kind=="sample"&&
+                            JsonSerializer.Deserialize<SamplePayload>(e.Payload)!.Readings.Any(r=>r.Id=="ram.used"&&r.Value>0))==true;
+                        for(int i=0;i<200&&!HasOsSample();i++)await Task.Delay(100);
+                        Check(HasOsSample(),"A real background Host Agent sends OS hardware samples over HTTPS while optional Windows sensors are starting");
+                        var received=hub.View(realConfig.HostId,0)!.Events;
+                        Check(received.Any(e=>e.Kind=="agent-spawn")&&received.Any(e=>e.Kind=="request-trace"),"Agent starts and request traces are accepted alongside hardware history in the same backlog");
+                        releaseSensors.Set();
                         stop.Cancel();try{await running;}catch(OperationCanceledException){}
-                        await Task.Delay(4500);long offlineAt=monitor.LastSample;Check(monitor.Store.QueueInfo().Count>0,"The actual Host Agent keeps collecting after the hub stops");
+                        long hubStoppedAt=J.Now;
+                        long OfflineSample()=>monitor.Store.Events().Where(e=>e.Kind=="sample")
+                            .Select(e=>JsonSerializer.Deserialize<SamplePayload>(e.Payload)!.Time)
+                            .FirstOrDefault(time=>time>hubStoppedAt);
+                        for(int i=0;i<150&&OfflineSample()==0;i++)await Task.Delay(100);
+                        long offlineAt=OfflineSample();
+                        Check(offlineAt>0,"The actual Host Agent keeps collecting and queues a hardware sample after the hub stops");
                         using var restarted=new FleetHub(hubRoot);using var restartStop=new CancellationTokenSource();var restartedTask=restarted.Run(restartStop.Token);
                         try
                         {
-                            for(int i=0;i<300&&restarted.View(realConfig.HostId,0)?.Events.Any(e=>e.Kind=="sample"&&JsonSerializer.Deserialize<SamplePayload>(e.Payload)!.Time>=offlineAt)!=true;i++)await Task.Delay(100);
-                            Check(restarted.View(realConfig.HostId,0)!.Events.Any(e=>e.Kind=="sample"&&JsonSerializer.Deserialize<SamplePayload>(e.Payload)!.Time>=offlineAt),"The actual Host Agent reconnects after hub restart and delivers its offline backlog");
+                            bool ReceivedOfflineSample()=>restarted.View(realConfig.HostId,0)?.Events.Any(e=>e.Kind=="sample"&&
+                                JsonSerializer.Deserialize<SamplePayload>(e.Payload)!.Time==offlineAt)==true;
+                            for(int i=0;i<300&&!ReceivedOfflineSample();i++)await Task.Delay(100);
+                            Check(ReceivedOfflineSample(),"The actual Host Agent reconnects after hub restart and delivers the sample queued during the outage");
                         }
                         finally{restartStop.Cancel();try{await restartedTask;}catch(OperationCanceledException){}}
                     }
-                    finally{agentStop.Cancel();await workerTask;}
+                    finally{releaseSensors.Set();agentStop.Cancel();await workerTask;}
                 }
                 using(var cached=new FleetDashboard(connection){SelectedHost=b.HostId})
                 {

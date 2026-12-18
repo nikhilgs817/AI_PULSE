@@ -15,15 +15,18 @@ public sealed partial class Storage
     }
     public long ReplicaSnapshot(string file)
     {
-        lock(gate)
+        return ReadHistorySnapshot(CancellationToken.None,(source,transaction)=>
         {
-            long sequence=JournalRange().Latest;Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            using var destination=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=file,Pooling=false}.ToString());destination.Open();db.BackupDatabase(destination);return sequence;
-        }
+            using var sequence=Command(source,transaction,"SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name='sync_events'),0)");
+            long latest=Convert.ToInt64(sequence.ExecuteScalar());
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            using var destination=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=file,Pooling=false}.ToString());
+            destination.Open();source.BackupDatabase(destination);return latest;
+        });
     }
     public void ResetReplica()
     {
-            lock(gate){using var tx=db.BeginTransaction();Execute("DELETE FROM metrics;DELETE FROM minute_metrics;DELETE FROM sensors;DELETE FROM usage;DELETE FROM sessions;DELETE FROM alerts;DELETE FROM checkpoints;DELETE FROM usage_sources;DELETE FROM token_intervals;DELETE FROM token_counter_state;DELETE FROM agent_spawns;DELETE FROM sync_state WHERE key<>'last-snapshot';");tx.Commit();}
+            lock(gate){using var tx=db.BeginTransaction();Execute("DELETE FROM metrics;DELETE FROM minute_metrics;DELETE FROM sensors;DELETE FROM usage;DELETE FROM sessions;DELETE FROM alerts;DELETE FROM checkpoints;DELETE FROM usage_sources;DELETE FROM token_intervals;DELETE FROM token_counter_state;DELETE FROM agent_spawns;DELETE FROM request_traces;DELETE FROM sync_state WHERE key<>'last-snapshot';");tx.Commit();}
     }
     public BaselinePage Baseline(BaselineCursor cursor)
     {

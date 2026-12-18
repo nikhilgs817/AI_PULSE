@@ -73,6 +73,8 @@ public sealed record HostSnapshot
     public long QueueBytes {get;init;}
 }
 public record HostView(string HubId,HostSummary Host,HostSnapshot? Snapshot,List<SyncEvent> Events,long FirstSequence=0,long LatestSequence=0);
+internal sealed record FleetHistoryQuery(long Start,long End,MetricHistoryLine[] Lines);
+internal sealed record FleetHistoryResult(string HubId,System.Collections.Immutable.ImmutableArray<ChartSeries> Series);
 
 public static class FleetFiles
 {

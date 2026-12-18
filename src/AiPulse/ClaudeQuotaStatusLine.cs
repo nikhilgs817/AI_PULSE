@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using System.Text.Json;
 
 namespace AiPulse;
@@ -19,45 +18,95 @@ internal static class ClaudeQuotaStatusLine
             : Path.GetFullPath(configured);
     }
 
-    /// <summary>Entry point for <c>AiPulse --claude-quota-statusline</c>, run by Claude Code as its status line.</summary>
-    internal static int Run()
+    // Written on every status-line call. It proves terminal Claude Code is active, which is when
+    // Claude Code renews its own sign-in and AI Pulse must not touch it.
+    internal static string HeartbeatPath() => Path.Combine(Path.GetDirectoryName(CachePath())!, "claude-statusline-seen");
+
+    internal static DateTimeOffset? LastSeen()
+    {
+        try
+        {
+            var path = HeartbeatPath();
+            return File.Exists(path) && long.TryParse(File.ReadAllText(path).Trim(), out var seconds) && ValidUnixTime(seconds)
+                ? DateTimeOffset.FromUnixTimeSeconds(seconds) : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    internal static int Run(string[]? args = null)
     {
         string input = "";
         Snapshot? current = null;
         try
         {
-            using (var reader = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false)))
-                input = reader.ReadToEnd();
+            input = Console.In.ReadToEnd();
             using var document = JsonDocument.Parse(input);
             var path = CachePath();
             current = ReadCache(path);
+            var observed = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
             // Claude Code can invoke a status-line command during startup before limits are known.
             // Keep the last useful sample in that case and continue displaying it.
-            var updated = ParseStatusLine(document.RootElement, current, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            var updated = ParseStatusLine(document.RootElement, current, observed);
             if (!ReferenceEquals(updated, current))
             {
                 current = updated;
                 if (current is not null) WriteCache(path, current);
             }
+            Directory.CreateDirectory(Path.GetDirectoryName(HeartbeatPath())!);
+            File.WriteAllText(HeartbeatPath(), observed.ToString(CultureInfo.InvariantCulture));
         }
         catch
         {
             // This command runs in Claude Code's status-line pipeline. Never surface parsing or
             // disk errors as a prompt or diagnostic that could disrupt the user's session.
         }
-
-        string output;
-        try { output = ClaudeStatusLineSetup.RunWrapped(input) ?? Format(current); }
-        catch { output = Format(current); }
         try
         {
-            using var stdout = Console.OpenStandardOutput();
-            var bytes = new UTF8Encoding(false).GetBytes(output + "\n");
-            stdout.Write(bytes, 0, bytes.Length);
+            // A user's own status line keeps working: AI Pulse records the limits, then hands the
+            // same input to their original command and prints whatever it prints.
+            if (args?.Contains(ChainFlag) == true && ClaudeStatusLineSetup.ReadChained() is { } chained &&
+                RunChained(chained, input) is { } output)
+            {
+                Console.Out.Write(output);
+                return 0;
+            }
+            Console.Out.WriteLine(Format(current));
         }
-        catch (IOException) { }
+        catch { Console.Out.WriteLine("Claude usage unavailable"); }
         return 0;
+    }
+
+    internal const string ChainFlag = "--chain";
+
+    /// <summary>Runs the user's original status-line command with the same stdin. Null if it could not run.</summary>
+    internal static string? RunChained(string command, string input, TimeSpan? timeout = null)
+    {
+        // Claude Code runs status lines through bash (Git Bash on Windows), so run the original the same way.
+        var gitBash = Environment.GetEnvironmentVariable("CLAUDE_CODE_GIT_BASH_PATH");
+        var shell = OperatingSystem.IsWindows() ? (string.IsNullOrWhiteSpace(gitBash) ? "bash" : gitBash) : "/bin/sh";
+        var start = new System.Diagnostics.ProcessStartInfo(shell)
+        {
+            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            UseShellExecute = false, CreateNoWindow = true,
+        };
+        start.ArgumentList.Add("-c");
+        start.ArgumentList.Add(command);
+        try
+        {
+            using var process = System.Diagnostics.Process.Start(start);
+            if (process is null) return null;
+            var stdout = process.StandardOutput.ReadToEndAsync();
+            _ = process.StandardError.ReadToEndAsync();
+            try { process.StandardInput.Write(input); process.StandardInput.Close(); } catch (IOException) { }
+            if (!process.WaitForExit(timeout ?? TimeSpan.FromSeconds(10)))
+            {
+                try { process.Kill(true); } catch { }
+                return null;
+            }
+            return stdout.GetAwaiter().GetResult();
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or InvalidOperationException) { return null; }
     }
 
     internal static Snapshot? ParseCache(string json, long? now = null)
@@ -176,6 +225,27 @@ internal static class ClaudeQuotaStatusLine
         value = 0;
         return element.TryGetProperty(name, out var property) && property.ValueKind == JsonValueKind.Number &&
                property.TryGetInt64(out value);
+    }
+
+    /// <summary>Saves a live usage-endpoint reading so it survives restarts and merges with status-line readings.</summary>
+    internal static void Store(ProviderQuota reading)
+    {
+        Window? Convert(QuotaWindow? window, DateTimeOffset? fallbackObserved)
+        {
+            if (window is null || (window.ObservedAt ?? fallbackObserved) is not { } observed) return null;
+            return new(window.UsedPercent, window.ResetsAt?.ToUnixTimeSeconds(), observed.ToUnixTimeSeconds());
+        }
+        var fiveHour = Convert(reading.FiveHour, reading.ObservedAt);
+        var sevenDay = Convert(reading.Weekly, reading.ObservedAt);
+        if (fiveHour is null && sevenDay is null) return;
+        var path = CachePath();
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var previous = Expire(ReadCache(path), now);
+        Window? Newer(Window? incoming, Window? existing) =>
+            incoming is null ? existing : existing is null || incoming.ObservedAt >= existing.ObservedAt ? incoming : existing;
+        fiveHour = Newer(fiveHour, previous?.FiveHour);
+        sevenDay = Newer(sevenDay, previous?.SevenDay);
+        WriteCache(path, new(Math.Max(fiveHour?.ObservedAt ?? 0, sevenDay?.ObservedAt ?? 0), fiveHour, sevenDay));
     }
 
     internal static Snapshot? ReadCache(string path)

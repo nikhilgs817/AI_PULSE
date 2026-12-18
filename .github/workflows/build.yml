@@ -56,6 +56,9 @@ jobs:
           $p=Start-Process ./build/win-x64/AiPulse.exe -ArgumentList '--self-test --data-dir ./build/self-test' -WindowStyle Hidden -Wait -PassThru
           Get-Content ./build/self-test/self-test-results.txt
           if($p.ExitCode -ne 0){throw 'Self-tests failed'}
+      - name: Run unit tests
+        shell: pwsh
+        run: dotnet test tests/AiPulse.Tests/AiPulse.Tests.csproj -c Release --logger "console;verbosity=normal"
       - name: Verify multi-host transport, offline buffering and access isolation
         shell: pwsh
         run: |
@@ -109,7 +112,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path build/ui-checks -Force | Out-Null
           $fixture=Start-Process python -ArgumentList 'tests/ui_fixture.py' -WindowStyle Hidden -PassThru
-          @{EnableGateway=$false;ReadAgentUsage=$false;OllamaUrl='http://127.0.0.1:11436'} | ConvertTo-Json | Set-Content build/ui-checks/settings.json
+          @{EnableGateway=$false;ReadAgentUsage=$false;OllamaUrl='http://127.0.0.1:11436';UsageRoots=@('build/ui-checks/fixture-usage')} | ConvertTo-Json | Set-Content build/ui-checks/settings.json
           try {
             $ready=$false
             for($attempt=0;$attempt -lt 30;$attempt++) {
@@ -249,6 +252,8 @@ jobs:
         run: |
           build/linux-x64/AiPulse --self-test --data-dir build/self-test
           cat build/self-test/self-test-results.txt
+      - name: Run unit tests
+        run: dotnet test tests/AiPulse.Tests/AiPulse.Tests.csproj -c Release --logger "console;verbosity=normal"
       - name: Verify multi-host transport and boot service
         run: |
           python3 tests/usage_relay_smoke.py "$PWD/build/linux-x64/AiPulse"
@@ -289,14 +294,14 @@ jobs:
           python3 tests/ui_fixture.py &
           fixture_pid=$!
           trap 'kill "$fixture_pid"' EXIT
-          echo '{"EnableGateway":false,"ReadAgentUsage":false,"OllamaUrl":"http://127.0.0.1:11436"}' > build/ui-checks/settings.json
+          echo '{"EnableGateway":false,"ReadAgentUsage":false,"OllamaUrl":"http://127.0.0.1:11436","UsageRoots":["build/ui-checks/fixture-usage"]}' > build/ui-checks/settings.json
           xvfb-run -a sh -c 'openbox >/tmp/aipulse-openbox.log 2>&1 & build/linux-x64/AiPulse --ui-test --expect-models 12 --data-dir build/ui-checks'
           cat build/ui-checks/ui-test-results.txt
           ! grep -q '^FAIL:' build/ui-checks/ui-test-results.txt
       - name: Package DEB and validate installation
         run: |
           python3 scripts/package_linux.py
-          sudo apt-get install -y ./build/releases/ai-pulse_0.3.6_amd64.deb
+          sudo apt-get install -y ./build/releases/ai-pulse_0.3.8_amd64.deb
           ai-pulse --self-test --data-dir build/installed-test
           xvfb-run -a ai-pulse --data-dir build/installed-gui --capture --exit-after 1
           test -s build/installed-gui/compact-live.png
@@ -308,8 +313,8 @@ jobs:
           chmod +x tools/appimagetool.AppImage
           cd tools && ./appimagetool.AppImage --appimage-extract && cd ..
           APPIMAGETOOL="$PWD/tools/squashfs-root/AppRun" bash scripts/package-appimage.sh
-          chmod +x build/releases/AI-Pulse-0.3.6-x86_64.AppImage
-          build/releases/AI-Pulse-0.3.6-x86_64.AppImage --appimage-extract-and-run --self-test --data-dir build/appimage-test
+          chmod +x build/releases/AI-Pulse-0.3.8-x86_64.AppImage
+          build/releases/AI-Pulse-0.3.8-x86_64.AppImage --appimage-extract-and-run --self-test --data-dir build/appimage-test
           (cd build/releases && sha256sum *.deb *.AppImage > SHA256SUMS-linux.txt)
       - uses: actions/upload-artifact@v4
         with:

@@ -10,13 +10,14 @@ public static class Program
     {
         Arguments=args;
         if(args.Contains("--sensor-helper"))return SensorBridge.Run(args);
-        if(args.Contains("--claude-quota-statusline"))return ClaudeQuotaStatusLine.Run();
-        if(args.Contains("--connect-claude-code"))return ClaudeStatusLineSetup.RunCommandLine(connect:true);
-        if(args.Contains("--disconnect-claude-code"))return ClaudeStatusLineSetup.RunCommandLine(connect:false);
+        if(args.Contains("--claude-quota-statusline"))return ClaudeQuotaStatusLine.Run(args);
+        if(args.Contains("--connect-claude-code"))return ClaudeCodeUsage.RunCommandLine(connect:true);
+        if(args.Contains("--disconnect-claude-code"))return ClaudeCodeUsage.RunCommandLine(connect:false);
         try
         {
             Paths.Initialize(args);
             int waitIndex=Array.IndexOf(args,"--wait-for-exit");if(waitIndex>=0&&args.Length>waitIndex+1&&int.TryParse(args[waitIndex+1],out var parentId)){try{System.Diagnostics.Process.GetProcessById(parentId).WaitForExit(20000);}catch(ArgumentException){}}
+            if(args.Contains("--mcp"))return AppControl.Build().ServeStdio();   // Command Center (cc/1); no window, no instance lock
             if(args.Contains("--usage-relay"))return UsageRelay.Run();
             if(args.Contains("--usage-diagnostics"))return UsageDiagnostics.Run();
             if(args.Contains("--create-agent-config")||args.Contains("--check-fleet"))
@@ -30,7 +31,9 @@ public static class Program
             {
                 int i=Array.IndexOf(args,"--install-fleet"),source=Array.IndexOf(args,"--source-config");
                 if(i+1>=args.Length||source<0||source+1>=args.Length)throw new ArgumentException("Provide a role and configuration folder");
-                FleetInstaller.Install(args[i+1],args[source+1]);return 0;
+                int relay=Array.IndexOf(args,"--relay-config");
+                if(relay>=0&&relay+1>=args.Length)throw new ArgumentException("Provide the local relay configuration path");
+                FleetInstaller.Install(args[i+1],args[source+1],relay<0?null:args[relay+1]);return 0;
             }
             if(args.Contains("--fleet-test"))return FleetTests.Run().GetAwaiter().GetResult();
             if(args.Contains("--hub"))return FleetRuntime.Run("hub");

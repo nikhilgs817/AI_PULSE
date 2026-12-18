@@ -38,20 +38,35 @@ public sealed class AppSettings
     public List<string> HiddenOverviewTiles { get; set; } = [];
     public Dictionary<string,OverviewTileSize> OverviewTileSizes { get; set; } = [];
     public List<CustomMetricWidget> CustomMetricWidgets { get; set; } = [];
+    public List<string> HistoryGraphOrder { get; set; } = [];
+    public List<string> HiddenHistoryGraphs { get; set; } = [];
+    public Dictionary<string,OverviewTileSize> HistoryGraphSizes { get; set; } = [];
+    public Dictionary<string,int> GraphRangeOverrides { get; set; } = [];
     public double? ChatLauncherRight { get; set; }
     public double? ChatLauncherBottom { get; set; }
     public bool SidebarCollapsed { get; set; }
+    public bool ReduceMotion { get; set; }
     public bool RequestSensorsAtLaunch { get; set; }
     public int RetentionDays { get; set; } = 90;
     public bool StartAtLogin { get; set; }
     public bool ReadAgentUsage { get; set; } = true;
     public bool EnableGateway { get; set; } = true;
     public int MetricsPilotPort {get;set;}
+    /// <summary>Daily token budget across all sources; 0 is off.</summary>
+    public long DailyTokenBudget { get; set; }
+    /// <summary>Daily budget for reported Claude Code cost in US dollars; 0 is off.</summary>
+    public double DailyCostBudgetUsd { get; set; }
+    /// <summary>Your own Google OAuth client (Google Cloud, Desktop app) for the Drive view. Empty until set.</summary>
+    public string DriveClientId { get; set; } = "";
+    public string DriveClientSecret { get; set; } = "";
     public int TelemetryPort {get;set;}=4319;
     public int GatewayPort { get; set; } = 11435;
     public string OllamaUrl { get; set; } = "http://127.0.0.1:11434";
     public string WifiInterfaceId { get; set; } = "";
     public List<Endpoint> RemoteEndpoints { get; set; } = [];
+    // vLLM servers read directly from /metrics. 8000 is vLLM's default port; non-vLLM servers are ignored.
+    public List<string> VllmEndpoints { get; set; } = ["http://127.0.0.1:8000"];
+    public string ClusterPrometheusUrl { get; set; } = "";
     public double? X { get; set; }
     public double? Y { get; set; }
     public double CompactWidth { get; set; } = 650;
@@ -110,6 +125,12 @@ public static class Paths
         // Exception bodies can contain request content. Persist only safe diagnostic classifications.
         try {var path=Path.Combine(Root,"logs","app.log"); if(File.Exists(path)&&new FileInfo(path).Length>2_000_000) File.Move(path,path+".previous",true);
         File.AppendAllText(path,$"{DateTimeOffset.UtcNow:O} {component}: {e.GetType().Name} (0x{e.HResult:X})\n");} catch { }
+    }
+    // For fixed, application-authored messages only (never request content or exception text).
+    public static void Note(string component, string message)
+    {
+        try {var path=Path.Combine(Root,"logs","app.log"); Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.AppendAllText(path,$"{DateTimeOffset.UtcNow:O} {component}: {message.ReplaceLineEndings(" ")}\n");} catch { }
     }
 }
 

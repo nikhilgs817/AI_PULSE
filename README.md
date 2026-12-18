@@ -6,7 +6,9 @@
 
 AI Pulse is a dark Windows and Ubuntu application for people running local AI. Pin it beside your work, see every loaded model, and expand it for sensors, token usage, history and backups.
 
-**0.3.6 source/local preview:** Compact mode shows observed Ollama tokens, vLLM server tokens, active sessions, and agent spawns since local midnight. AIPULSE imports supported Codex and Claude Code child-agent metadata. Custom orchestrators can export agent start events from a host, K3s, or Kubernetes. The supplied Collector profiles ingest vLLM counters by model and replica. [Set up token and agent monitoring](docs/telemetry/README.md) · [Accounting design and coverage](docs/TOKEN-COLLECTION.md).
+**0.3.8:** Command Center controls AI Pulse: `AiPulse.exe --mcp` answers the Command Center standard (cc/1) over stdio, with settings (the Google client secret only as set or not set; ports ask first), Back up now, the app log and the last backup in its status. See `src/AiPulse/AppControl.cs`.
+
+**0.3.7 source preview:** Ollama capture verifies IPv4 and IPv6 routes, the collector runs hardware and AI adapters independently, and history loads in the background. Compact mode shows observed Ollama tokens, vLLM server tokens, active sessions, and agent starts since local midnight. The Cluster page reads Kubernetes and GPU metrics from Prometheus. [Set up token and agent monitoring](docs/telemetry/README.md) · [Connect a cluster](docs/K3S.md).
 
 **0.3.3 source/local preview:** Backups now use compacted, compressed SQLite snapshots, independently configurable daily/weekly restore points and a 512 MiB default archive budget. Legacy snapshots remain restorable and can be losslessly converted before rotation. Large intermediate files stay out of the backup/sync folder. See [backup details](docs/DATA-AND-BACKUPS.md).
 
@@ -56,6 +58,11 @@ The SignPath Foundation application has been submitted; acceptance and signed do
 - **Inspect the Token page.** Separate on-prem Ollama and tool usage, with exact counts by source/model, input/output/cache/reasoning splits, selectable history and CSV export. Incomplete observations and coverage gaps are explicit.
 - **Review history.** Seven days of detailed readings and configurable 7–365-day summaries, usage records and CSV exports. The shipping default remains 90 days.
 - **Protect the data.** Verified, compressed SQLite snapshots with 3 daily + 4 weekly restore points within a 512 MiB default archive budget, configurable separately from monitoring-history retention. The newest backup is retained even if it alone exceeds the budget. Restore supports both compressed and legacy snapshots and preserves the previous database.
+- **Run labs and compare them.** Record a lab before and after a change, get a report with tokens, cache hits, latency, errors, VRAM swaps, GPU heat and cost, plus findings that say what to try next, then compare it with the previous run. Scripts can start and stop labs through a local API.
+- **Bench and test your models.** Sweep an Ollama model from 1 to 8 concurrent requests to find where throughput stops scaling, and run your own JSONL eval suite with before/after results.
+- **Get an AI read of your results.** With the optional local model on, lab reports, comparisons, evals and sweeps end with a short plain-language analysis, and Ask Pulse answers questions about your own readings.
+- **Track Claude and ChatGPT limits and cost.** Claude limits come from Claude Code's own status line (one-click Connect), cost from its telemetry, and daily token and cost budgets raise alerts.
+- **Find what fills your disk and your Drive.** Folder-size trees for local drives and Google Drive, with AI caches labelled, and delete to the Recycle Bin or Drive trash after you confirm.
 - **Connect remote Ollama servers.** Add named endpoints, including an Ollama service you later host on k3s. Full Kubernetes node/pod monitoring is a [planned extension](docs/K3S.md).
 
 ## Central monitoring
@@ -81,17 +88,19 @@ The app does not install model weights or change Ollama's existing server config
 - **Last request tok/s** is completed-request decode speed, not an instantaneous throughput measurement.
 - **Cached input** is already included in input totals; reasoning tokens are already included in output totals. Claude cache-write input is normalized into total input.
 - **Unknown is not zero.** Missing sensors and unavailable request counts show a dash or an explicit availability message.
-- **Subscription usage.** The Token page and local compact window show the last provider-reported 5-hour and weekly percentages for ChatGPT plan usage reported by Codex and for Claude Code. The center shows the percentage left. The arc shows usage and turns amber above 50% and red above 75%. Missing or expired readings show a dash. Local usage metadata must be enabled in Settings.
-- **Claude usage without any Anthropic calls.** AI Pulse never contacts Anthropic for Claude usage and never touches your Claude sign-in, so it cannot be rate-limited (HTTP 429). It reads only what Claude Code already has, from two places:
-  - **One-step setup on Windows:** in PowerShell run `irm https://raw.githubusercontent.com/nikhilgs817/AI_PULSE/fix/claude-usage-429/scripts/setup-claude-usage.ps1 | iex`. It builds and installs AI Pulse, connects it to Claude Code and starts it. From a command line, `AiPulse --connect-claude-code` and `AiPulse --disconnect-claude-code` do the connection step alone.
-  - **Claude Code's status line (live).** On the Token page, click **Connect Claude Code**. AI Pulse adds itself as the `statusLine` command in `~/.claude/settings.json` (a copy of the old file is kept as `settings.json.before-aipulse`). Claude Code then passes the 5-hour and weekly percentages it receives with every reply. If you already had a status line, AI Pulse runs it after recording the numbers, so it looks exactly as before. **Disconnect Claude Code** restores your previous status line. Manual setup: set the `statusLine` `command` to the quoted absolute path of the AI Pulse executable followed by `--claude-quota-statusline` (forward slashes on Windows). [Claude Code status line](https://code.claude.com/docs/en/statusline)
-  - **Claude Code's saved reading.** Claude Code saves its last usage reading in `~/.claude.json` (for example after `/usage`). AI Pulse reads it with no setup.
-  - Claude meters keep the last reading, in a muted color, until that window resets, and update with your next Claude Code message. Usage from claude.ai or the Claude desktop app appears once Claude Code next reports it.
+- **Subscription usage.** The Token page and local compact window show the 5-hour and weekly percentages for ChatGPT plan usage reported by Codex and for Claude Code. The center shows the percentage left. The arc shows usage and turns amber above 50% and red above 75%. Readings older than 15 minutes, missing readings, and reset windows show a dash. Local usage metadata must be enabled in Settings.
+- **Claude Code setup (primary source).** Open **Coverage health** and press **Connect** on the Claude status line row. AI Pulse adds a `statusLine` command to `~/.claude/settings.json` (a backup is kept). If you already have your own status line, Connect routes it through AI Pulse: your command still runs with the same input and prints exactly what it printed before, and AI Pulse keeps only the 5-hour and weekly percentages and reset times. Readings arrive after each Claude Code reply, with no network call and no sign-in reuse. [Claude Code status line](https://code.claude.com/docs/en/statusline)
+- **Saved Claude Code reading.** AI Pulse also reads the usage Claude Code last saved in `~/.claude.json` (for example after `/usage`). It needs no network call and no setup, and it is ignored when it belongs to another account.
+- **One-step Windows setup.** In PowerShell, run `irm https://raw.githubusercontent.com/nikhilgs817/AI_PULSE/fix/claude-usage-429/scripts/setup-claude-usage.ps1 | iex`. It installs or updates AI Pulse, connects it to Claude Code and starts it. Run it from a normal PowerShell, not as Administrator. From a command line, `AiPulse --connect-claude-code` and `AiPulse --disconnect-claude-code` do the connection step alone.
+- **Claude usage fallback.** If either window lacks a status-line reading from the last 15 minutes, AI Pulse can ask Anthropic's undocumented usage endpoint with your Claude Code sign-in. It queries at most once every 15 minutes and honors the provider's retry delay. The affected meter shows a dash until a current reading arrives. AI Pulse renews an expired Claude Code sign-in only when terminal Claude Code has not reported for 6 hours. If renewal is refused, run `/login` in Claude Code.
 
 See the [user guide](docs/USER-GUIDE.md) and [metric definitions](docs/METRICS.md).
 
 ## Documentation
 
+- [Everything the app does](docs/FEATURES.md)
+- [Configuration: Claude, budgets, lab API, evals, Google Drive](docs/CONFIGURATION.md)
+- [Known limitations](docs/LIMITATIONS.md)
 - [Installation, upgrades and removal](docs/INSTALLATION.md)
 - [User guide with screenshots](docs/USER-GUIDE.md)
 - [Metrics and coverage](docs/METRICS.md)

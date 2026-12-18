@@ -39,8 +39,25 @@ public sealed partial class MainWindow
             Refresh();
             Check(footer.Text?.Contains("Ubuntu node · fixture · Ubuntu")==true&&service.LogicalProcessors==4,"Selected host supplies its own name, OS and CPU capacity instead of the dashboard machine");
             Check(service.Store.Totals(now-1).Input==63&&service.Ollama.Active.Values.Sum()==2&&ModelHost(service.Ollama.Models.Single())=="Ubuntu node · fixture"&&service.Ollama.Models.Count==1&&service.AgentApps.Single().MemoryMiB==300,"Selected-host model, token and process-resource sections share one host scope");
+            var plot=this.GetVisualDescendants().OfType<MetricHistoryPlot>().First(p=>p.Id=="overview:utilization");
+            var liveChart=plot.GetVisualDescendants().OfType<TrendChart>().Single();
+            for(int i=0;i<100&&!liveChart.Series.Any(s=>s.Points.Count>0);i++)await Task.Delay(50);
+            Check(liveChart.Series.Any(s=>s.Points.Count>0),"Selected host chart has recorded data before hover");
+            var hovered=(Control)scroller!.Content!;
+            ((IPseudoClasses)hovered.Classes).Set(":pointerover",true);
+            for(int i=0;i<3;i++)
+            {
+                Refresh();
+                Check(liveChart.IsAttachedToVisualTree()&&liveChart.Series.Any(s=>s.Points.Count>0),
+                    "Dashboard refresh retains the populated chart while the pointer is over the page");
+            }
+            ((IPseudoClasses)hovered.Classes).Set(":pointerover",false);
             using(var bitmap=new RenderTargetBitmap(new PixelSize((int)Bounds.Width,(int)Bounds.Height),new Vector(96,96))){bitmap.Render(this);bitmap.Save(Path.Combine(Paths.Root,"fleet-selected-host.png"));}
-            selector.SelectedIndex=1;for(int i=0;i<100&&(fleet.SelectedMonitor?.Store.Totals(now-1).Input!=11||fleet.SelectedMonitor?.RemoteSnapshot?.Name!="Minisforum · fixture");i++)await Task.Delay(100);RenderBody();
+            // Keep the fixture live even when the chart checks take longer than the freshness window.
+            var firstHost=hub.AuthenticateHost(a.Token)!;
+            hub.Live(firstHost,firstHost.Snapshot! with { SampledAt=J.Now });
+            selector=this.GetVisualDescendants().OfType<ComboBox>().Single(c=>AutomationProperties.GetName(c)=="Select monitored host");
+            selector.SelectedIndex=1;for(int i=0;i<100&&(fleet.SelectedMonitor?.Store.Totals(now-1).Input!=11||fleet.SelectedMonitor?.Value("cpu.load")!=31);i++)await Task.Delay(100);RenderBody();
             Check(service.Store.Totals(now-1).Input==11&&service.Value("cpu.load")==31,"Switching hosts replaces the complete data scope without mixing identical record names");
             localService.Settings.Compact=true;localService.Settings.CompactVertical=true;ApplyWindowLayout();RenderBody();await Task.Delay(100);
             Check(Height==309&&header.Bounds.Height==62&&this.GetVisualDescendants().OfType<ComboBox>().Any(c=>AutomationProperties.GetName(c)=="Select monitored host"),"Compact fleet mode retains the host dropdown with a bounded additional row");
