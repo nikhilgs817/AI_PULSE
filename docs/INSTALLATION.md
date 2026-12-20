@@ -1,5 +1,7 @@
 # Installation
 
+This guide covers the 3.0.0 source version. Check the tag on [Releases](https://github.com/nikhilgs817/AI_PULSE/releases) for downloadable versions. The examples below use 3.0.0 filenames. Replace the version with the one you downloaded. See [all dashboard screenshots](SCREENSHOTS.md).
+
 ## Windows
 
 1. Download the Windows x64 setup EXE from [Releases](https://github.com/nikhilgs817/AI_PULSE/releases).
@@ -12,6 +14,16 @@ The preview installer and application are unsigned. Windows may identify an unkn
 Devices with Application Control policies may block the unsigned app entirely, including after a successful installation. This occurred with 0.3.0 on the development PC; 0.2.2 was restored. The portable ZIP does not avoid that policy. If blocked, use a build approved by the device administrator; the installer cannot override the policy. Do not disable Windows security protections to run this preview. See the [validation report](VALIDATION.md).
 
 The default install is per-user. Ordinary monitoring does not require administrator privileges. The portable ZIP can be extracted into a writable folder and launched by opening `AiPulse.exe`.
+
+### First launch and accounts
+
+Use **Ctrl+D** to expand. Open **Settings** to configure the desktop or create a hub. Standalone users can skip the fleet controls.
+
+![Settings and hub setup](images/v3/settings.png)
+
+To show account limits, enable local usage metadata in Settings and sign in to the provider tools you use. ChatGPT uses Codex, Claude uses Claude Code, and the Gemini weekly meter requires Google Antigravity CLI with a working `agy usage --json` command. Select **Token → Compact meters…** to choose providers. [Usage and troubleshooting](USER-GUIDE.md#compact-mode)
+
+![Account limits with sample values](images/v3/token-subscription-quotas.png)
 
 ### Deep sensors on Windows
 
@@ -33,10 +45,10 @@ Open a newer installer to upgrade. Close AI Pulse with **Ctrl+Q** or its tray **
 
 Target platforms are Ubuntu Desktop x64 24.04 and 26.04; check the [validation report](VALIDATION.md) for which environments have actually run tests.
 
-Download `ai-pulse_0.3.0_amd64.deb`. If your desktop has a graphical installer for local DEB packages, open it and select Install. Some Ubuntu installations do not associate DEB files with a graphical installer. In that case:
+Download `ai-pulse_3.0.0_amd64.deb`. If your desktop has a graphical installer for local DEB packages, open it and select Install. Some Ubuntu installations do not associate DEB files with a graphical installer. In that case:
 
 ```bash
-sudo apt install ./ai-pulse_0.3.0_amd64.deb
+sudo apt install ./ai-pulse_3.0.0_amd64.deb
 ai-pulse
 ```
 
@@ -62,5 +74,12 @@ One installer cannot run on both operating systems: choose the matching platform
 
 
 ## Central monitoring roles
+
+Install the hub once on the main computer. Install one agent per monitored machine, including the main computer if its hardware should appear. Approve the service installation when prompted. Keep the original pairing data and certificates private. Upgrading the desktop alone leaves existing service binaries unchanged. Upgrade the hub first, followed by each agent. Verify a new sample and a draining queue before moving to the next host.
+
+![Fleet status after pairing](images/v3/fleet-all-hosts.png)
+
+![Compact host picker](images/v3/fleet-compact.png)
+
 
 The installer bundles the dashboard, hub and Host Agent runtime. Service installation is an optional, administrator-authorized step in Settings; it starts background collection before sign-in. Follow the [central setup guide](CENTRAL-MONITORING.md), including host pairing, network profiles, history migration and independent service removal. Uninstalling only the desktop application leaves those services and their data intact.

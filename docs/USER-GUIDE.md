@@ -2,49 +2,46 @@
 
 ## Central dashboard and Host Agents
 
-AIPULSE 0.3.0 adds hub/agent service roles and host selection in both window modes. Follow the [illustrated central-monitoring setup](CENTRAL-MONITORING.md) to configure the main computer, pair other systems and choose a network profile. Standalone mode remains available.
+Choose **All hosts** for fleet health or select one host to see its sensors, models, agents and history. The status badge uses green for Live, amber for Stale or waiting, and red for Offline or revoked. The subscription meters always refer to the desktop account. See [fleet setup](CENTRAL-MONITORING.md) and the [complete screenshot gallery](SCREENSHOTS.md).
+
+![Fleet host selector](images/v3/fleet-light.png)
 
 ## Compact mode
 
-The next compact layout (in development) shows GPU load, local GPU allocation versus its reported local capacity, available RAM, the hottest exposed CPU/GPU core sensor, and the last observed Ollama decode speed. Hover over GPU memory for the local/shared breakdown; neither pool predicts whether another model will fit. A GPU VR SoC fallback keeps its own label. The model dropdown includes observed active gateway requests, loaded models and freshness. Local and agent token totals are displayed separately because observations can overlap.
+Switch between vertical and horizontal with **↕ / ↔**. Click the pin for always-on-top and the sun or moon to change the compact theme independently. Drag a non-interactive area to move the widget. Use **Ctrl+D** or the expand arrow to open the dashboard.
 
-The 0.3.1 compact widget has a Liquid Glass inspired surface with a translucent smoke tint, curved highlights and pill-shaped controls in both orientations. It uses desktop blur when supported, clear transparency otherwise, and a dark fallback where neither is available. Expanded mode returns to its opaque dark surface. Transparency never reduces the opacity of the text itself or changes the widget's dimensions. See the [glass update and validation notes](GLASS-0.3.1.md).
+![Compact mode with provider limits](images/v3/compact-subscription-quotas.png)
 
-![Compact dashboard](images/compact.png)
+**Click the meter row** or open **Token → Compact meters…**. Check any combination of ChatGPT, Claude and Gemini, then choose **Apply**. At least one provider stays selected. AI Pulse remembers your choice across restarts. This changes visibility in compact mode only.
 
-The fixed top strip shows GPU temperature when exposed (otherwise an explicitly labeled GPU VR SoC sensor when available), GPU utilization, local GPU allocation, physical memory used and CPU temperature. A dash means no reliable reading.
+| Provider | What the meters show | Reading source |
+| --- | --- | --- |
+| ChatGPT | Five-hour and weekly percentage left | Codex account usage or fresh local session metadata |
+| Claude | Five-hour and weekly percentage left | Claude Code status line or quota refresh when available |
+| Gemini | Weekly percentage left | Google Antigravity CLI Gemini Models group |
 
-Compact mode shows five hardware readings, **Active agents**, **Tokens today**, and a **▾ Loaded models** control. The vertical layout uses tight 28-pixel rows. Click it to reveal every resident model, including host, state, model-reported memory and last observed decode speed. Close it to return to the small widget. The list scrolls within a panel no more than 300 pixels high, so many models do not take over your screen.
+For Gemini, install and sign in to Google Antigravity CLI if you use it. Check that `agy usage --json` reports the `gemini-weekly` bucket. The desktop checks about every five minutes while visible. **Refresh usage** on Token retries manually. No separate key goes into AI Pulse. This measures the Antigravity group only. Consumer Gemini chat and API billing can have different limits.
 
-![Loaded-model dropdown](images/compact-models.png)
+Enable local usage metadata in Settings for account reads. Hover over a meter to see its timestamp and reset. A dash means unavailable, expired or older than 15 minutes. A measured **0%** means no remaining quota. Daily token totals are independent of subscription percentages.
 
-The dropdown screenshot above is a UI test using clearly named synthetic model entries. It checks scrolling without loading model weights.
+![Horizontal layout](images/v3/compact-horizontal.png)
 
-Use **↕ / ↔** in the small header to switch between **horizontal (560 × 142 logical pixels)** and **vertical (260 × 256)** layouts. The choice survives restarts. Fleet mode adds a 28-pixel host-selector row: 560 × 170 horizontally or 260 × 284 vertically. These dimensions exclude native window borders; physical pixels depend on display scaling.
+Select the model row to reveal resident models. The list scrolls. A loaded model can be idle. Active agents, observed starts, active requests and model count are separate measurements.
 
-Metric labels use bold 12-point text vertically and 11-point text horizontally, with brighter contrast against the dark background.
+![Loaded models](images/v3/compact-models.png)
 
-**Active agents** counts sessions reporting Working or Recent activity within the last five minutes. Completed, interrupted and quiet sessions are excluded; this is recent session activity, not proof of current generation. When agent import is disabled the count shows a dash.
+Use **Collapse menu** for icon-only navigation. On Windows the close button hides the app in the tray. **Ctrl+Q** exits the desktop. Installed hub and agent services continue independently.
 
-**Tokens today** shows observed input plus output since midnight in your local time zone, and resets at the next local day. Cached input and reasoning are already included. Hover for the exact count and on-prem/tool breakdown; sources can overlap when a tool uses the monitored Ollama gateway. The Token page retains its independent sections for detailed analysis.
-
-![Vertical compact dashboard](images/compact-vertical-live.jpg)
-
-Drag any non-interactive part of the window—including metric labels, readings, cards and blank space—to move it. Buttons, text fields, dropdowns and scrollbars retain their normal interactions. The small circle pin control toggles always-on-top; its tooltip describes the action. Position is saved on a mode switch or close.
-
-**↗** or **Ctrl+D** opens the full dashboard and restores the larger ECG wordmark. **Compact ↙** returns to the widget. On Windows, close hides to the tray while collection continues; Linux close exits. **Ctrl+Q**, Settings **Quit AI Pulse**, or tray **Quit AI Pulse** stops collection.
-
-Expanded mode includes standard **Minimize, Maximize/Restore and Close** controls on both Windows and Ubuntu. Double-click the non-interactive header to maximize or restore. Returning to compact mode leaves maximization and restores the small widget dimensions. Ubuntu window placement is managed by your desktop/compositor.
-
-The sidebar has **Collapse menu / Expand menu** controls. Collapsed mode shows recognizable icons with tooltips and accessible names; expanded mode restores text labels.
-
-![Collapsed sidebar](images/sidebar-collapsed.png)
-
-Loaded models are different from agent sessions. Agent usage remains available on the expanded **Agents** page. Multiple agents can use the same model without duplicating its memory row.
+![Collapsed navigation](images/v3/sidebar-collapsed.png)
 
 ## Overview
 
-![Overview](images/overview-v022.jpg)
+Choose **Edit layout** to move or resize tiles. Use the shelf to add hidden tiles, **Undo** to reverse a change and **Done editing** to leave the editor. Click a metric outside edit mode to open its detail page. Check **Monitoring health** for sample age, queued records and collector failures.
+
+**Link ranges** shares a rolling window across Overview, History and Token. Per-chart overrides resume after unlinking. Today tiles keep local midnight as the start. Hover to line up cursors across plots, drag at least a minute to zoom, and double-click to reset. Gold markers identify recent alert records and local lab boundaries.
+
+
+![Overview](images/v3/overview-expanded.png)
 
 The Overview is the command centre for the local host: CPU/GPU utilization and exposed temperatures, RAM used/total/available, GPU memory capacity, loaded models and recent active sessions. It shows the collector timestamp and active alerts, independent on-prem/tool token totals since local midnight, app CPU/working sets, model activity, storage pressure and backup/coverage status. Section buttons open the detailed tabs.
 
@@ -54,7 +51,7 @@ Use **Chart range** to select the window for the page. Each chart can follow tha
 
 The installed Windows app above shows measured adapter traffic and a separately reported 1,201 Mbps link rate. Missing GPU-core temperature remains unavailable.
 
-![Wi-Fi graph with synthetic test values](images/wifi-speed-fixture.png)
+![Wi-Fi graph with synthetic test values](images/v3/wifi-speed-fixture.png)
 
 This Wi-Fi screenshot uses explicitly synthetic interface values to verify the two rate series and Mbps conversion. It is not an internet speed benchmark.
 
@@ -68,7 +65,7 @@ This Ubuntu screenshot is from the packaged-app CI desktop checks; it does not e
 
 ## Hardware
 
-![Hardware capacity and live usage](images/hardware-live.png)
+![Hardware capacity and live usage](images/v3/hardware-live.png)
 
 This capture is from the installed Windows app on the Minisforum machine. The page scrolls to the network measurements below.
 
@@ -80,7 +77,7 @@ Search filters hardware names, categories and specifications. Expand **Device sp
 
 ## Sensors
 
-![Live sensor search](images/sensors-search.png)
+![Live sensor search](images/v3/sensors-search.png)
 
 Sensors owns live measurements and sensor access. Its search filters device, sensor, unit, source and process names/PIDs. Hardware, Sensors and Agents each preserve their own search text and keyboard focus during live refreshes. No-match results are explicit.
 
@@ -90,15 +87,15 @@ A sensor library can provide more readings after deep access is enabled. GPU and
 
 ## Models
 
-![Models and requests](images/models.png)
+![Models and requests](images/v3/models.png)
 
 The loaded list comes from each Ollama endpoint's runtime state. The installed inventory lists model tags, quantization and on-disk model sizes. Aliases can refer to shared blobs; adding all listed sizes does not produce physical disk consumption.
 
-Recent observed requests display input/output counts, decode rate, elapsed duration and outcome. Only gateway traffic is included. Direct Ollama clients, including clients that cannot change their server URL, may be visible as loaded models without request counts.
+Recent observed requests display input/output counts, decode rate, elapsed duration and outcome. The gateway and persistent relay record requests that pass through them. A client that bypasses capture can load a model without producing token records.
 
 ## Agents
 
-![Agent resource consumption (synthetic process fixture)](images/agents-resources-fixture.png)
+![Agent resource consumption (synthetic process fixture)](images/v3/agents-resources-fixture.png)
 
 **Live app resource consumption** shows Codex, Claude and Ollama CPU usage, working-set memory and readable process count. Expand an app for each process name, PID, CPU and memory. Totals include descendants, including helper and runner processes, without the Sensors top-25 limit. Search also matches app/process names and PIDs.
 
@@ -114,20 +111,24 @@ Supported local Codex and Claude Code session records supply model identity, tok
 
 ## Token
 
-![Separate on-prem and tool token usage in the 0.3.2 preview](images/token-split-032.png)
+![Provider quota meters and token sources](images/v3/token-subscription-quotas.png)
+
+
+![Separate on-prem and tool token usage in the test dashboard](images/v3/token-split.png)
 
 This screenshot uses explicitly synthetic token records for layout verification; it is not an inference benchmark or bill.
 
-Choose **Today** (since local midnight), the **Last 24 hours**, or a longer range limited by your retention setting. **All retained** includes the full configured history. The exact start and end date, time and UTC offset appear above the totals. The page shows two independent sections:
+Choose **Today** (since local midnight), the **Last 24 hours**, or a longer range limited by your retention setting. **All retained** includes the full configured history. The exact start and end date, time and UTC offset appear above the totals. Keep these measurements separate to avoid counting the same work twice.
 
-- **On-prem models:** Ollama token usage observed through the AIPULSE gateway, grouped by model. Direct requests to port 11434 and remote endpoints used only for discovery are outside this coverage.
+- **On-prem models:** Ollama token usage observed through the AIPULSE gateway, grouped by model. Traffic on port 11434 is counted when the persistent relay owns that route. Calls that bypass capture and discovery-only endpoints are excluded.
+- **vLLM server tokens** come from measured changes in server counters. They can overlap observed requests.
 - **Tools & other usage:** Codex and Claude Code metadata from supported local session files, grouped by source and model. A source identifies the tool, not the model's hosting location. Claude Desktop Chat/Cowork usage may not be available.
 
 Each section shows exact input/output totals and a model table containing input, output, cache reads, cache writes, reasoning and total tokens. The input summary also shows uncached input. Cache reads and writes are **subsets of input**; reasoning is a **subset of output**. Total is input plus output. Zero means no recorded tokens in that field, which may reflect a provider that does not expose it. Incomplete/failed observations are counted and explicitly flagged; any reported partial counts remain included.
 
 An empty window shows **— / No observations in this window**, rather than implying measured zero consumption. **Collection & recorded history** shows metadata-import and gateway status, each source's last-recorded timestamp, and its retained token count. If records exist outside the selected window, use **Show older recorded usage**. This does not mix older tokens into today's totals. A loaded model alone does not provide token usage; Ollama calls must pass through the gateway, and supported tools must write readable usage metadata.
 
-![An empty recent window with a direct link to older synthetic usage](images/token-empty-window-032.png)
+![An empty recent window with a direct link to older synthetic usage](images/v3/token-empty-window.png)
 
 Usage records are events, not necessarily individual requests. A tool routed through the Ollama gateway may produce both tool and on-prem observations, so the page does not add the two sections into a combined consumption total. It does not infer cloud invoices, subscription allowances or dollar costs.
 
@@ -135,17 +136,26 @@ All aggregates cover the entire selected period, including more than 20,000 reco
 
 ## History and alerts
 
+![History graphs](images/v3/history-year.png)
+
+
 Choose from the ranges available within your configured retention period. **Settings → History retention** supports 7–365 days, with **90 days as the default**. Selecting 365 enables the one-year history view. Raw samples stay for seven days; minute aggregates, request records and sessions follow your selected period. Historical charts show means; stored min/max values preserve peaks. The first run cannot reconstruct hardware data from before installation.
 
 History opens to the last 24 hours and includes GPU utilization. Use **Add graph** to find recorded metrics, or **Edit layout** to move, resize, remove, or restore graphs. AI Pulse saves the History layout separately from Overview.
 
 **Export usage CSV** writes the full configured retention period of usage metadata into the exports folder, without the recent-request table's 20,000-row query cap. Text fields that spreadsheet programs could interpret as formulas are escaped. Headline totals query the full selected period.
 
-Alerts cover sustained temperature thresholds, memory pressure, low data-drive space and failed backups. The default temperature warning is a user-configurable informational threshold, not a manufacturer safety limit. Alerts are displayed in the dashboard; native OS toast delivery is not implemented in this preview. No alert shuts down workloads or changes fan speeds.
+Alerts cover sustained temperature thresholds, memory pressure, low data-drive space and failed backups. The default temperature warning is a user-configurable informational threshold, not a manufacturer safety limit. Open Alerts to review current conditions. Subscription warnings can also appear within the app. No alert shuts down workloads or changes fan speeds.
+
+## Cluster, lab runs and distributed traces
+
+Connect a [Prometheus endpoint](K3S.md) for cluster monitoring. The [monitoring guide](monitoring-releases.md) explains sending linked OTLP spans to a single receiver. In Agents, follow service, agent and model rows by trace ID. Standalone lab sweeps send real requests to your selected model. Run them only when capacity is available.
+
+![Cluster example](images/v3/cluster.png)
 
 ## Settings
 
-![Settings](images/settings.png)
+![Settings](images/v3/settings.png)
 
 - **Local Ollama server:** upstream target, normally port 11434.
 - **Remote endpoints:** one `Name | URL` per line, with unique names. This currently discovers remote Ollama models, not their host sensors or Kubernetes pod metrics.

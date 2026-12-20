@@ -8,39 +8,29 @@ AI Pulse is a dark Windows and Ubuntu application for people running local AI. P
 
 ## Monitoring releases
 
-**3.0.0** restores the four ChatGPT and Claude subscription meters in fleet mode, adds distributed traces to Agents and offers a read-only mobile view. See [Monitoring guide](docs/monitoring-releases.md) for setup, scope and limitations.
+**3.0.0** restores ChatGPT and Claude subscription meters in fleet mode, adds distributed traces to Agents and offers a read-only mobile view. See [Monitoring guide](docs/monitoring-releases.md) for setup, scope and limitations.
 
 **2.0.0** adds linked crosshairs, drag zoom and event markers to desktop history graphs.
 
 **1.0.0** adds collection health details, linked time ranges and direct navigation from Overview metrics.
 
-**0.3.8:** Command Center controls AI Pulse: `AiPulse.exe --mcp` answers the Command Center standard (cc/1) over stdio, with settings (the Google client secret only as set or not set; ports ask first), Back up now, the app log and the last backup in its status. See `src/AiPulse/AppControl.cs`.
+**Gemini, Claude and ChatGPT** share one compact row. Click the meters to choose which providers to show. The Token tab keeps all three visible. Gemini uses the weekly Gemini Models limit reported by Google Antigravity.
 
-**0.3.7 source preview:** Ollama capture verifies IPv4 and IPv6 routes, the collector runs hardware and AI adapters independently, and history loads in the background. Compact mode shows observed Ollama tokens, vLLM server tokens, active sessions, and agent starts since local midnight. The Cluster page reads Kubernetes and GPU metrics from Prometheus. [Set up token and agent monitoring](docs/telemetry/README.md) · [Connect a cluster](docs/K3S.md).
+![Compact mode with five subscription windows](docs/images/v3/compact-subscription-quotas.png)
 
-**0.3.3 source/local preview:** Backups now use compacted, compressed SQLite snapshots, independently configurable daily/weekly restore points and a 512 MiB default archive budget. Legacy snapshots remain restorable and can be losslessly converted before rotation. Large intermediate files stay out of the backup/sync folder. See [backup details](docs/DATA-AND-BACKUPS.md).
+![Selected host with the light dashboard theme](docs/images/v3/fleet-light.png)
 
-**0.3.2 source/local preview:** Updated compact workload fields, independent local/tool token totals, explicit empty-period and collection status, Today/all-retained views, and fleet/backup reliability improvements. See the [update notes and validation scope](docs/UPDATE-0.3.2.md). Optional assistant and metrics-pilot features remain experimental and off by default. Public downloads listed below remain 0.3.0.
+[Illustrated user guide](docs/USER-GUIDE.md) · [All screenshots](docs/SCREENSHOTS.md) · [Central monitoring](docs/CENTRAL-MONITORING.md) · [Prometheus and Kubernetes](docs/K3S.md) · [Token sources](docs/telemetry/README.md)
 
-**0.3.1 source update:** Compact mode now has a Liquid Glass inspired surface: desktop blur, a transparent smoke tint, curved reflective edges and pill-shaped controls in both orientations, with a dark fallback where native blur is unavailable. Expanded mode retains its solid dark theme. See [screenshots and validation](docs/GLASS-0.3.1.md). Existing published downloads below are still the 0.3.0 preview.
-
-> **0.3.0 unsigned preview:** The central hub, Host Agent services and dashboard passed Windows and Ubuntu CI. Windows Application Control initially blocked that version on the development PC; later local preview builds were allowed and installed. A production multi-machine fleet installation remains unverified. Standalone monitoring was exercised on an AMD Ryzen AI Max+ 395 / Radeon 8060S with real Ollama requests. Consult the [validation report](docs/VALIDATION.md) and newer update notes for the testing boundaries. Sensor availability varies by hardware and driver. This is monitoring software, not a thermal safety controller.
-
-![AI Pulse compact view with multiple loaded models](docs/images/compact.png)
-
-![AI Pulse expanded dashboard](docs/images/overview-v022.jpg)
-
-These are screenshots of the running app. See the [illustrated guide](docs/USER-GUIDE.md) for both widget orientations, model dropdown, collapsible sidebar and search.
-
-Screenshots with `fixture-model-*` names use synthetic Ollama responses to demonstrate many-model layouts; they do not represent inference benchmarks.
+The screenshots combine desktop readings and synthetic examples. Model requests, account limits and cluster values in the examples are test data. Availability depends on the host, drivers and enabled sources.
 
 ## Download and install
 
-Open **[Releases](https://github.com/nikhilgs817/AI_PULSE/releases)** and choose your platform:
+Choose a matching build from [GitHub Releases](https://github.com/nikhilgs817/AI_PULSE/releases). This guide describes the source version. Check the release tag before downloading because older builds have fewer features.
 
-- **Windows 11 x64:** `AI-Pulse-Setup-0.3.0-x64.exe`. Open the installer, install, then launch AI Pulse. A portable ZIP is also available.
-- **Ubuntu Desktop x64:** `ai-pulse_0.3.0_amd64.deb`. Open using your desktop's package installer. If it has no local-package handler, see the [Ubuntu instructions](docs/INSTALLATION.md#ubuntu).
-- **Linux portable:** `AI-Pulse-0.3.0-x86_64.AppImage`. It may require “Allow executing file as program” and a compatible desktop environment.
+- **Windows x64** — Run the setup EXE or extract a portable ZIP.
+- **Ubuntu Desktop x64** — Install the DEB with your package manager.
+- **Linux portable** — Allow execution on the AppImage before opening it.
 
 The app bundles its .NET runtime, interface and SQLite database engine. **You do not install Python, Docker, .NET or a database server to use it.** Ubuntu still relies on standard OS libraries, resolved by the package manager. The database is created automatically on first launch.
 

@@ -12,11 +12,17 @@ Hover over history plots to compare the same instant across visible graphs. Drag
 
 ## 3.0.0 • Subscriptions, traces and mobile
 
+[View the screenshot gallery](SCREENSHOTS.md)
+
+Click the compact meters or choose **Token → Compact meters…** to select ChatGPT, Claude, Gemini or a combination. Gemini displays the weekly Gemini Models percentage left from Google Antigravity CLI. The Token page keeps all providers visible.
+
 The compact window and the top of Token show ChatGPT and Claude five-hour and weekly percentages remaining for the signed-in desktop account. Hover for source and reset details. Use Refresh usage on Token to retry. Turn on local usage metadata in desktop Settings to enable reads. An expired reading or one older than 15 minutes displays a dash. Provider limits stay on the desktop and are separate from the selected host's observed tokens. Claude Code status-line setup and Codex metadata still apply.
 
 Upgrade the hub, agents and desktop to use all fleet features. The Agents timeline groups OTLP spans for the selected host by full trace ID. Route instrumented services through the same receiver and propagate the trace context. Send OTLP/HTTP to the configured loopback endpoint, normally http://127.0.0.1:4319/v1/traces. Keep the receiver local and use a collector for forwarding. The view uses the latest 1,000 spans in the selected period and displays up to ten traces with 40 rows each. Missing parents may be outside that window. Older records without span IDs cannot be linked retroactively. Generic service spans do not count as model calls.
 
 ### Phone access
+
+![Read-only mobile dashboard with simulated hosts](images/v3/mobile.png)
 
 1. Use a hub HTTPS hostname reachable from the phone over your LAN or VPN. The phone must trust the certificate for that hostname. A desktop certificate pin does not provide browser trust. A localhost address points to the phone itself.
 2. In Settings, open Central dashboard & Host Agents and choose Create 8-hour viewer key. This replaces the previous key.

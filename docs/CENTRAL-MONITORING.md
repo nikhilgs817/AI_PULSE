@@ -1,16 +1,16 @@
-# Central monitoring — AIPULSE 0.3.0 preview
+# Central monitoring
 
-A single installer/runtime supports three roles: desktop dashboard, Hub service and Host Agent service. The dashboard selects **All hosts** or an individual host in both expanded and compact modes. A selected host scopes Overview, Hardware, Sensors, Models, Agents, Token, History and exports; Settings manages this desktop and fleet connection.
+The Hub receives measurements. Each Host Agent starts with its system and queues data while disconnected. The desktop displays one host at a time or a fleet summary. Subscription percentages stay local to the desktop account.
 
-This is an unsigned preview. Windows Application Control can block the application and services; installation succeeded but application startup was blocked on the development PC, which retains standalone 0.2.2. The steps below apply where execution is permitted. Do not change security policy to make this preview run. Both Windows and Ubuntu service lifecycles passed CI; a second physical computer has not yet been paired. See [validation](VALIDATION.md).
+![All hosts](images/v3/fleet-all-hosts.png)
 
-![Central dashboard with two test hosts](images/fleet-all-hosts-fixture.png)
+![Selected host](images/v3/fleet-selected-host.png)
 
-![One selected host](images/fleet-selected-host-fixture.png)
+![Compact host selector](images/v3/fleet-compact.png)
 
-![Compact host selector](images/fleet-compact-fixture.png)
+These are simulated hosts. A Live badge indicates current samples. Stale means the host is reporting old samples. Offline means the hub has lost contact. Use the [mobile guide](monitoring-releases.md#phone-access) for temporary read-only access.
 
-These screenshots use explicitly named synthetic Windows/Ubuntu hosts to verify identity isolation and the interface. They do not claim that a second physical computer has already been paired.
+![Mobile viewer with example hosts](images/v3/mobile.png)
 
 ## Main computer
 
