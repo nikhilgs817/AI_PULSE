@@ -18,9 +18,11 @@ Switch between vertical and horizontal with **↕ / ↔**. Click the pin for alw
 | --- | --- | --- |
 | ChatGPT | Five-hour and weekly percentage left | Codex account usage or fresh local session metadata |
 | Claude | Five-hour and weekly percentage left | Claude Code status line or quota refresh when available |
-| Gemini | Weekly percentage left | Google Antigravity CLI Gemini Models group |
+| Gemini | Five-hour and weekly percentages left | Gemini Apps Usage limits |
 
-For Gemini, install and sign in to Google Antigravity CLI if you use it. Check that `agy usage --json` reports the `gemini-weekly` bucket. The desktop checks about every five minutes while visible. **Refresh usage** on Token retries manually. No separate key goes into AI Pulse. This measures the Antigravity group only. Consumer Gemini chat and API billing can have different limits.
+In **Gemini Apps**, open **Usage limits** in English. On Windows, keep the desktop panel visible and choose **Refresh usage** in Token. AI Pulse checks for accessible meter labels about once a minute while the meters are displayed. If Gemini does not expose the panel, or you use a browser or another OS, copy the panel text from **Updated** through both percentages and reset times. Choose **Token → Paste Gemini limits…** and then **Read limits**. Use local time. Pasted readings stay in memory and require another paste to update.
+
+The [current window](https://support.google.com/gemini/answer/16275805?gl=US&hl=en) lasts five hours. A reading of 5% used appears as 95% left. Missing or expired values show a dash. Readings age out after 15 minutes from the reported update. A separate weekly **Antigravity CLI** value appears on Token when available from `agy usage --json`. Neither meter represents API billing.
 
 Enable local usage metadata in Settings for account reads. Hover over a meter to see its timestamp and reset. A dash means unavailable, expired or older than 15 minutes. A measured **0%** means no remaining quota. Daily token totals are independent of subscription percentages.
 

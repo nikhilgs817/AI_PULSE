@@ -14,7 +14,7 @@ AI Pulse is a dark Windows and Ubuntu application for people running local AI. P
 
 **1.0.0** adds collection health details, linked time ranges and direct navigation from Overview metrics.
 
-**Gemini, Claude and ChatGPT** share one compact row. Click the meters to choose which providers to show. The Token tab keeps all three visible. Gemini uses the weekly Gemini Models limit reported by Google Antigravity.
+**Gemini, Claude and ChatGPT** share one compact row. Click the meters to choose which providers to show. The Token tab keeps all three visible. Gemini shows five-hour and weekly limits from Gemini Apps. Antigravity CLI usage appears separately on Token.
 
 ![Compact mode with five subscription windows](docs/images/v3/compact-subscription-quotas.png)
 

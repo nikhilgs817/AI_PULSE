@@ -47,19 +47,57 @@ internal sealed record ProviderQuota(QuotaWindow? FiveHour, QuotaWindow? Weekly,
 
 public sealed partial class MainWindow
 {
-    QuotaWindow? geminiWeekly;
+    QuotaWindow? antigravityWeekly;
+    readonly GeminiApps.Tracker geminiTracker = new();
+    ProviderQuota geminiApps=new(null,null,null);
+    DateTimeOffset nextAntigravity;
     bool geminiPending;
     DateTimeOffset nextGemini;
-    async Task RefreshGemini()
+    async Task RefreshGemini(bool manual=false)
     {
         if(geminiPending||!localService.Settings.ReadAgentUsage||Program.Arguments.Contains("--ui-test"))return;
         geminiPending=true;
-        nextGemini=DateTimeOffset.UtcNow.AddMinutes(5);
-        try{geminiWeekly=await Task.Run(GeminiQuota.Read);}
-        catch(Exception){geminiWeekly=null;}
+        nextGemini=DateTimeOffset.UtcNow.AddMinutes(1);
+        try
+        {
+            var apps=Task.Run(GeminiApps.Read);
+            if(manual||DateTimeOffset.UtcNow>=nextAntigravity)
+            {
+                nextAntigravity=DateTimeOffset.UtcNow.AddMinutes(5);
+                try{antigravityWeekly=await Task.Run(GeminiQuota.Read);}
+                catch(Exception){antigravityWeekly=null;}
+            }
+            var reading=await apps;
+            if (reading.FiveHour != null || reading.Weekly != null) geminiApps=geminiTracker.Accept(reading,DateTimeOffset.Now);
+        }
+        catch(Exception){ /* A failed probe cannot extend a previous measurement. */ }
         finally{geminiPending=false;}
         if(IsVisible&&(localService.Settings.Compact||page=="Token"))RenderBody();
     }
+    async void ImportGemini()
+    {
+        var input = new TextBox { AcceptsReturn = true, Height = 150, MaxLength = 4096, Watermark = "Updated …, Current usage, Weekly limit and reset times" };
+        var message = Text("Paste the English Usage limits panel including Updated and both reset times.", 12);
+        var apply = Btn("Read limits");
+        var dialog = new Window { Title = "Gemini Apps", Width = 460, SizeToContent = SizeToContent.Height,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = Canvas, Foreground = Ink(null),
+            RequestedThemeVariant = RequestedThemeVariant, Content = new StackPanel { Margin = new Thickness(18), Spacing = 10,
+                Children = { message, input, apply } } };
+        apply.Click += (_, _) =>
+        {
+            var result = GeminiApps.Parse(input.Text ?? "", DateTimeOffset.Now);
+            if (result.FiveHour == null && result.Weekly == null)
+            {
+                message.Text = "No fresh limits found. Refresh Gemini and copy the full panel again.";
+                return;
+            }
+            geminiApps = geminiTracker.Accept(result, DateTimeOffset.Now);
+            dialog.Close();
+            RenderBody();
+        };
+        await dialog.ShowDialog(this);
+    }
+
     async void ChooseProviders()
     {
         var prefs=localService.Settings;
@@ -230,7 +268,7 @@ public sealed partial class MainWindow
         refresh.Click += (_, _) =>
         {
             if (quotaReadPending || DateTimeOffset.UtcNow < nextManualQuotaRead) return;
-            _ = RefreshGemini();
+            _ = RefreshGemini(true);
             _ = RefreshSubscriptionQuotas(DateTimeOffset.UtcNow, manual: true);
             RenderBody();
         };
@@ -241,9 +279,19 @@ public sealed partial class MainWindow
         foreach (var (key, provider, period, window) in QuotaWindows())
             if (localService.Settings.ReadAgentUsage && ProviderQuota.FreshWindow(window, now) is not null && forecasts.Project(key, now) is { } projection)
                 content.Children.Add(Text($"{provider} {period}: {projection.Describe(now)}", 12, projection.LimitAt is { } hit && (projection.ResetsAt is null || hit < projection.ResetsAt) ? "#e8b65f" : "#b3c8e2"));
-        var gemini=localService.Settings.ReadAgentUsage?ProviderQuota.FreshWindow(geminiWeekly,now):null;
-        content.Children.Add(Text(gemini!=null?$"Gemini Models · Antigravity weekly limit · resets {gemini.ResetsAt?.ToLocalTime():MMM d HH:mm zzz}":
-            geminiPending?"Checking Gemini quota…":"Gemini weekly quota unavailable · requires signed-in Antigravity CLI (agy usage --json).",11,"#9eb1ca"));
+        var agy=localService.Settings.ReadAgentUsage?ProviderQuota.FreshWindow(antigravityWeekly,now):null;
+        var current=localService.Settings.ReadAgentUsage?ProviderQuota.FreshWindow(geminiApps.FiveHour,now):null;
+        var week=localService.Settings.ReadAgentUsage?ProviderQuota.FreshWindow(geminiApps.Weekly,now):null;
+        string Limit(QuotaWindow? q)=>q==null?"—":$"{q.UsedPercent:0.#}% used · resets {q.ResetsAt?.ToLocalTime():MMM d HH:mm}";
+        content.Children.Add(Text(current!=null||week!=null?$"Gemini Apps · 5h {Limit(current)} · Weekly {Limit(week)}":
+            geminiPending?"Checking Gemini Apps…":"Gemini Apps · Open Usage limits in Gemini, then refresh usage.",12,"#9eb1ca"));
+        if(localService.Settings.ReadAgentUsage)
+        {
+            var paste=Btn("Paste Gemini limits…");
+            paste.Click+=(_,_)=>ImportGemini();
+            content.Children.Add(paste);
+        }
+        if(agy!=null)content.Children.Add(Text($"Antigravity CLI · separate weekly limit · {agy.RemainingPercent:0.#}% left · resets {agy.ResetsAt?.ToLocalTime():MMM d HH:mm zzz}",11,"#9eb1ca"));
         content.Children.Add(Text(codexQuotaStatus + " Claude: " + ClaudeQuotaReader.Status, 11, "#9eb1ca"));
         if (localService.Settings.ReadAgentUsage && (codexQuota.NeedsRefresh(DateTimeOffset.UtcNow) || claudeQuota.NeedsRefresh(DateTimeOffset.UtcNow)))
             content.Children.Add(Text("A dash means a current reading is unavailable. Hover over a meter for details.", 11, "#9eb1ca"));
@@ -260,7 +308,7 @@ public sealed partial class MainWindow
         var providers=localService.Settings.CompactQuotaProviders;
         bool Include(string provider)=>!compact||providers.Contains(provider);
         if(enabled&&Include("Gemini")&&now>=nextGemini&&!geminiPending)_=RefreshGemini();
-        var row = new UniformGrid { Columns = 5, MaxWidth = compact ? 272 : 650,
+        var row = new UniformGrid { Columns = 6, MaxWidth = compact ? 272 : 720,
             HorizontalAlignment = compact ? HorizontalAlignment.Stretch : HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center };
         const string openAi = "#57dfa7", anthropic = "#ff9e64";
@@ -269,7 +317,8 @@ public sealed partial class MainWindow
         Add("ChatGPT", "Weekly", codexQuota.Weekly, codexQuota.ObservedAt, openAi, "" + codexQuotaStatus + "");
         Add("Claude", "5h", claudeQuota.FiveHour, claudeQuota.ObservedAt, anthropic, claudeHint);
         Add("Claude", "Weekly", claudeQuota.Weekly, claudeQuota.ObservedAt, anthropic, claudeHint);
-        Add("Gemini","Weekly",geminiWeekly,geminiWeekly?.ObservedAt,"#9db6ff","Google Antigravity CLI · Gemini Models weekly limit.");
+        Add("Gemini","5h",geminiApps.FiveHour,geminiApps.ObservedAt,"#9db6ff","Gemini Apps · Current usage");
+        Add("Gemini","Weekly",geminiApps.Weekly,geminiApps.ObservedAt,"#9db6ff","Gemini Apps · Weekly limit");
         row.Columns=Math.Max(1,row.Children.Count);
         if(compact)
         {
@@ -294,7 +343,7 @@ public sealed partial class MainWindow
             var value = Text(number, compact ? 10.5 : 15, window is null ? "#8da1bd" : numberColor, true);
             value.HorizontalAlignment = HorizontalAlignment.Center;
             dial.Children.Add(value);
-            var label = Text(compact?$"{provider} {(period=="Weekly"?"7d":period)}":$"{provider} · {period}", compact ? 9 : 11, "#b7c8df");
+            var label = Text(compact?$"{provider} {(period=="Weekly"?"7d":period)}":$"{provider} · {period}", compact ? (providers.Count>=3?8:9) : 11, "#b7c8df");
             label.TextWrapping = TextWrapping.NoWrap;
             label.HorizontalAlignment = HorizontalAlignment.Center;
             var cell = new StackPanel { Spacing = compact ? 1 : 3, Children = { dial, label } };

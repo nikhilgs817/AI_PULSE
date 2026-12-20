@@ -21,7 +21,7 @@ Use **Ctrl+D** to expand. Open **Settings** to configure the desktop or create a
 
 ![Settings and hub setup](images/v3/settings.png)
 
-To show account limits, enable local usage metadata in Settings and sign in to the provider tools you use. ChatGPT uses Codex, Claude uses Claude Code, and the Gemini weekly meter requires Google Antigravity CLI with a working `agy usage --json` command. Select **Token → Compact meters…** to choose providers. [Usage and troubleshooting](USER-GUIDE.md#compact-mode)
+To show account limits, enable local usage metadata in Settings and sign in to the provider tools you use. ChatGPT uses Codex, Claude uses Claude Code, and Gemini uses the English Gemini Apps **Usage limits** panel. Leave the panel visible in the Windows desktop app or use **Token → Paste Gemini limits…** on any platform. Select **Token → Compact meters…** to choose providers. [Usage and troubleshooting](USER-GUIDE.md#compact-mode)
 
 ![Account limits with sample values](images/v3/token-subscription-quotas.png)
 

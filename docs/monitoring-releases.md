@@ -14,7 +14,7 @@ Hover over history plots to compare the same instant across visible graphs. Drag
 
 [View the screenshot gallery](SCREENSHOTS.md)
 
-Click the compact meters or choose **Token → Compact meters…** to select ChatGPT, Claude, Gemini or a combination. Gemini displays the weekly Gemini Models percentage left from Google Antigravity CLI. The Token page keeps all providers visible.
+Click the compact meters or choose **Token → Compact meters…** to select ChatGPT, Claude, Gemini or a combination. Gemini displays five-hour and weekly percentages left from Gemini Apps. Antigravity CLI has a separate weekly reading. The Token page keeps all providers visible.
 
 The compact window and the top of Token show ChatGPT and Claude five-hour and weekly percentages remaining for the signed-in desktop account. Hover for source and reset details. Use Refresh usage on Token to retry. Turn on local usage metadata in desktop Settings to enable reads. An expired reading or one older than 15 minutes displays a dash. Provider limits stay on the desktop and are separate from the selected host's observed tokens. Claude Code status-line setup and Codex metadata still apply.
 

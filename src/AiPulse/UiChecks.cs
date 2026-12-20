@@ -33,7 +33,7 @@ public sealed partial class MainWindow
         {
             var rings = this.GetVisualDescendants().OfType<QuotaRing>().ToArray();
             var origins = rings.Select(r => r.TranslatePoint(default, this)).ToArray();
-            return rings.Length == 5 && rings.All(r => r.Bounds.Width == 36 && r.Bounds.Height == 36) &&
+            return rings.Length == 6 && rings.All(r => r.Bounds.Width == 36 && r.Bounds.Height == 36) &&
                 origins.All(p => p is { } origin && origin.Y == origins[0]?.Y && origin.X >= 0 && origin.X + 36 <= Width) &&
                 origins.Zip(origins.Skip(1)).All(pair => pair.Second!.Value.X >= pair.First!.Value.X + 36);
         }
@@ -45,7 +45,7 @@ public sealed partial class MainWindow
             service.Settings.Compact=true;service.Settings.CompactVertical=false;modelsExpanded=false;ApplyWindowLayout();RenderBody();await Shot("compact-horizontal");
             Check(Width==560&&Height==224&&header.Bounds.Height==34,"Horizontal compact layout fits the workload rows and quota row within a bounded footprint");
             Check(CompactQuotasFit() && !this.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "LAST DECODE"),
-                "Horizontal compact layout keeps five quota rings in one row without Last Decode");
+                "Horizontal compact layout keeps six quota rings in one row without Last Decode");
             Check(new[]{"GPU LOAD","GPU LOCAL GiB","RAM FREE"}.All(label=>this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text==label))&&this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text?.StartsWith("HOTTEST")==true||t.Text=="GPU VR SOC"),"Compact shows resource headroom and temperature");
             Check(Background==Avalonia.Media.Brushes.Transparent&&TransparencyLevelHint.Contains(WindowTransparencyLevel.AcrylicBlur)&&WindowDecorations==WindowDecorations.None,"Compact mode requests native desktop blur with a transparent window background");
             Check(new[]{glassTint,glassSheen,glassEdge,glassInnerEdge}.All(layer=>layer.IsVisible&&!layer.IsHitTestVisible)&&TransparencyBackgroundFallback==Canvas,"Glass tint, reflections and edges preserve input routing and provide a dark compositor fallback");
@@ -62,7 +62,7 @@ public sealed partial class MainWindow
             await Click("Toggle loaded models");Check(!modelsExpanded&&Height==CompactBaseHeight,"Closing loaded-model dropdown restores compact height");
             await Click("Switch compact orientation");Check(service.Settings.CompactVertical&&Width==286&&Height==333,"Vertical compact layout fits the workload rows and quota row");await Shot("compact-vertical");
             Check(CompactQuotasFit() && !this.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "LAST DECODE"),
-                "Vertical compact layout keeps five quota rings in one row without Last Decode");
+                "Vertical compact layout keeps six quota rings in one row without Last Decode");
             await Click("Expand dashboard");Check(!service.Settings.Compact&&header.Bounds.Height==52,"Expanded dashboard uses a shorter header");
             Check(Background==Canvas&&TransparencyLevelHint.SequenceEqual(new[]{WindowTransparencyLevel.None})&&!glassTint.IsVisible&&!glassEdge.IsVisible&&WindowDecorations==WindowDecorations.BorderOnly,"Expanding restores the opaque dashboard and normal window border");
             var pressedHeader=header.Content;ButtonNamed("Maximize window").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -237,12 +237,12 @@ public sealed partial class MainWindow
             nextQuotaRead = quotaNow.AddMinutes(5);
             codexQuota = new(new(32, quotaNow.AddHours(1)), new(63, quotaNow.AddDays(2)), quotaNow);
             RenderBody();
-            geminiWeekly=new(27,quotaNow.AddDays(3),quotaNow);RenderBody();
+            geminiApps=new(new(5,quotaNow.AddHours(3),quotaNow),new(0,quotaNow.AddDays(4),quotaNow),quotaNow);RenderBody();
             await Shot("token-subscription-quotas");
             var quotaRings = this.GetVisualDescendants().OfType<QuotaRing>().ToArray();
-            Check(quotaRings.Length == 5 && quotaRings.All(r => r.TranslatePoint(new Point(0, 0), this)?.Y == quotaRings[0].TranslatePoint(new Point(0, 0), this)?.Y)
-                && new[] { "68%", "37%", "16%", "50%" }.All(percent => this.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == percent)),
-                "Token displays the five quota meters in one row");
+            Check(quotaRings.Length == 6 && quotaRings.All(r => r.TranslatePoint(new Point(0, 0), this)?.Y == quotaRings[0].TranslatePoint(new Point(0, 0), this)?.Y)
+                && new[] { "68%", "37%", "16%", "50%", "95%", "100%" }.All(percent => this.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == percent)),
+                "Token displays the six quota meters in one row");
             var currentClaudeQuota = claudeQuota;
             var staleClaudeQuota = claudeQuota with { FiveHour = claudeQuota.FiveHour! with { ObservedAt = quotaNow.AddMinutes(-16) } };
             claudeQuota = staleClaudeQuota;
@@ -261,10 +261,10 @@ public sealed partial class MainWindow
             localService.Settings.ReadAgentUsage = true;
             RenderBody();
             await Shot("compact-subscription-quotas");
-            Check(CompactQuotasFit() && new[] { "68%", "37%", "16%", "50%" }.All(percent => this.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == percent)),
+            Check(CompactQuotasFit() && new[] { "68%", "37%", "16%", "50%", "95%", "100%" }.All(percent => this.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == percent)),
                 "Compact quota rings show the same remaining percentages as Token");
             localService.Settings.CompactQuotaProviders=["Gemini"];RenderBody();await Task.Delay(150);
-            Check(this.GetVisualDescendants().OfType<QuotaRing>().Count()==1&&this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="73%"),"Gemini can be selected by itself");
+            Check(this.GetVisualDescendants().OfType<QuotaRing>().Count()==2&&new[]{"95%","100%"}.All(label=>this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text==label)),"Gemini can be selected by itself");
             localService.Settings.CompactQuotaProviders=["ChatGPT","Claude","Gemini"];
             claudeQuota = staleClaudeQuota;
             RenderBody();
