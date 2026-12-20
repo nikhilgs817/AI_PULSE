@@ -1,8 +1,41 @@
 using AiPulse;
+using System;
+using System.IO;
+using Google.Protobuf;
+using OpenTelemetry.Proto.Trace.V1;
+using OpenTelemetry.Proto.Collector.Trace.V1;
 using Xunit;
 
 public class MilestoneTests
 {
+    [Fact]
+    public async System.Threading.Tasks.Task SharedSpansSurviveReplayAndBaseline()
+    {
+        var folder=Directory.CreateTempSubdirectory();
+        try
+        {
+            using var db=new Storage(Path.Combine(folder.FullName,"test.db"));
+            await using var receiver=new TelemetryReceiver(db,0);
+            var request=new ExportTraceServiceRequest();
+            var now=(ulong)J.Now*1000000000;
+            foreach(var id in new[]{"1111111111111111","2222222222222222"})
+            {
+                var resource=new ResourceSpans();
+                var scope=new ScopeSpans();
+                var span=new Span{TraceId=ByteString.CopyFrom(Convert.FromHexString("12345678901234567890123456789012")),
+                    SpanId=ByteString.CopyFrom(Convert.FromHexString(id)),StartTimeUnixNano=now-100000000,EndTimeUnixNano=now};
+                if(id[0]=='2')span.ParentSpanId=ByteString.CopyFrom(Convert.FromHexString("1111111111111111"));
+                scope.Spans.Add(span);resource.ScopeSpans.Add(scope);request.ResourceSpans.Add(resource);
+            }
+            receiver.Process(request);receiver.Process(request);
+            Assert.Empty(db.Traces(0));
+            Assert.Equal(2,db.Distributed(0).Count);
+            using var mirror=new Storage(Path.Combine(folder.FullName,"copy.db"));
+            mirror.ApplyBatch("test",db.Baseline(new()).Events,false);
+            Assert.Contains(mirror.Distributed(0),t=>t.ParentSpanId=="1111111111111111"&&t.Run.Length==32);
+        }
+        finally{folder.Delete(true);}
+    }
     [Fact]
     public void PlotTimeClampsToAxis()
     {

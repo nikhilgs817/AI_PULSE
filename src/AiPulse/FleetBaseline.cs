@@ -30,11 +30,11 @@ public sealed partial class Storage
     }
     public BaselinePage Baseline(BaselineCursor cursor)
     {
-        if(cursor.Stage is <0 or >7||cursor.Time<0||cursor.Key.Length>512||cursor.Sequence<0)throw new InvalidDataException("Invalid baseline cursor");
+        if(cursor.Stage is <0 or >8||cursor.Time<0||cursor.Key.Length>512||cursor.Sequence<0)throw new InvalidDataException("Invalid baseline cursor");
         lock(gate)
         {
             var rows=new List<SyncEvent>();int bytes=0;var next=cursor;
-            while(next.Stage<7&&rows.Count<1000)
+            while(next.Stage<8&&rows.Count<1000)
             {
                 string sql=next.Stage switch
                 {
@@ -44,6 +44,7 @@ public sealed partial class Storage
                     3=>"SELECT key,title,detail,time,active FROM alerts WHERE key>@p1 ORDER BY key LIMIT @p2",
                     4=>"SELECT * FROM token_intervals WHERE (time,id)>(@p0,@p1) ORDER BY time,id LIMIT @p2",
                     5=>"SELECT * FROM usage_sources WHERE source>@p1 ORDER BY source LIMIT @p2",
+                    7=>TraceSelect+"WHERE (t.end_ms,t.id)>(@p0,@p1) ORDER BY t.end_ms,t.id LIMIT @p2",
                     _=>"SELECT id,source,time FROM agent_spawns WHERE (time,id)>(@p0,@p1) ORDER BY time,id LIMIT @p2"
                 };
                 using var command=Command(sql,next.Time,next.Key,1000-rows.Count);using var reader=command.ExecuteReader();bool any=false;
@@ -66,6 +67,8 @@ public sealed partial class Storage
                             var interval=new TokenCounterInterval(reader.GetString(0),reader.GetString(1),reader.GetString(2),reader.GetString(3),reader.GetString(4),reader.GetInt64(5),reader.GetInt64(6),reader.GetInt64(7));kind="token-interval";payload=JsonSerializer.Serialize(interval);time=interval.Time;key=interval.Id;break;
                         case 5:
                             var state=new UsageSourceState(reader.GetString(0),reader.GetString(1),reader.GetString(2),reader.GetInt64(3),reader.GetInt64(4));kind="usage-source";payload=JsonSerializer.Serialize(state);key=state.Source;break;
+                        case 7:
+                            var trace=ReadTrace(reader);kind="request-trace";payload=JsonSerializer.Serialize(trace);time=trace.EndMs;key=trace.Id;break;
                         default:
                             var spawn=new AgentSpawn(reader.GetString(0),reader.GetString(1),reader.GetInt64(2));
                             kind="agent-spawn";payload=JsonSerializer.Serialize(spawn);time=spawn.Time;key=spawn.Id;break;
@@ -75,7 +78,7 @@ public sealed partial class Storage
                 }
                 if(!any)next=new(next.Stage+1,0,"",next.Sequence);
             }
-            return new(rows,next,next.Stage==7);
+            return new(rows,next,next.Stage==8);
         }
     }
 }

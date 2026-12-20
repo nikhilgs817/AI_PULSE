@@ -156,7 +156,7 @@ public sealed partial class MainWindow
         finally
         {
             quotaReadPending = false;
-            if (IsVisible && (localService.Settings.Compact ? ShowCompactQuotas : page == "Token" && !service.IsRemote))
+            if (IsVisible && (localService.Settings.Compact || page == "Token"))
                 RenderBody();
         }
     }
@@ -190,7 +190,7 @@ public sealed partial class MainWindow
     Control SubscriptionQuotaCard()
     {
         var heading = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-        heading.Children.Add(Text("Subscription usage", 15, null, true));
+        heading.Children.Add(Text(fleet==null?"Subscription usage":"Subscription usage · this PC", 15, null, true));
         heading.Children.Add(Text("% left", 11, "#9eb1ca"));
         var row = SubscriptionQuotaRow(compact: false);
         var refresh = Btn(quotaReadPending ? "Refreshing…" : "Refresh usage");
@@ -254,7 +254,7 @@ public sealed partial class MainWindow
                 : $"{provider} {period}: {number} left, {window.UsedPercent:0.#}% used." +
                   (window.ResetsAt is { } reset ? $" Resets {reset.ToLocalTime():MMM d, h:mm tt}." : "") +
                   (observedAt is { } observed ? $" Reported {observed.ToLocalTime():MMM d, h:mm tt}." : "");
-            ToolTip.SetTip(cell, description);
+            ToolTip.SetTip(cell, fleet==null?description:"This PC · "+description);
             AutomationProperties.SetName(cell, description);
             row.Children.Add(cell);
         }

@@ -22,7 +22,7 @@ public sealed partial class MainWindow
         bool vertical=localService.Settings.CompactVertical;
         int toggleRow = vertical ? 1 : 2;
         var rowSizes = vertical ? "221" : "52,60";
-        if (ShowCompactQuotas) rowSizes += $",{CompactQuotaRowHeight}";
+        rowSizes += $",{CompactQuotaRowHeight}";
         var grid=new Grid{RowDefinitions=new RowDefinitions(rowSizes + ",26,Auto"),Margin=new Thickness(8,0)};
         var metrics=new Grid{ColumnDefinitions=new ColumnDefinitions(vertical?"*":"*,*,*,*"),RowDefinitions=new RowDefinitions(vertical?string.Join(",",Enumerable.Repeat("24.5",9)):"*")};
         bool fresh=service.Fresh;
@@ -80,12 +80,9 @@ public sealed partial class MainWindow
             foreach(var cell in activityCells)activityRows.Children.Add(cell);
             Grid.SetRow(activityRows,1);grid.Children.Add(activityRows);
         }
-        if (ShowCompactQuotas)
-        {
-            var quotas = SubscriptionQuotaRow(compact: true);
-            Grid.SetRow(quotas, toggleRow++);
-            grid.Children.Add(quotas);
-        }
+        var quotas = SubscriptionQuotaRow(compact: true);
+        Grid.SetRow(quotas, toggleRow++);
+        grid.Children.Add(quotas);
         var runners=service.OllamaRunners;
         string modelStatus=!fresh?"Models unavailable":service.Ollama.Models.Count==0&&runners.Count>0
             ?$"0 loaded · {runners.Count} {(runners.Count==1?"runner":"runners")}"

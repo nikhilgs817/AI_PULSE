@@ -301,6 +301,30 @@ public sealed partial class MainWindow
             timeline.Children.Add(Table(["Agent · run", "Model calls", "Tokens in / out", "Duration", "Models"], runs, "2*,*,1.4*,*,2*"));
         }
         stack.Children.Add(Card(timeline));
+        var distributed=service.Store.Distributed(from);
+        var spans=new StackPanel{Spacing=8};
+        spans.Children.Add(Text("Distributed traces · OTLP",16,null,true));
+        spans.Children.Add(Text($"Selected host · last {timelineHours}h · latest 1,000 spans · up to 10 recent traces",11,"#8da1bd"));
+        if(distributed.Count==0)spans.Children.Add(Text("No linked spans. Export services with shared trace IDs to the same receiver.",12));
+        foreach(var group in distributed.GroupBy(x=>x.Run).Take(10))
+        {
+            long first=group.Min(x=>x.StartMs);
+            var byId=group.DistinctBy(x=>x.SpanId).ToDictionary(x=>x.SpanId);
+            spans.Children.Add(Text($"{DateTimeOffset.FromUnixTimeMilliseconds(first).ToLocalTime():MMM d HH:mm:ss} · {group.Key} · {group.Count()} spans · {group.Max(x=>x.EndMs)-first} ms",12,null,true));
+            foreach(var row in group.OrderBy(x=>x.StartMs).ThenByDescending(x=>x.EndMs).Take(40))
+            {
+                var seen=new HashSet<string>{row.SpanId};
+                var node=row;
+                while(seen.Count<12&&byId.TryGetValue(node.ParentSpanId,out var parent)&&seen.Add(parent.SpanId))node=parent;
+                string relation=row.ParentSpanId==""?"root":byId.TryGetValue(row.ParentSpanId,out var p)?"from "+p.Source:"parent outside view";
+                var line=Text($"{row.StartMs-first:+0;0;0} ms · {row.Source} · {row.Outcome} {row.Model} {row.Agent} · {row.EndMs-row.StartMs} ms · {relation}"+(row.Failed?" · ERROR":""),12,row.Failed?"#ff6b7a":null);
+                line.Margin=new Thickness((seen.Count-1)*12,0,0,0);
+                ToolTip.SetTip(line,$"Span {row.SpanId} · parent {row.ParentSpanId}");
+                spans.Children.Add(line);
+            }
+            if(group.Count()>40)spans.Children.Add(Text("First 40 spans shown",11));
+        }
+        stack.Children.Add(Card(spans));
         return stack;
     }
 

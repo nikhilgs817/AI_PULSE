@@ -30,7 +30,7 @@ public sealed class HubState
     public List<RegisteredHost> Hosts {get;set;}=[];
     public Dictionary<string,long> PairingCodes {get;set;}=[];
 }
-public sealed class FleetHub : IDisposable
+public sealed partial class FleetHub : IDisposable
 {
     readonly string root;
     readonly HubConfig config;
@@ -212,7 +212,13 @@ public sealed class FleetHub : IDisposable
             if(!await slots.WaitAsync(0,ct)){context.Response.StatusCode=429;return;}
             try
             {
-                if(context.Request.Path!="/fleet/v1/enroll")
+                if(context.Request.Path is var mp && (mp=="/mobile"||mp=="/mobile/data"))
+                {
+                    context.Response.Headers.CacheControl="no-store";
+                    if(!HttpMethods.IsGet(context.Request.Method)||!MobileAllowed(mp=="/mobile/data",Token(context)))
+                    {context.Response.StatusCode=401;return;}
+                }
+                else if(context.Request.Path!="/fleet/v1/enroll")
                 {
                     string token=Token(context);bool admin=IsAdmin(token);var host=admin?null:AuthenticateHost(token);
                     bool ingest=context.Request.Path is var path&&(path=="/fleet/v1/live"||path=="/fleet/v1/ingest");
@@ -231,6 +237,7 @@ public sealed class FleetHub : IDisposable
             {if(!context.Response.HasStarted){context.Response.StatusCode=e is UnauthorizedAccessException?401:400;await context.Response.WriteAsJsonAsync(new{error="Request rejected. Check identity, schema, size and clock."},ct);}}
             finally{slots.Release();}
         });
+        MapMobile(app);
         app.MapPost("/fleet/v1/history/{id}",(string id,FleetHistoryQuery query,HttpContext context)=>
             MetricHistory(id,query,context.RequestAborted) is {} history?Results.Ok(history):Results.NotFound());
         app.MapPost("/fleet/v1/baseline/{id}",(string id,string? transfer)=>BeginBaseline(id,transfer));

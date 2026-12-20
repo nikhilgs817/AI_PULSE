@@ -39,7 +39,9 @@ public sealed partial class MainWindow
     {
         var s=new StackPanel{Margin=new Thickness(12),Spacing=8};s.Children.Add(Text("FLEET",12,null,true));
         s.Children.Add(Text($"{fleet!.Hosts.Count(h=>h.Status=="Live")} live / {fleet.Hosts.Count} hosts",18,null,true));
-        s.Children.Add(Text("Choose a host for hardware, agents and today's tokens.",11,"#8ba0bd"));return s;
+        s.Children.Add(Text("Choose a host for hardware, agents and today's tokens.",11,"#8ba0bd"));
+        s.Children.Add(Text("Subscription remaining · this PC",11));
+        s.Children.Add(SubscriptionQuotaRow(true));return s;
     }
     Control FleetOverview()
     {
@@ -93,6 +95,40 @@ public sealed partial class MainWindow
             }catch(Exception e){fleetNotice="Connection failed: "+e.GetType().Name+". Check the service, address, certificate and access token.";}RenderBody();
         };s.Children.Add(connect);
         var standalone=Btn("Use standalone local monitoring after restart");standalone.Click+=(_,_)=>{localService.Settings.FleetDashboard=false;Paths.Save(localService.Settings);fleetNotice="Standalone mode saved. Restart the dashboard to apply.";RenderBody();};s.Children.Add(standalone);
+        if(localService.Settings.FleetConnectionFile!=null)
+        {
+            s.Children.Add(Text("Mobile dashboard · read-only access to all hosts",16,null,true));
+            var enable=Btn("Create 8-hour viewer key");
+            var revoke=Btn("Revoke mobile access");
+            async Task Mobile(bool create)
+            {
+                try
+                {
+                    var connection=FleetFiles.Read<FleetConnection>(localService.Settings.FleetConnectionFile!);
+                    using var client=FleetFiles.Client(connection);
+                    using var response=await client.PostAsync("/fleet/v1/mobile/"+(create?"enable":"revoke"),null);
+                    response.EnsureSuccessStatusCode();
+                    if(create)
+                    {
+                        var key=await response.Content.ReadAsStringAsync();
+                        var close=Btn("Close");
+                        var dialog=new Window{Title="AI Pulse · Mobile viewer",Width=490,SizeToContent=SizeToContent.Height,
+                            WindowStartupLocation=WindowStartupLocation.CenterOwner,Content=new StackPanel{Margin=new Thickness(22),Spacing=12,Children={
+                                Text("Use a trusted HTTPS connection from your phone. This key replaces any prior key and expires after 8 hours or a hub restart.",13),
+                                new TextBox{Text=connection.Url.TrimEnd('/')+"/mobile",IsReadOnly=true},
+                                new TextBox{Text=key,IsReadOnly=true},close}}};
+                        close.Click+=(_,_)=>dialog.Close();
+                        await dialog.ShowDialog(this);
+                    }
+                    fleetNotice=create?"Viewer key created. Revoke it here when done.":"Mobile access revoked.";
+                }
+                catch(Exception){fleetNotice="Could not change mobile access. Check the hub connection and version.";}
+                RenderBody();
+            }
+            enable.Click+=async(_,_)=>await Mobile(true);
+            revoke.Click+=async(_,_)=>await Mobile(false);
+            s.Children.Add(enable);s.Children.Add(revoke);
+        }
         s.Children.Add(Text("Add a monitored computer",16,null,true));
         var name=new TextBox{Text=Environment.MachineName,PlaceholderText="Name of monitored computer"};s.Children.Add(name);
         var pair=Btn("Create a 10-minute Host Agent pairing file");pair.Click+=async(_,_)=>

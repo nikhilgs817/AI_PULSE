@@ -145,8 +145,8 @@ public sealed partial class MainWindow : Window
         BuildHeader();layoutPage=null;
     }
     const int CompactQuotaRowHeight = 52;
-    bool ShowCompactQuotas => fleet is null && !service.IsRemote;
-    double CompactBaseHeight=>(localService.Settings.CompactVertical?281:172)+(fleet!=null?28:0)+(ShowCompactQuotas?CompactQuotaRowHeight:0);
+    // Quotas belong to the signed-in desktop user, independently of the selected host.
+    double CompactBaseHeight=>(localService.Settings.CompactVertical?281:172)+(fleet!=null?28:0)+CompactQuotaRowHeight;
     double CompactHeight()=>CompactBaseHeight+(modelsExpanded?Math.Min(300,Math.Max(66,service.Ollama.Models.Count*(localService.Settings.CompactVertical?94:76)+12)):0);
     void BuildHeader()
     {
@@ -205,7 +205,7 @@ public sealed partial class MainWindow : Window
             if(localService.Settings.Compact)
             {
                 if(compactMovePointer!=null)return;
-                Reconciler.Show(body,fleet!=null&&fleet.SelectedHost==""?FleetCompact():fleet!=null&&fleet.SelectedMonitor?.RemoteSnapshot==null?Message("Waiting for host",SelectedHostLabel()):Compact());
+                Reconciler.Show(body,fleet!=null&&fleet.SelectedHost==""?FleetCompact():fleet!=null&&fleet.SelectedMonitor?.RemoteSnapshot==null?new StackPanel{Children={Message("Waiting for host",SelectedHostLabel()),SubscriptionQuotaRow(true)}}:Compact());
                 double height=CompactHeight();
                 if(Height!=height)Height=height;
                 return;
@@ -241,7 +241,9 @@ public sealed partial class MainWindow : Window
                 footerActions.Tag=RequestedThemeVariant;
             }
             chartEvents=null;
-            var content=hostPage&&fleetOverview?FleetOverview():hostPage&&waitingForHost?Message("Waiting for host",SelectedHostLabel()):page switch
+            var content=page=="Token"&&(fleetOverview||waitingForHost)
+                ?new StackPanel{Spacing=12,Children={SubscriptionQuotaCard(),Message("Host usage","Select a connected host for its token ledger.")}}
+                :hostPage&&fleetOverview?FleetOverview():hostPage&&waitingForHost?Message("Waiting for host",SelectedHostLabel()):page switch
             {
                 "Overview"=>Overview(),"Hardware"=>HardwarePage(),"Sensors"=>SensorsPage(),"Cluster"=>ClusterPage(),
                 "Models"=>ModelsPage(),"Agents"=>AgentsPage(),"Token"=>TokenPage(),"History"=>HistoryPage(),

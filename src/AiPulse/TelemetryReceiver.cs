@@ -116,15 +116,18 @@ public sealed class TelemetryReceiver(Storage db,int port) : IAsyncDisposable
         bool agentSpan=kind=="AGENT"||operation is "invoke_agent" or "create_agent";
         long? input=N(a,"gen_ai.usage.input_tokens","gen_ai.usage.prompt_tokens","llm.token_count.prompt"),output=N(a,"gen_ai.usage.output_tokens","gen_ai.usage.completion_tokens","llm.token_count.completion");
         bool modelSpan=kind=="LLM"||operation is "chat" or "text_completion" or "generate_content"||input!=null||output!=null;
-        if(!agentSpan&&!modelSpan||span.StartTimeUnixNano==0||span.EndTimeUnixNano<span.StartTimeUnixNano)return;
+        if(span.StartTimeUnixNano==0||span.EndTimeUnixNano<span.StartTimeUnixNano)return;
         string agent=AgentLabel.Clean(S(a,"gen_ai.agent.name","agent.name"));
         if(agentSpan&&agent=="")agent=AgentLabel.Clean(span.Name.StartsWith("invoke_agent ")?span.Name[13..]:span.Name);
         string trace=Hex(span.TraceId),service=S(a,"service.name");
-        if(trace=="")return;
+        string id=Hex(span.SpanId),parent=Hex(span.ParentSpanId);
+        if(!Storage.ValidId(trace,32)||!Storage.ValidId(id,16))return;
+        if(!Storage.ValidId(parent,16))parent="";
+        if(!modelSpan&&!agentSpan)agent="";
         try
         {
-            db.PutTrace(new("otlp-span:"+J.Hash(trace+":"+Hex(span.SpanId)),"OTLP · "+(service==""?"app":service),agentSpan?"":Model(a),agent,trace.Length>16?trace[..16]:trace,
-                (long)(span.StartTimeUnixNano/1_000_000),(long)(span.EndTimeUnixNano/1_000_000),null,null,null,null,input??0,output??0,0,agentSpan?"Agent run":"Model call"));
+            db.PutTrace(new("otlp-span:"+J.Hash(trace+":"+Hex(span.SpanId)),"OTLP · "+(service==""?"app":service),agentSpan?"":Model(a),agent,trace,
+                (long)(span.StartTimeUnixNano/1_000_000),(long)(span.EndTimeUnixNano/1_000_000),null,null,null,null,input??0,output??0,0,agentSpan?"Agent run":modelSpan?"Model call":"Service span",id,parent,(int)(span.Status?.Code??0)==2));
         }
         catch(InvalidDataException){}
     }

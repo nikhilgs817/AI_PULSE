@@ -62,6 +62,19 @@ public static class FleetTests
                 var clientConnection=new FleetConnection{Url=connection.Url,CertificateSha256=connection.CertificateSha256,Token=a.Token};using var agent=FleetFiles.Client(clientConnection);
                 using(var denied=await agent.GetAsync("/fleet/v1/hosts"))Check(denied.StatusCode==HttpStatusCode.Unauthorized,"An ingestion credential cannot read hosts or administer the hub");
                 using(var live=await agent.PostAsJsonAsync("/fleet/v1/live",new HostSnapshot{Name="same-name",SampledAt=J.Now,Readings=[new("cpu.load","CPU","d","%",25,"fixture")],QueueCount=200}))Check(live.IsSuccessStatusCode&&hub.Hosts().Single(h=>h.Id==a.HostId).Status=="Live","Live snapshots stay current independently of a history backlog");
+                using(var blocked=await guest.GetAsync("/mobile"))Check(blocked.StatusCode==HttpStatusCode.Unauthorized,"Mobile starts disabled");
+                using(var issue=await admin.PostAsync("/fleet/v1/mobile/enable",null))
+                {
+                    issue.EnsureSuccessStatusCode();
+                    using var viewer=FleetFiles.Client(anonymous);
+                    viewer.DefaultRequestHeaders.Authorization=new("Bearer",await issue.Content.ReadAsStringAsync());
+                    Check((await guest.GetStringAsync("/mobile")).Contains("Viewer key")&&(await guest.GetAsync("/mobile/data")).StatusCode==HttpStatusCode.Unauthorized,"Mobile shell contains no live readings without viewer credentials");
+                    var mobile=await viewer.GetStringAsync("/mobile/data");
+                    Check(mobile.Contains("\"cpu\":25")&&!mobile.Contains("Readings")&&!mobile.Contains("fixture"),"Viewer receives live metrics without raw sensors");
+                    Check((await viewer.GetAsync("/fleet/v1/hosts")).StatusCode==HttpStatusCode.Unauthorized&&(await viewer.PostAsync("/fleet/v1/mobile/enable",null)).StatusCode==HttpStatusCode.Unauthorized,"Viewer cannot administer hosts or issue keys");
+                    using var revokeMobile=await admin.PostAsync("/fleet/v1/mobile/revoke",null);
+                    Check((await viewer.GetAsync("/mobile/data")).StatusCode==HttpStatusCode.Unauthorized,"Revocation blocks existing keys");
+                }
                 var malformed=new IngestBatch(ah.InstallationId,[new(999,"execute",JsonSerializer.Serialize(new{command="must-not-run"}))]);using(var rejected=await agent.PostAsJsonAsync("/fleet/v1/ingest",malformed))Check(rejected.StatusCode==HttpStatusCode.BadRequest,"The protocol rejects arbitrary operations and unsupported telemetry");
                 var registry=File.ReadAllBytes(Path.Combine(hubRoot,"hosts.json"));
                 hub.Live(ah,new HostSnapshot{SampledAt=J.Now+600,AgentSentAt=J.Now+601});

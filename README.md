@@ -6,6 +6,14 @@
 
 AI Pulse is a dark Windows and Ubuntu application for people running local AI. Pin it beside your work, see every loaded model, and expand it for sensors, token usage, history and backups.
 
+## Monitoring releases
+
+**3.0.0** restores the four ChatGPT and Claude subscription meters in fleet mode, adds distributed traces to Agents and offers a read-only mobile view. See [Monitoring guide](docs/monitoring-releases.md) for setup, scope and limitations.
+
+**2.0.0** adds linked crosshairs, drag zoom and event markers to desktop history graphs.
+
+**1.0.0** adds collection health details, linked time ranges and direct navigation from Overview metrics.
+
 **0.3.8:** Command Center controls AI Pulse: `AiPulse.exe --mcp` answers the Command Center standard (cc/1) over stdio, with settings (the Google client secret only as set or not set; ports ask first), Back up now, the app log and the last backup in its status. See `src/AiPulse/AppControl.cs`.
 
 **0.3.7 source preview:** Ollama capture verifies IPv4 and IPv6 routes, the collector runs hardware and AI adapters independently, and history loads in the background. Compact mode shows observed Ollama tokens, vLLM server tokens, active sessions, and agent starts since local midnight. The Cluster page reads Kubernetes and GPU metrics from Prometheus. [Set up token and agent monitoring](docs/telemetry/README.md) · [Connect a cluster](docs/K3S.md).
