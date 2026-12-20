@@ -20,7 +20,13 @@ Switch between vertical and horizontal with **↕ / ↔**. Click the pin for alw
 | Claude | Five-hour and weekly percentage left | Claude Code status line or quota refresh when available |
 | Gemini | Five-hour and weekly percentages left | Gemini Apps Usage limits |
 
-In **Gemini Apps**, open **Usage limits** in English. On Windows, keep the desktop panel visible and choose **Refresh usage** in Token. AI Pulse checks for accessible meter labels about once a minute while the meters are displayed. If Gemini does not expose the panel, or you use a browser or another OS, copy the panel text from **Updated** through both percentages and reset times. Choose **Token → Paste Gemini limits…** and then **Read limits**. Use local time. Pasted readings stay in memory and require another paste to update.
+### Automatic Gemini Apps limits
+
+1. Turn on local usage metadata in **Settings** and select **Token → Set up Gemini extension…**. This registers a local receiver and opens the extension folder. Use the standard local data location.
+2. In a Chrome profile signed in to the correct Google account, go to `chrome://extensions` (Windows Edge also supports `edge://extensions`). Enable **Developer mode**, choose **Load unpacked**, then select the **GeminiExtension** folder that opened. Use one profile only.
+3. Leave a normal browser window running. You can close the Gemini app and web page. The extension checks the English [Usage limits page](https://gemini.google.com/usage?hl=en) on installation, at browser startup and every five minutes. A temporary inactive tab may appear. Click the extension icon for an immediate check. The desktop reads the result within 15 seconds while displaying the meters.
+
+A **?** badge means missing limits. Check Google sign-in, plan availability and the English page format. **!** indicates a connection or settings problem. Retry setup after moving the app. Disable the extension to stop checks. The extension needs no access to browser cookies. This is a page reader and can break if Google changes its layout.
 
 The [current window](https://support.google.com/gemini/answer/16275805?gl=US&hl=en) lasts five hours. A reading of 5% used appears as 95% left. Missing or expired values show a dash. Readings age out after 15 minutes from the reported update. A separate weekly **Antigravity CLI** value appears on Token when available from `agy usage --json`. Neither meter represents API billing.
 

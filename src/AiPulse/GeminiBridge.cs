@@ -1,0 +1,76 @@
+using System.Text.Json;
+using System.Diagnostics;
+using Microsoft.Win32;
+
+namespace AiPulse;
+
+internal static class GeminiBridge
+{
+    internal const string Origin = "chrome-extension://hngiddjpcnphpmackjcmmjliagdpihcg/";
+    const string Host = "com.aipulse.gemini";
+    static string Cache => Path.Combine(Paths.DefaultRoot, "gemini-limits.json");
+
+    internal static void Setup(bool reveal = true)
+    {
+        var extension = Path.Combine(AppContext.BaseDirectory, "GeminiExtension");
+        if (!File.Exists(Path.Combine(extension,"manifest.json"))) throw new FileNotFoundException();
+        var manifest = JsonSerializer.Serialize(new {
+            name = Host, description = "AIPULSE Gemini Apps usage", path = Environment.ProcessPath,
+            type = "stdio", allowed_origins = new[] { Origin }
+        });
+        if (OperatingSystem.IsWindows())
+        {
+            var file = Path.Combine(Paths.DefaultRoot, Host + ".json");
+            Directory.CreateDirectory(Paths.DefaultRoot);
+            File.WriteAllText(file, manifest);
+            foreach (var vendor in new[] { @"Google\Chrome", @"Microsoft\Edge" })
+            {
+                using var key = Registry.CurrentUser.CreateSubKey($@"Software\{vendor}\NativeMessagingHosts\{Host}");
+                key.SetValue("", file);
+            }
+        }
+        else
+        {
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            var root = OperatingSystem.IsMacOS() ? "Library/Application Support/Google/Chrome" : ".config/google-chrome";
+            var directory = Directory.CreateDirectory(Path.Combine(home,root,"NativeMessagingHosts"));
+            File.WriteAllText(Path.Combine(directory.FullName,Host + ".json"),manifest);
+        }
+        if (reveal) Process.Start(new ProcessStartInfo(extension){UseShellExecute=true});
+    }
+
+    internal static ProviderQuota Read()
+    {
+        if (File.Exists(Cache) && new FileInfo(Cache).Length < 2048)
+            return JsonSerializer.Deserialize<ProviderQuota>(File.ReadAllText(Cache)) ?? new(null,null,null);
+        return new(null,null,null);
+    }
+
+    internal static int Receive()
+    {
+        try
+        {
+            using var input = new BinaryReader(Console.OpenStandardInput());
+            using var output = new BinaryWriter(Console.OpenStandardOutput());
+            int size = input.ReadInt32();
+            if (size is <= 0 or > 1024) return 1;
+            using var message = JsonDocument.Parse(input.ReadBytes(size));
+            var settings = Path.Combine(Paths.DefaultRoot,"settings.json");
+            bool enabled = File.Exists(settings) && JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(settings))?.ReadAgentUsage == true;
+            bool ok = false;
+            if (enabled && message.RootElement.TryGetProperty("limits", out var limits))
+            {
+                var reading = GeminiApps.Parse(limits.GetString() ?? "", DateTimeOffset.Now);
+                ok = reading.FiveHour != null && reading.Weekly != null;
+                var temp = Cache + "." + Guid.NewGuid().ToString("N");
+                File.WriteAllText(temp, JsonSerializer.Serialize(reading));
+                File.Move(temp, Cache, true);
+            }
+            var result = JsonSerializer.SerializeToUtf8Bytes(new { enabled, ok });
+            output.Write(result.Length);
+            output.Write(result);
+            return 0;
+        }
+        catch (Exception) { return 1; }
+    }
+}

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Globalization;
 using System.Text.RegularExpressions;
 
@@ -7,68 +6,6 @@ namespace AiPulse;
 internal static class GeminiApps
 {
     static readonly ProviderQuota Empty = new(null, null, null);
-
-    // Query only the Gemini desktop accessibility tree and return only meter labels.
-    const string Query = """
-        $ErrorActionPreference='Stop'
-        Add-Type -AssemblyName UIAutomationClient
-        Add-Type -AssemblyName UIAutomationTypes
-        $scope=[Windows.Automation.TreeScope]::Descendants
-        $condition=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty,'Current usage')
-        foreach($p in (Get-Process Gemini -ErrorAction SilentlyContinue)){
-            if(!$p.MainWindowHandle.ToInt64()){continue}
-            $w=[Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
-            $label=$w.FindFirst($scope,$condition)
-            if(!$label -or $label.Current.IsOffscreen){continue}
-            $node=$label
-            for($i=0;$i -lt 10;$i++){
-                $node=[Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($node)
-                if(!$node -or $node.Equals($w)){break}
-                $names=@($node.FindAll($scope,[Windows.Automation.Condition]::TrueCondition) | ForEach-Object {$_.Current.Name} | Where-Object {$_ -match '^(Usage limits( PLUS)?|Current usage|Weekly limit|Updated (just now|now|\d+ (min|minute|minutes|seconds|sec) ago)|Resets (at|on) [a-zA-Z0-9 :,]+|\d+(\.\d+)?% used)$'})
-                if($names -contains 'Weekly limit' -and $names -match '^Updated ' -and $names -match '^Usage limits'){
-                    $names
-                    exit
-                }
-            }
-        }
-        """;
-
-    internal static ProviderQuota Read()
-    {
-        if (!OperatingSystem.IsWindows()) return Empty;
-        var processes = Process.GetProcessesByName("Gemini");
-        try { if (!processes.Any(p => p.MainWindowHandle != IntPtr.Zero)) return Empty; }
-        finally { foreach (var p in processes) p.Dispose(); }
-        var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"))
-        {
-            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
-            ArgumentList = { "-NoProfile", "-NonInteractive", "-Command", Query }
-        };
-        using var process = Process.Start(info);
-        if (process == null) return Empty;
-        var output = process.StandardOutput.ReadToEndAsync();
-        if (!process.WaitForExit(6500)) { process.Kill(); return Empty; }
-        return process.ExitCode == 0 ? Parse(output.GetAwaiter().GetResult(), DateTimeOffset.Now) : Empty;
-    }
-
-    // A frozen UI can keep reporting "just now". Only a changed meter or a
-    // decrease in the displayed age is evidence of another provider update.
-    internal sealed class Tracker
-    {
-        ProviderQuota previous = Empty;
-        int lastAge = -1;
-        internal ProviderQuota Accept(ProviderQuota reading, DateTimeOffset now)
-        {
-            if (reading.ObservedAt is not { } seen || (reading.FiveHour == null && reading.Weekly == null)) return previous;
-            int age = (int)Math.Round((now - seen).TotalSeconds);
-            bool Same(QuotaWindow? a, QuotaWindow? b) => a?.UsedPercent == b?.UsedPercent && a?.ResetsAt == b?.ResetsAt;
-            if (age >= lastAge && Same(previous.FiveHour, reading.FiveHour) && Same(previous.Weekly, reading.Weekly)
-                && previous.ObservedAt is { } earlier && earlier < seen)
-                reading = previous;
-            lastAge = age;
-            return previous = reading;
-        }
-    }
 
     internal static ProviderQuota Parse(string text, DateTimeOffset now)
     {

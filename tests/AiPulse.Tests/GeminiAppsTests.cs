@@ -11,11 +11,9 @@ public class GeminiAppsTests
     public void PlusPanel()
     {
         var result = GeminiApps.Parse(Panel, Now);
-        var tracker = new GeminiApps.Tracker();
-        tracker.Accept(result, Now);
-        var later = Now.AddMinutes(6);
-        var frozen = tracker.Accept(GeminiApps.Parse(Panel, later), later);
-        Assert.Null(ProviderQuota.FreshWindow(frozen.FiveHour, later));
+        var cached = System.Text.Json.JsonSerializer.Deserialize<ProviderQuota>(System.Text.Json.JsonSerializer.Serialize(result));
+        Assert.Equal(result, cached);
+        Assert.Null(ProviderQuota.FreshWindow(cached!.FiveHour, Now.AddMinutes(6)));
         Assert.Equal(95, result.FiveHour!.RemainingPercent);
         Assert.Equal(100, result.Weekly!.RemainingPercent);
         Assert.Equal(Now.AddMinutes(-11), result.ObservedAt);

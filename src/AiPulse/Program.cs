@@ -9,6 +9,8 @@ public static class Program
     public static int Main(string[] args)
     {
         Arguments=args;
+        if (args is ["--register-gemini-host"]) { GeminiBridge.Setup(false); return 0; }
+        if (args.FirstOrDefault() == GeminiBridge.Origin) return GeminiBridge.Receive();
         if(args.Contains("--sensor-helper"))return SensorBridge.Run(args);
         if(args.Contains("--claude-quota-statusline"))return ClaudeQuotaStatusLine.Run(args);
         try

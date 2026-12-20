@@ -27,3 +27,7 @@ If SignPath accepts this project, CI signing will send only allowlisted applicat
 ## Changes and contact
 
 This policy describes the implemented 0.3.x telemetry and proposed signing integration. New chatbot, Kubernetes and platform integrations must document their additional destinations and permissions before release. Contact [the maintainer](https://github.com/nikhilgs817) for privacy questions without posting private logs or credentials publicly.
+
+## Optional Gemini Apps extension
+
+When installed and local usage metadata is enabled, the browser opens the Gemini usage page in a temporary tab every five minutes using the signed-in browser profile. The extension sends only meter labels, update age, percentages and reset times through native messaging to the local app. The receiver replaces gemini-limits.json in the default local data folder with the latest numeric readings and timestamps. No chat content, passwords or browser cookies are sent to AIPULSE. Disable or remove the extension to stop polling.
