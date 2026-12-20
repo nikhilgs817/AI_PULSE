@@ -47,6 +47,38 @@ internal sealed record ProviderQuota(QuotaWindow? FiveHour, QuotaWindow? Weekly,
 
 public sealed partial class MainWindow
 {
+    QuotaWindow? geminiWeekly;
+    bool geminiPending;
+    DateTimeOffset nextGemini;
+    async Task RefreshGemini()
+    {
+        if(geminiPending||!localService.Settings.ReadAgentUsage||Program.Arguments.Contains("--ui-test"))return;
+        geminiPending=true;
+        nextGemini=DateTimeOffset.UtcNow.AddMinutes(5);
+        try{geminiWeekly=await Task.Run(GeminiQuota.Read);}
+        catch(Exception){geminiWeekly=null;}
+        finally{geminiPending=false;}
+        if(IsVisible&&(localService.Settings.Compact||page=="Token"))RenderBody();
+    }
+    async void ChooseProviders()
+    {
+        var prefs=localService.Settings;
+        var list=new StackPanel{Spacing=10,Margin=new Thickness(20)};
+        list.Children.Add(Text("Show in compact mode",16,null,true));
+        var choices=new[]{"ChatGPT","Claude","Gemini"}.Select(p=>new CheckBox{Content=p,IsChecked=prefs.CompactQuotaProviders.Contains(p)}).ToArray();
+        foreach(var item in choices)list.Children.Add(item);
+        var apply=Btn("Apply");list.Children.Add(apply);
+        var dialog=new Window{Title="Subscription meters",Width=290,SizeToContent=SizeToContent.Height,Background=Canvas,Foreground=Ink(null),
+            WindowStartupLocation=WindowStartupLocation.CenterOwner,Content=list,RequestedThemeVariant=RequestedThemeVariant};
+        void Update()=>apply.IsEnabled=choices.Any(x=>x.IsChecked==true);
+        foreach(var item in choices)item.IsCheckedChanged+=(_,_)=>Update();
+        apply.Click+=(_,_)=>{
+            prefs.CompactQuotaProviders=choices.Where(x=>x.IsChecked==true).Select(x=>x.Content!.ToString()!).ToList();
+            Paths.Save(prefs);dialog.Close();RenderBody();
+        };
+        await dialog.ShowDialog(this);
+    }
+
     ProviderQuota codexQuota = new(null, null, null);
     ProviderQuota claudeQuota = new(null, null, null);
     DateTimeOffset nextQuotaRead;
@@ -198,15 +230,20 @@ public sealed partial class MainWindow
         refresh.Click += (_, _) =>
         {
             if (quotaReadPending || DateTimeOffset.UtcNow < nextManualQuotaRead) return;
+            _ = RefreshGemini();
             _ = RefreshSubscriptionQuotas(DateTimeOffset.UtcNow, manual: true);
             RenderBody();
         };
         heading.Children.Add(refresh);
+        var providers=Btn("Compact meters…");providers.Click+=(_,_)=>ChooseProviders();heading.Children.Add(providers);
         var content = new StackPanel { Spacing = 8, Children = { heading, row } };
         var now = DateTimeOffset.UtcNow;
         foreach (var (key, provider, period, window) in QuotaWindows())
             if (localService.Settings.ReadAgentUsage && ProviderQuota.FreshWindow(window, now) is not null && forecasts.Project(key, now) is { } projection)
                 content.Children.Add(Text($"{provider} {period}: {projection.Describe(now)}", 12, projection.LimitAt is { } hit && (projection.ResetsAt is null || hit < projection.ResetsAt) ? "#e8b65f" : "#b3c8e2"));
+        var gemini=localService.Settings.ReadAgentUsage?ProviderQuota.FreshWindow(geminiWeekly,now):null;
+        content.Children.Add(Text(gemini!=null?$"Gemini Models · Antigravity weekly limit · resets {gemini.ResetsAt?.ToLocalTime():MMM d HH:mm zzz}":
+            geminiPending?"Checking Gemini quota…":"Gemini weekly quota unavailable · requires signed-in Antigravity CLI (agy usage --json).",11,"#9eb1ca"));
         content.Children.Add(Text(codexQuotaStatus + " Claude: " + ClaudeQuotaReader.Status, 11, "#9eb1ca"));
         if (localService.Settings.ReadAgentUsage && (codexQuota.NeedsRefresh(DateTimeOffset.UtcNow) || claudeQuota.NeedsRefresh(DateTimeOffset.UtcNow)))
             content.Children.Add(Text("A dash means a current reading is unavailable. Hover over a meter for details.", 11, "#9eb1ca"));
@@ -220,7 +257,10 @@ public sealed partial class MainWindow
         var enabled = localService.Settings.ReadAgentUsage;
         if (enabled && now >= nextQuotaRead && !quotaReadPending) _ = RefreshSubscriptionQuotas(now);
 
-        var row = new UniformGrid { Columns = 4, MaxWidth = compact ? 272 : 560,
+        var providers=localService.Settings.CompactQuotaProviders;
+        bool Include(string provider)=>!compact||providers.Contains(provider);
+        if(enabled&&Include("Gemini")&&now>=nextGemini&&!geminiPending)_=RefreshGemini();
+        var row = new UniformGrid { Columns = 5, MaxWidth = compact ? 272 : 650,
             HorizontalAlignment = compact ? HorizontalAlignment.Stretch : HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center };
         const string openAi = "#57dfa7", anthropic = "#ff9e64";
@@ -229,10 +269,20 @@ public sealed partial class MainWindow
         Add("ChatGPT", "Weekly", codexQuota.Weekly, codexQuota.ObservedAt, openAi, "" + codexQuotaStatus + "");
         Add("Claude", "5h", claudeQuota.FiveHour, claudeQuota.ObservedAt, anthropic, claudeHint);
         Add("Claude", "Weekly", claudeQuota.Weekly, claudeQuota.ObservedAt, anthropic, claudeHint);
+        Add("Gemini","Weekly",geminiWeekly,geminiWeekly?.ObservedAt,"#9db6ff","Google Antigravity CLI · Gemini Models weekly limit.");
+        row.Columns=Math.Max(1,row.Children.Count);
+        if(compact)
+        {
+            row.Background=Brushes.Transparent;
+            row.Tag=LayoutHandle;
+            row.Cursor=new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand);
+            row.Tapped+=(_,_)=>ChooseProviders();
+        }
         return row;
 
         void Add(string provider, string period, QuotaWindow? window, DateTimeOffset? observedAt, string numberColor, string hint)
         {
+            if(!Include(provider))return;
             var previous = window is null ? null : window with { ObservedAt = window.ObservedAt ?? observedAt };
             window = enabled ? ProviderQuota.FreshWindow(previous, now) : null;
             bool stale = ProviderQuota.IsLastReported(previous, now);
@@ -244,7 +294,7 @@ public sealed partial class MainWindow
             var value = Text(number, compact ? 10.5 : 15, window is null ? "#8da1bd" : numberColor, true);
             value.HorizontalAlignment = HorizontalAlignment.Center;
             dial.Children.Add(value);
-            var label = Text($"{provider} · {(compact && period == "Weekly" ? "7d" : period)}", compact ? 9 : 11, "#b7c8df");
+            var label = Text(compact?$"{provider} {(period=="Weekly"?"7d":period)}":$"{provider} · {period}", compact ? 9 : 11, "#b7c8df");
             label.TextWrapping = TextWrapping.NoWrap;
             label.HorizontalAlignment = HorizontalAlignment.Center;
             var cell = new StackPanel { Spacing = compact ? 1 : 3, Children = { dial, label } };
@@ -254,7 +304,7 @@ public sealed partial class MainWindow
                 : $"{provider} {period}: {number} left, {window.UsedPercent:0.#}% used." +
                   (window.ResetsAt is { } reset ? $" Resets {reset.ToLocalTime():MMM d, h:mm tt}." : "") +
                   (observedAt is { } observed ? $" Reported {observed.ToLocalTime():MMM d, h:mm tt}." : "");
-            ToolTip.SetTip(cell, fleet==null?description:"This PC · "+description);
+            ToolTip.SetTip(cell, (fleet==null?description:"This PC · "+description)+(compact?" Click to choose meters.":""));
             AutomationProperties.SetName(cell, description);
             row.Children.Add(cell);
         }

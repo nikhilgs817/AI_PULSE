@@ -45,6 +45,7 @@ public sealed class AppSettings
     public double? ChatLauncherRight { get; set; }
     public double? ChatLauncherBottom { get; set; }
     public bool SidebarCollapsed { get; set; }
+    public List<string> CompactQuotaProviders { get; set; } = ["ChatGPT","Claude","Gemini"];
     public bool ReduceMotion { get; set; }
     public bool RequestSensorsAtLaunch { get; set; }
     public int RetentionDays { get; set; } = 90;

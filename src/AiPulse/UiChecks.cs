@@ -28,12 +28,12 @@ public sealed partial class MainWindow
             await Task.Delay(200);
         }
         async Task Click(string name){ButtonNamed(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(200);for(int i=0;i<20&&localService.Settings.Compact&&Math.Abs(Height-CompactHeight())>0.1;i++)await Task.Delay(50);}
-        async Task Shot(string name){await Task.Delay(250);using var bitmap=new RenderTargetBitmap(new PixelSize((int)Bounds.Width,(int)Bounds.Height),new Vector(96,96));bitmap.Render(this);bitmap.Save(Path.Combine(Paths.Root,name+".png"));}
+        async Task Shot(string name){await Task.Delay(250);UpdateLayout();using var bitmap=new RenderTargetBitmap(new PixelSize((int)Bounds.Width,(int)Bounds.Height),new Vector(96,96));bitmap.Render(this);bitmap.Save(Path.Combine(Paths.Root,name+".png"));}
         bool CompactQuotasFit()
         {
             var rings = this.GetVisualDescendants().OfType<QuotaRing>().ToArray();
             var origins = rings.Select(r => r.TranslatePoint(default, this)).ToArray();
-            return rings.Length == 4 && rings.All(r => r.Bounds.Width == 36 && r.Bounds.Height == 36) &&
+            return rings.Length == 5 && rings.All(r => r.Bounds.Width == 36 && r.Bounds.Height == 36) &&
                 origins.All(p => p is { } origin && origin.Y == origins[0]?.Y && origin.X >= 0 && origin.X + 36 <= Width) &&
                 origins.Zip(origins.Skip(1)).All(pair => pair.Second!.Value.X >= pair.First!.Value.X + 36);
         }
@@ -45,7 +45,7 @@ public sealed partial class MainWindow
             service.Settings.Compact=true;service.Settings.CompactVertical=false;modelsExpanded=false;ApplyWindowLayout();RenderBody();await Shot("compact-horizontal");
             Check(Width==560&&Height==224&&header.Bounds.Height==34,"Horizontal compact layout fits the workload rows and quota row within a bounded footprint");
             Check(CompactQuotasFit() && !this.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "LAST DECODE"),
-                "Horizontal compact layout keeps four quota rings in one row without Last Decode");
+                "Horizontal compact layout keeps five quota rings in one row without Last Decode");
             Check(new[]{"GPU LOAD","GPU LOCAL GiB","RAM FREE"}.All(label=>this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text==label))&&this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text?.StartsWith("HOTTEST")==true||t.Text=="GPU VR SOC"),"Compact shows resource headroom and temperature");
             Check(Background==Avalonia.Media.Brushes.Transparent&&TransparencyLevelHint.Contains(WindowTransparencyLevel.AcrylicBlur)&&WindowDecorations==WindowDecorations.None,"Compact mode requests native desktop blur with a transparent window background");
             Check(new[]{glassTint,glassSheen,glassEdge,glassInnerEdge}.All(layer=>layer.IsVisible&&!layer.IsHitTestVisible)&&TransparencyBackgroundFallback==Canvas,"Glass tint, reflections and edges preserve input routing and provide a dark compositor fallback");
@@ -62,7 +62,7 @@ public sealed partial class MainWindow
             await Click("Toggle loaded models");Check(!modelsExpanded&&Height==CompactBaseHeight,"Closing loaded-model dropdown restores compact height");
             await Click("Switch compact orientation");Check(service.Settings.CompactVertical&&Width==286&&Height==333,"Vertical compact layout fits the workload rows and quota row");await Shot("compact-vertical");
             Check(CompactQuotasFit() && !this.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "LAST DECODE"),
-                "Vertical compact layout keeps four quota rings in one row without Last Decode");
+                "Vertical compact layout keeps five quota rings in one row without Last Decode");
             await Click("Expand dashboard");Check(!service.Settings.Compact&&header.Bounds.Height==52,"Expanded dashboard uses a shorter header");
             Check(Background==Canvas&&TransparencyLevelHint.SequenceEqual(new[]{WindowTransparencyLevel.None})&&!glassTint.IsVisible&&!glassEdge.IsVisible&&WindowDecorations==WindowDecorations.BorderOnly,"Expanding restores the opaque dashboard and normal window border");
             var pressedHeader=header.Content;ButtonNamed("Maximize window").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -237,11 +237,12 @@ public sealed partial class MainWindow
             nextQuotaRead = quotaNow.AddMinutes(5);
             codexQuota = new(new(32, quotaNow.AddHours(1)), new(63, quotaNow.AddDays(2)), quotaNow);
             RenderBody();
+            geminiWeekly=new(27,quotaNow.AddDays(3),quotaNow);RenderBody();
             await Shot("token-subscription-quotas");
             var quotaRings = this.GetVisualDescendants().OfType<QuotaRing>().ToArray();
-            Check(quotaRings.Length == 4 && quotaRings.All(r => r.TranslatePoint(new Point(0, 0), this)?.Y == quotaRings[0].TranslatePoint(new Point(0, 0), this)?.Y)
+            Check(quotaRings.Length == 5 && quotaRings.All(r => r.TranslatePoint(new Point(0, 0), this)?.Y == quotaRings[0].TranslatePoint(new Point(0, 0), this)?.Y)
                 && new[] { "68%", "37%", "16%", "50%" }.All(percent => this.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == percent)),
-                "Token displays the four remaining percentages in one row");
+                "Token displays the five quota meters in one row");
             var currentClaudeQuota = claudeQuota;
             var staleClaudeQuota = claudeQuota with { FiveHour = claudeQuota.FiveHour! with { ObservedAt = quotaNow.AddMinutes(-16) } };
             claudeQuota = staleClaudeQuota;
@@ -262,6 +263,9 @@ public sealed partial class MainWindow
             await Shot("compact-subscription-quotas");
             Check(CompactQuotasFit() && new[] { "68%", "37%", "16%", "50%" }.All(percent => this.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == percent)),
                 "Compact quota rings show the same remaining percentages as Token");
+            localService.Settings.CompactQuotaProviders=["Gemini"];RenderBody();await Task.Delay(150);
+            Check(this.GetVisualDescendants().OfType<QuotaRing>().Count()==1&&this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="73%"),"Gemini can be selected by itself");
+            localService.Settings.CompactQuotaProviders=["ChatGPT","Claude","Gemini"];
             claudeQuota = staleClaudeQuota;
             RenderBody();
             Check(this.GetVisualDescendants().OfType<Control>().Any(c => AutomationProperties.GetName(c)?.StartsWith("Claude 5h usage unavailable.", StringComparison.Ordinal) == true) &&
@@ -309,12 +313,13 @@ public sealed partial class MainWindow
                 Check(await WaitFor(()=>this.GetVisualDescendants().OfType<TrendChart>().Any(c=>c.Series.Any(s=>s.Points.Count==3))&&
                     new[]{"fixture-node","inference / fixture-pod / vllm","65 °C"}.All(expected=>this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text==expected))),
                     "Cluster displays node, workload, and GPU data with dated Prometheus history");
+                await Shot("cluster");
                 RangeNamed("Cluster CPU graph range").SelectedIndex=0;
                 Check(await WaitFor(()=>this.GetVisualDescendants().OfType<TrendChart>().Any(c=>c.WindowEnd-c.WindowStart==3600)),"Cluster reloads Prometheus history for a selected range");
                 localService.Settings.ClusterPrometheusUrl="";
             }
             await Click("Disk");Check(page=="Disk"&&this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="Disk space"),"Disk page opens from the navigation");
-            await Task.Delay(300);Check(scroller!=null&&Math.Abs(scroller.Opacity-1)<0.001&&(scroller.RenderTransform is not Avalonia.Media.TranslateTransform t||Math.Abs(t.Y)<0.01),"Page entry animation settles fully in place");
+            Check(await WaitFor(()=>scroller!=null&&Math.Abs(scroller.Opacity-1)<0.001&&(scroller.RenderTransform is not Avalonia.Media.TranslateTransform t||Math.Abs(t.Y)<0.01)),"Page entry animation settles fully in place");
             var diskFixture=Path.Combine(Paths.Root,"disk-fixture");Directory.CreateDirectory(Path.Combine(diskFixture,"cache","huggingface","hub"));Directory.CreateDirectory(Path.Combine(diskFixture,"web","node_modules"));
             File.WriteAllBytes(Path.Combine(diskFixture,"cache","huggingface","hub","weights.bin"),new byte[3<<20]);File.WriteAllBytes(Path.Combine(diskFixture,"web","node_modules","pkg.js"),new byte[1<<20]);
             StartDiskScan(diskFixture);for(int i=0;i<100&&diskScan!=null;i++)await Task.Delay(100);await Task.Delay(150);
@@ -338,6 +343,8 @@ public sealed partial class MainWindow
             this.GetVisualDescendants().OfType<Button>().First(b=>Equals(b.Content,"Run evals")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));for(int i=0;i<200&&benchWork==null&&lastEval==null;i++)await Task.Delay(50);for(int i=0;i<300&&benchWork!=null;i++)await Task.Delay(100);await Task.Delay(150);
             Check(lastEval is {Passed:4,Answers.Count:5}&&this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="date-format"),"Evals score the sample suite and list the failing case"+(benchNotice!=""?" ("+benchNotice+")":""));
             await Shot("bench");
+            await Click("Models");await Shot("models");
+            await Click("Alerts");await Shot("alerts");
             }
             else if(expectedIndex>=0)throw new InvalidOperationException("Benchmark requires the synthetic UI fixture");
             await Click("Settings");

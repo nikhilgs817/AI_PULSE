@@ -36,6 +36,20 @@ public class MilestoneTests
         }
         finally{folder.Delete(true);}
     }
+    [Theory]
+    [InlineData("0",100)]
+    [InlineData("0.75",25)]
+    [InlineData("1",0)]
+    [InlineData("-1",null)]
+    [InlineData("null",null)]
+    public void GeminiReadsOnlyReportedWeeklyLimits(string fraction,int? expected)
+    {
+        const string sample="""{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"buckets":[{"id":"other"},{"id":"gemini-weekly","remaining_fraction":VALUE,"reset_time":"2031-12-25T15:00:00Z"}]}]}}}""";
+        var json=sample.Replace("VALUE",fraction);
+        var reading=GeminiQuota.Parse(json,DateTimeOffset.UnixEpoch);
+        Assert.Equal((double?)expected,reading?.UsedPercent);
+        Assert.Null(GeminiQuota.Parse(json,DateTimeOffset.MaxValue));
+    }
     [Fact]
     public void PlotTimeClampsToAxis()
     {

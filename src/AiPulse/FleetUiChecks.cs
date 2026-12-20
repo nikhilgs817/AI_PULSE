@@ -25,10 +25,21 @@ public sealed partial class MainWindow
             {
                 var host=hub.AuthenticateHost(pair.Item1.Token)!;
                 var snapshot=new HostSnapshot{Name=host.Name,Platform=pair.Item1==a?"Windows":"Ubuntu",LogicalProcessors=4,SampledAt=now,Cpu="Fixture CPU",Gpu="Fixture GPU",ReadAgentUsage=true,ProcessSampleTime=DateTime.UtcNow,
-                    Readings=[new("cpu.load","CPU","Fixture CPU","%",pair.Item2,"UI fixture"),new("ram.used","RAM","RAM","GiB",8,"UI fixture"),new("ram.total","Total","RAM","GiB",32,"UI fixture")],
+                    Readings=[new("cpu.load","CPU","Fixture CPU","%",pair.Item2,"UI fixture"),new("ram.used","RAM","RAM","GiB",8,"UI fixture"),new("ram.total","Total","RAM","GiB",32,"UI fixture"),
+                        new("ram.available","Available","RAM","GiB",24,"UI fixture"),new("gpu.load","GPU","GPU","%",82,"UI fixture"),
+                        new("cpu.temperature","CPU","CPU","°C",55,"UI fixture"),new("gpu.temperature","GPU","GPU","°C",61,"UI fixture"),
+                        new("gpu.local","GPU memory","GPU","GiB",5,"UI fixture"),new("gpu.local.total","Capacity","GPU","GiB",8,"UI fixture")],
                     ActiveRequests=new(){["fixture-model"]=2},Models=[new("This PC","fixture-model","Loaded",4,4,"Q4",4096,"")],ModelStatus=new(){[host.Name]="Connected"},
                     AgentApps=[new("Codex",[new(123,0,"codex",1,12,300)])]};hub.Live(host,snapshot);
                 var events=new List<SyncEvent>{new(1,"sample",JsonSerializer.Serialize(new SamplePayload(now,snapshot.Readings))),new(2,"usage",JsonSerializer.Serialize(new Usage("identical-request","Ollama","fixture-model","identical-session",now,pair.Item3,2,0,0,0,null,null,"Completed"))),new(3,"session",JsonSerializer.Serialize(new SessionPayload("identical-session","Ollama","fixture-model","Working",now)))};
+                for(int i=1;i<=60;i++)
+                {
+                    var readings=snapshot.Readings.Select(r=>r.Id switch{
+                        "cpu.load"=>r with{Value=pair.Item2+9*Math.Sin(i*.6)},
+                        "gpu.load"=>r with{Value=69+13*Math.Cos(i*.33)+5*Math.Sin(i*2)},
+                        "ram.used"=>r with{Value=8+1.3*Math.Sin(i*.15)},_=>r}).ToList();
+                    events.Add(new(3+i,"sample",JsonSerializer.Serialize(new SamplePayload(now-i*60,readings))));
+                }
                 hub.Ingest(host,new(host.InstallationId,events));
             }
             fleet=new(connection){SelectedHost=b.HostId};fleet.Start();
@@ -52,19 +63,31 @@ public sealed partial class MainWindow
                     "Dashboard refresh retains the populated chart while the pointer is over the page");
             }
             ((IPseudoClasses)hovered.Classes).Set(":pointerover",false);
+            await Task.Delay(250);
+            UpdateLayout();
+            Check(this.GetVisualDescendants().OfType<ComboBox>().Single(c=>AutomationProperties.GetName(c)=="Select monitored host").GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text is "●  Live" or "●  Stale" or "●  Offline"),"Selected host has a visible status badge");
             using(var bitmap=new RenderTargetBitmap(new PixelSize((int)Bounds.Width,(int)Bounds.Height),new Vector(96,96))){bitmap.Render(this);bitmap.Save(Path.Combine(Paths.Root,"fleet-selected-host.png"));}
             // Keep the fixture live even when the chart checks take longer than the freshness window.
+            bool initialLight=LightTheme;
+            TogglePalette(false);await Task.Delay(250);
+            using(var bitmap=new RenderTargetBitmap(new PixelSize((int)Bounds.Width,(int)Bounds.Height),new Vector(96,96)))
+            {
+                bitmap.Render(this);
+                bitmap.Save(Path.Combine(Paths.Root,initialLight?"fleet-dark.png":"fleet-light.png"));
+            }
+            TogglePalette(false);await Task.Delay(250);
             var firstHost=hub.AuthenticateHost(a.Token)!;
             hub.Live(firstHost,firstHost.Snapshot! with { SampledAt=J.Now });
             selector=this.GetVisualDescendants().OfType<ComboBox>().Single(c=>AutomationProperties.GetName(c)=="Select monitored host");
             selector.SelectedIndex=1;for(int i=0;i<100&&(fleet.SelectedMonitor?.Store.Totals(now-1).Input!=11||fleet.SelectedMonitor?.Value("cpu.load")!=31);i++)await Task.Delay(100);RenderBody();
             Check(service.Store.Totals(now-1).Input==11&&service.Value("cpu.load")==31,"Switching hosts replaces the complete data scope without mixing identical record names");
             localService.Settings.Compact=true;localService.Settings.CompactVertical=true;ApplyWindowLayout();RenderBody();await Task.Delay(100);
-            Check(this.GetVisualDescendants().OfType<QuotaRing>().Count()==4,"Fleet compact keeps desktop ChatGPT and Claude meters");
+            Check(this.GetVisualDescendants().OfType<QuotaRing>().Count()==5,"Fleet compact keeps desktop ChatGPT and Claude meters");
             Check(Height==309+CompactQuotaRowHeight&&header.Bounds.Height==62&&this.GetVisualDescendants().OfType<ComboBox>().Any(c=>AutomationProperties.GetName(c)=="Select monitored host"),"Compact fleet mode retains the host dropdown with a bounded additional row");
             using(var bitmap=new RenderTargetBitmap(new PixelSize((int)Bounds.Width,(int)Bounds.Height),new Vector(96,96))){bitmap.Render(this);bitmap.Save(Path.Combine(Paths.Root,"fleet-compact.png"));}
             localService.Settings.Compact=false;page="Token";layoutPage=null;ApplyWindowLayout();RenderBody();await Task.Delay(150);
-            Check(this.GetVisualDescendants().OfType<QuotaRing>().Count()==4&&this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="Subscription usage · this PC"),"Selected fleet host keeps local subscription meters on Token");
+            Check(this.GetVisualDescendants().OfType<QuotaRing>().Count()==5&&this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="Subscription usage · this PC"),"Selected fleet host keeps local subscription meters on Token");
+            using(var bitmap=new RenderTargetBitmap(new PixelSize((int)Bounds.Width,(int)Bounds.Height),new Vector(96,96))){bitmap.Render(this);bitmap.Save(Path.Combine(Paths.Root,"fleet-token.png"));}
             page="Overview";fleet.SelectedHost="";ApplyWindowLayout();layoutPage=null;RenderBody();await Task.Delay(150);
             Check(this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="All hosts")&&this.GetVisualDescendants().OfType<Button>().Count(b=>b.Content?.ToString()?.StartsWith("Monitor ")==true)==2,"All hosts shows fleet status and a drill-down for each host");
             using(var bitmap=new RenderTargetBitmap(new PixelSize((int)Bounds.Width,(int)Bounds.Height),new Vector(96,96))){bitmap.Render(this);bitmap.Save(Path.Combine(Paths.Root,"fleet-all-hosts.png"));}

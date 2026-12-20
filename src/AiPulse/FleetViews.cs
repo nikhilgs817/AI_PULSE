@@ -28,7 +28,42 @@ public sealed partial class MainWindow
         if(selected<0){choices.Add("Selected host · waiting");ids=ids.Append(fleet.SelectedHost).ToArray();selected=ids.Length-1;}
         var selector=new ComboBox{ItemsSource=choices,SelectedIndex=selected,MinHeight=compact?25:34,FontSize=compact?11:12,HorizontalAlignment=compact?HorizontalAlignment.Stretch:HorizontalAlignment.Center,MaxWidth=compact?double.PositiveInfinity:300,MinWidth=compact?0:180};
         AutomationProperties.SetName(selector,"Select monitored host");
-        if(compact){selector.Background=Brush.Parse("#20ffffff");selector.BorderBrush=Brush.Parse("#60e7f1ff");selector.CornerRadius=new CornerRadius(12);}
+        selector.Background=compact?Paint("#291f3553","#b3ffffff"):Panel;
+        selector.BorderBrush=Paint("#35496b","#c4d5ed");
+        selector.Foreground=Ink(null);
+        selector.CornerRadius=new CornerRadius(compact?12:10);
+        selector.Padding=new Thickness(compact?8:12,compact?1:4,6,compact?1:4);
+        selector.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+        selector.VerticalContentAlignment=VerticalAlignment.Center;
+        selector.Cursor=new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand);
+        selector.ItemTemplate=new Avalonia.Controls.Templates.FuncDataTemplate<string>((choice,_)=>{
+            int split=choice.LastIndexOf(" · ",StringComparison.Ordinal);
+            var status=split<0?"":choice[(split+3)..];
+            var row=new Grid{ColumnDefinitions=new("Auto,*,Auto"),ColumnSpacing=compact?6:9};
+            var icon=new Avalonia.Controls.Shapes.Path{
+                Data=Geometry.Parse("M1,2 H17 V13 H1 Z M9,13 V17 M5,17 H13"),
+                Stroke=Paint("#9abaff","#375db1"),StrokeThickness=1.5,
+                Width=compact?13:16,Height=compact?13:16,Stretch=Stretch.Uniform,VerticalAlignment=VerticalAlignment.Center};
+            row.Children.Add(icon);
+            var name=Text(split<0?choice:choice[..split],compact?11:13,null,true);
+            name.TextWrapping=TextWrapping.NoWrap;name.TextTrimming=TextTrimming.CharacterEllipsis;
+            name.MaxWidth=compact?130:156;
+            Grid.SetColumn(name,1);row.Children.Add(name);
+            if(status.Length>0)
+            {
+                var (ink,fill)=status switch{
+                    "Live"=>(Paint("#75ebc2","#056748"),Paint("#183e39","#dcf7ed")),
+                    "Offline" or "Revoked"=>(Paint("#ffadb5","#a2213d"),Paint("#492333","#ffe4ea")),
+                    _=>(Paint("#ffce81","#855007"),Paint("#44341e","#fff0ce"))};
+                var state=Text("●  "+status,compact?10:11,null,true);
+                state.Foreground=ink;state.TextWrapping=TextWrapping.NoWrap;
+                var badge=new Border{Child=state,Background=fill,CornerRadius=new CornerRadius(10),
+                    Padding=new Thickness(7,compact?1:2),VerticalAlignment=VerticalAlignment.Center};
+                Grid.SetColumn(badge,2);row.Children.Add(badge);
+            }
+            AutomationProperties.SetName(row,choice);
+            return row;
+        });
         selector.SelectionChanged+=(_,_)=>{if(selector.SelectedIndex<0||selector.SelectedIndex>=ids.Length)return;ResetAssistant();fleet.SelectedHost=ids[selector.SelectedIndex];localService.Settings.SelectedHostId=fleet.SelectedHost;Paths.Save(localService.Settings);modelsExpanded=false;layoutPage=null;scroller=null;RenderBody();};
         if(compact){title.RowDefinitions=new("Auto,28");Grid.SetRow(selector,1);Grid.SetColumnSpan(selector,2);}else Grid.SetColumnSpan(selector,2);
         title.Children.Add(selector);lastHostMenu=string.Join('|',choices);
