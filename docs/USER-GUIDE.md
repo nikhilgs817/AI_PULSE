@@ -186,3 +186,7 @@ Remote endpoints should be on a private network or protected transport. URLs wit
 - **No new history while asleep:** collection cannot run when the computer is asleep/off. Gaps are expected; backups catch up after resume.
 - **App already running:** open the shortcut again to bring its existing window forward, or use the tray Open action. One process per data directory prevents concurrent collectors from duplicating history.
 - **Model traffic fails after closing AI Pulse:** clients configured to use its gateway need AI Pulse running. Change the client back to the direct Ollama endpoint for rollback.
+
+### Command Center integration on Windows
+
+When Command Center registers as the browser receiver, the Token tab shows Gemini Apps via Command Center. AIPULSE reads the shared five-hour and weekly windows from %LOCALAPPDATA%/InstallHub/subscriptions/gemini.json. Expired or absent readings are unavailable. The old standalone file is ignored. Disabling local usage metadata hides these meters in AIPULSE. Disable the browser extension to stop shared collection. Other apps can call the read-only subscription_usage MCP tool on Command Center.

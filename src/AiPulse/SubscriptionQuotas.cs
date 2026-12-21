@@ -254,11 +254,12 @@ public sealed partial class MainWindow
             if (localService.Settings.ReadAgentUsage && ProviderQuota.FreshWindow(window, now) is not null && forecasts.Project(key, now) is { } projection)
                 content.Children.Add(Text($"{provider} {period}: {projection.Describe(now)}", 12, projection.LimitAt is { } hit && (projection.ResetsAt is null || hit < projection.ResetsAt) ? "#e8b65f" : "#b3c8e2"));
         var agy=localService.Settings.ReadAgentUsage?ProviderQuota.FreshWindow(antigravityWeekly,now):null;
+        var geminiSource=GeminiBridge.Central?"Gemini Apps via Command Center":"Gemini Apps";
         var current=localService.Settings.ReadAgentUsage?ProviderQuota.FreshWindow(geminiApps.FiveHour,now):null;
         var week=localService.Settings.ReadAgentUsage?ProviderQuota.FreshWindow(geminiApps.Weekly,now):null;
         string Limit(QuotaWindow? q)=>q==null?"—":$"{q.UsedPercent:0.#}% used · resets {q.ResetsAt?.ToLocalTime():MMM d HH:mm}";
-        content.Children.Add(Text(current!=null||week!=null?$"Gemini Apps · 5h {Limit(current)} · Weekly {Limit(week)}":
-            geminiPending?"Checking Gemini Apps…":"Gemini Apps · Waiting for the browser extension. Sign in to Google in Chrome or Edge.",12,"#9eb1ca"));
+        content.Children.Add(Text(current!=null||week!=null?$"{geminiSource} · 5h {Limit(current)} · Weekly {Limit(week)}":
+            geminiPending?"Checking Gemini Apps…":$"{geminiSource} · Waiting for the browser extension. Sign in to Google in Chrome or Edge.",12,"#9eb1ca"));
         if(localService.Settings.ReadAgentUsage)
         {
             var connect=Btn("Set up Gemini extension…");

@@ -10,6 +10,9 @@ internal static class GeminiBridge
     const string Host = "com.aipulse.gemini";
     static string Cache => Path.Combine(Paths.DefaultRoot, "gemini-limits.json");
 
+    static string SharedRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "InstallHub", "subscriptions");
+    internal static bool Central => OperatingSystem.IsWindows() && File.Exists(Path.Combine(SharedRoot, Host + ".json"));
+
     internal static void Setup(bool reveal = true)
     {
         var extension = Path.Combine(AppContext.BaseDirectory, "GeminiExtension");
@@ -18,6 +21,12 @@ internal static class GeminiBridge
             name = Host, description = "AIPULSE Gemini Apps usage", path = Environment.ProcessPath,
             type = "stdio", allowed_origins = new[] { Origin }
         });
+        if (Central)
+        {
+            // Keep the Command Center receiver registered during desktop upgrades.
+            if (reveal) Process.Start(new ProcessStartInfo(extension){UseShellExecute=true});
+            return;
+        }
         if (OperatingSystem.IsWindows())
         {
             var file = Path.Combine(Paths.DefaultRoot, Host + ".json");
@@ -41,8 +50,9 @@ internal static class GeminiBridge
 
     internal static ProviderQuota Read()
     {
-        if (File.Exists(Cache) && new FileInfo(Cache).Length < 2048)
-            return JsonSerializer.Deserialize<ProviderQuota>(File.ReadAllText(Cache)) ?? new(null,null,null);
+        var path = Central ? Path.Combine(SharedRoot,"gemini.json") : Cache;
+        if (File.Exists(path) && new FileInfo(path).Length < 2048)
+            return JsonSerializer.Deserialize<ProviderQuota>(File.ReadAllText(path)) ?? new(null,null,null);
         return new(null,null,null);
     }
 
