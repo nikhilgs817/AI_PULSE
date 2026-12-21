@@ -61,12 +61,19 @@ public sealed partial class VllmMetrics : IDisposable
             try { url = Ollama.Validate(raw); } catch (InvalidOperationException) { continue; }
             // Offline or non-vLLM addresses are re-checked once a minute, live servers every poll.
             if (schedule.TryGetValue(url, out var planned) && now < planned.Next) { servers.AddRange(planned.Last); continue; }
+            string instance = new Uri(url).Authority;
             int before = servers.Count;
             try
             {
                 string text = await client.GetStringAsync(url + "/metrics", ct);
                 var values = Parse(text, out var models);
-                if (models.Count == 0) { servers.Add(new(url, "", false, 0, 0, null, 0, null, null, null, null, null, "No vLLM metrics at this address.")); continue; }
+                if (models.Count == 0)
+                {
+                    db.SourceState("vLLM /metrics · " + instance,"Error","No model metrics. Retrying in one minute.");
+                    servers.Add(new(url, "", false, 0, 0, null, 0, null, null, null, null, null, "No vLLM metrics at this address."));
+                    schedule[url]=(now+60,servers.Skip(before).ToList());
+                    continue;
+                }
                 if (!contextLengths.ContainsKey(url)) contextLengths[url] = await MaxModelLen(url, ct);
                 previous.TryGetValue(url, out var last);
                 double seconds = last.Values != null ? now - last.At : 0;
@@ -82,7 +89,7 @@ public sealed partial class VllmMetrics : IDisposable
                     return !double.IsNaN(sum0) && count - count0 > 0 && sum >= sum0 ? (sum - sum0) / (count - count0) : null;
                 }
                 double started = Get(values, "", "process_start_time_seconds");
-                string instance = new Uri(url).Authority;
+
                 foreach (var model in models)
                 {
                     double kv = Get(values, model, "vllm:kv_cache_usage_perc", "vllm:gpu_cache_usage_perc");
@@ -108,6 +115,7 @@ public sealed partial class VllmMetrics : IDisposable
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException or InvalidOperationException or UriFormatException)
             {
                 if (ct.IsCancellationRequested) throw;
+                db.SourceState("vLLM /metrics · " + instance,"Disconnected","Endpoint unavailable. Retrying in one minute.");
                 servers.Add(new(url, "", false, 0, 0, null, 0, null, null, null, null, null, "Offline / unavailable"));
             }
             var polled = servers.Skip(before).ToList();

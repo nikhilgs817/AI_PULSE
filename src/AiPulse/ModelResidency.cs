@@ -42,7 +42,12 @@ public sealed class ModelResidency
                 resident.Remove(Key(m));
             }
             foreach (var m in loaded) { events.Add(new(now, m.Host, m.Name, "Loaded", m.MemoryGiB, m.GpuGiB)); resident[Key(m)] = m; }
-            foreach (var m in current) resident[m.Key] = m.Value;
+            foreach (var m in current)
+            {
+                if(resident.TryGetValue(m.Key,out var old)&&!string.IsNullOrEmpty(old.Digest)&&!string.IsNullOrEmpty(m.Value.Digest)&&old.Digest!=m.Value.Digest)
+                    events.Add(new(now,m.Value.Host,m.Value.Name,"Deployment",m.Value.MemoryGiB,m.Value.GpuGiB));
+                resident[m.Key]=m.Value;
+            }
             events.RemoveAll(e => e.Time < now - 86400);
         }
     }

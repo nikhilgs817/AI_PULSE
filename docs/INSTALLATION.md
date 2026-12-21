@@ -1,6 +1,12 @@
 # Installation
 
-This guide covers the 3.0.0 source version. Check the tag on [Releases](https://github.com/nikhilgs817/AI_PULSE/releases) for downloadable versions. The examples below use 3.0.0 filenames. Replace the version with the one you downloaded. See [all dashboard screenshots](SCREENSHOTS.md).
+This guide covers the 4.0.0 source version. Check the tag on [Releases](https://github.com/nikhilgs817/AI_PULSE/releases) for downloadable versions. The examples below use 4.0.0 filenames. Replace the version with the one you downloaded. See [all dashboard screenshots](SCREENSHOTS.md).
+
+## Upgrading a fleet to 4.0
+
+Keep the original pairing files and take a verified backup before upgrading. Update all dashboards first, then the Hub, then each Host Agent. The new operation event requires a 4.0 Hub and reader. A 3.x Hub can reject uploads containing it. Installing the desktop alone leaves the separate services untouched. Follow the [service upgrade instructions](CENTRAL-MONITORING.md#services-upgrades-and-removal) and reuse each existing configuration. Check **All hosts** for Live status and **Alerts** for collector heartbeats and recent incidents. Confirm the queue drains on each host. Existing records remain available. New event types start when their collectors upgrade.
+
+For standalone installations, update the desktop and keep the same data directory. Optional webhook delivery requires a configured environment variable. See the [4.0 guide](monitoring-releases.md).
 
 ## Windows
 
@@ -45,10 +51,10 @@ Open a newer installer to upgrade. Close AI Pulse with **Ctrl+Q** or its tray **
 
 Target platforms are Ubuntu Desktop x64 24.04 and 26.04; check the [validation report](VALIDATION.md) for which environments have actually run tests.
 
-Download `ai-pulse_3.0.0_amd64.deb`. If your desktop has a graphical installer for local DEB packages, open it and select Install. Some Ubuntu installations do not associate DEB files with a graphical installer. In that case:
+Download `ai-pulse_4.0.0_amd64.deb`. If your desktop has a graphical installer for local DEB packages, open it and select Install. Some Ubuntu installations do not associate DEB files with a graphical installer. In that case:
 
 ```bash
-sudo apt install ./ai-pulse_3.0.0_amd64.deb
+sudo apt install ./ai-pulse_4.0.0_amd64.deb
 ai-pulse
 ```
 

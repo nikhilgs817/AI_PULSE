@@ -52,12 +52,14 @@ public sealed partial class MainWindow
         if(!editing)
         {
             int current=history?historySeconds:overviewSeconds;
-            tools.Children.Add(ChartRangePicker(history?"History chart range":"Overview chart range",current,seconds=>{
+            if(focus!=null||scopeLab!=null)tools.Children.Add(Action("Reset interval",()=>{ResetWindow();RenderBody();}));
+            else tools.Children.Add(ChartRangePicker(history?"History chart range":"Overview chart range",current,seconds=>{
+                ResetWindow();
                 if(history||linkedRange)historySeconds=seconds;
                 if(!history||linkedRange)overviewSeconds=seconds;
             }));
             var sync=Action(linkedRange?"Linked ✓":"Link ranges",()=>{
-                linkedRange=!linkedRange;
+                ResetWindow();linkedRange=!linkedRange;
                 if(linkedRange)historySeconds=overviewSeconds=current;
                 RenderBody();
             });

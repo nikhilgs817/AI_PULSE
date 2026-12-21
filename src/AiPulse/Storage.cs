@@ -44,6 +44,7 @@ public sealed partial class Storage : IDisposable
         InitializeAgentSpawns();
         InitializeClaudeCosts();
         InitializeRequestTraces();
+        InitializeOperations();
         }
         catch{db.Dispose();throw;}
     }
@@ -88,23 +89,23 @@ public sealed partial class Storage : IDisposable
         lock(gate){using var tx=db.BeginTransaction();SessionCore(payload);AppendEvent("session",payload);tx.Commit();}
     }
     void SessionCore(SessionPayload s)=>Execute("INSERT INTO sessions VALUES(@p0,@p1,@p2,@p3,@p4) ON CONFLICT(id) DO UPDATE SET model=CASE WHEN excluded.model='' THEN model ELSE excluded.model END,state=excluded.state,last_seen=excluded.last_seen WHERE excluded.last_seen>=last_seen",s.Id,s.Source,s.Model,s.State,s.Time);
-    public List<SessionInfo> Sessions(int days=1,string search="")
+    public List<SessionInfo> Sessions(int days=1,string search="",long? start=null,long? end=null,string model="",string agent="")
     {
-        lock(gate){using var c=Command("SELECT s.id,s.source,s.model,s.state,s.last_seen,coalesce(sum(u.input),0),coalesce(sum(u.output),0),coalesce(sum(u.cached),0) FROM sessions s LEFT JOIN usage u ON u.session=s.id AND u.time>=@p0 WHERE s.last_seen>=@p0 AND (@p1='' OR instr(lower(s.id||' '||s.source||' '||s.model||' '||s.state),lower(@p1))>0) GROUP BY s.id ORDER BY s.last_seen DESC LIMIT 100",J.Now-days*86400L,search.Trim());
+        lock(gate){using var c=Command("SELECT s.id,s.source,s.model,s.state,s.last_seen,coalesce(sum(u.input),0),coalesce(sum(u.output),0),coalesce(sum(u.cached),0) FROM sessions s LEFT JOIN usage u ON u.session=s.id AND u.time BETWEEN @p0 AND @p2 AND (@p3='' OR u.model=@p3) WHERE (s.last_seen BETWEEN @p0 AND @p2 OR u.id IS NOT NULL) AND (@p3='' OR s.model=@p3 OR u.id IS NOT NULL) AND (@p4='' OR s.source=@p4 OR s.id=@p4) AND (@p1='' OR instr(lower(s.id||' '||s.source||' '||s.model||' '||s.state),lower(@p1))>0) GROUP BY s.id ORDER BY s.last_seen DESC LIMIT 100",start??J.Now-days*86400L,search.Trim(),end??J.Now,model,agent);
         using var r=c.ExecuteReader();var rows=new List<SessionInfo>();while(r.Read())rows.Add(new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetInt64(4),r.GetInt64(5),r.GetInt64(6),r.GetInt64(7)));return rows;}
     }
-    public List<Usage> UsageSince(long since,string? source=null,int limit=20000)
+    public List<Usage> UsageSince(long since,string? source=null,int limit=20000,long? until=null,string model="",string agent="")
     {
-        lock(gate){using var c=Command("SELECT * FROM usage WHERE time>=@p0 AND (@p1 IS NULL OR source=@p1) ORDER BY time DESC LIMIT @p2",since,source,Math.Clamp(limit,1,20000));using var r=c.ExecuteReader();var rows=new List<Usage>();
+        lock(gate){using var c=Command("SELECT * FROM usage"+ScopedUsage+" AND (@p4 IS NULL OR source=@p4) ORDER BY time DESC LIMIT @p5",since,until??long.MaxValue,model,agent,source,Math.Clamp(limit,1,20000));using var r=c.ExecuteReader();var rows=new List<Usage>();
         while(r.Read())rows.Add(new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetInt64(4),r.GetInt64(5),r.GetInt64(6),r.GetInt64(7),r.GetInt64(8),r.GetInt64(9),r.IsDBNull(10)?null:r.GetDouble(10),r.IsDBNull(11)?null:r.GetDouble(11),r.GetString(12)));return rows;}
     }
     public (long Input,long Output,long Cached,long Requests) Totals(long since)
     {
         lock(gate)return Totals(db,null,since);
     }
-    static (long Input,long Output,long Cached,long Requests) Totals(SqliteConnection connection,SqliteTransaction? transaction,long since)
+    static (long Input,long Output,long Cached,long Requests) Totals(SqliteConnection connection,SqliteTransaction? transaction,long since,long end=long.MaxValue,string model="",string agent="")
     {
-        using var command=Command(connection,transaction,"SELECT coalesce(sum(input),0),coalesce(sum(output),0),coalesce(sum(cached),0),count(*) FROM usage WHERE time>=@p0 AND source NOT LIKE '%OTLP%'",since);
+        using var command=Command(connection,transaction,"SELECT coalesce(sum(input),0),coalesce(sum(output),0),coalesce(sum(cached),0),count(*) FROM usage"+ScopedUsage+" AND source NOT LIKE '%OTLP%'",since,end,model,agent);
         using var reader=command.ExecuteReader();reader.Read();
         return(reader.GetInt64(0),reader.GetInt64(1),reader.GetInt64(2),reader.GetInt64(3));
     }
@@ -117,36 +118,36 @@ public sealed partial class Storage : IDisposable
             return r.Read()?(r.GetString(0),r.GetDouble(1),r.GetInt64(2)):null;
         }
     }
-    public (long ActiveAgents,long Tokens,long OnPrem,long Tools) CompactActivity(long since,long now)
+    public (long ActiveAgents,long Tokens,long OnPrem,long Tools) CompactActivity(long since,long now,string model="",string agent="")
     {
         lock(gate){using var c=Command("""
-            SELECT (SELECT count(*) FROM sessions WHERE state IN ('Working','Recent activity') AND last_seen>=@p1-300 AND last_seen<=@p1)
-                   +(SELECT count(DISTINCT agent||char(10)||run) FROM request_traces WHERE agent<>'' AND end_ms>=(@p1-300)*1000 AND end_ms<=(@p1+300)*1000),
+            SELECT (SELECT count(*) FROM sessions WHERE state IN ('Working','Recent activity') AND last_seen>=@p1-300 AND last_seen<=@p1 AND (@p2='' OR model=@p2) AND (@p3='' OR source=@p3 OR id=@p3))
+                   +(SELECT count(DISTINCT agent||char(10)||run) FROM request_traces WHERE agent<>'' AND end_ms>=(@p1-300)*1000 AND end_ms<=(@p1+300)*1000 AND (@p2='' OR model=@p2) AND (@p3='' OR source=@p3 OR agent=@p3)),
                    coalesce(sum(input+output),0),
                    coalesce(sum(CASE WHEN source IN ('Ollama','AIPULSE Assistant') THEN input+output ELSE 0 END),0),
                    coalesce(sum(CASE WHEN source NOT IN ('Ollama','AIPULSE Assistant') THEN input+output ELSE 0 END),0)
             FROM usage WHERE time>=@p0 AND time<=@p1 AND source NOT LIKE '%OTLP%'
-            """,since,now);using var r=c.ExecuteReader();r.Read();return(r.GetInt64(0),r.GetInt64(1),r.GetInt64(2),r.GetInt64(3));}
+            """,since,now,model,agent);using var r=c.ExecuteReader();r.Read();return(r.GetInt64(0),r.GetInt64(1),r.GetInt64(2),r.GetInt64(3));}
     }
     public List<UsageCoverage> TokenCoverage(long now)
     {
         lock(gate){using var c=Command("SELECT source,count(*),sum(input+output),max(time) FROM usage WHERE time BETWEEN @p0 AND @p1 GROUP BY source ORDER BY source",now-RetentionDays*86400L,now);
         using var r=c.ExecuteReader();var rows=new List<UsageCoverage>();while(r.Read())rows.Add(new(r.GetString(0),r.GetInt64(1),r.GetInt64(2),r.GetInt64(3)));return rows;}
     }
-    public List<TokenBreakdown> TokenBreakdown(long since,long? until=null)
+    public List<TokenBreakdown> TokenBreakdown(long since,long? until=null,string model="",string agent="")
     {
         // Aggregate in SQLite over the entire selected range, without UsageSince's display cap.
         lock(gate){using var c=Command("""
             SELECT source,model,sum(input),sum(output),sum(cached),sum(cache_write),sum(reasoning),
                    sum(max(0,input-cached-cache_write)),count(*),
                    sum(CASE WHEN status IN ('Completed','Reported') THEN 0 ELSE 1 END)
-            FROM usage WHERE time BETWEEN @p0 AND @p1 GROUP BY source,model ORDER BY sum(input+output) DESC,source,model
-            """,since,until??J.Now);
+            FROM usage
+            """+ScopedUsage+"GROUP BY source,model ORDER BY sum(input+output) DESC,source,model",since,until??J.Now,model,agent);
             using var r=c.ExecuteReader();var rows=new List<TokenBreakdown>();
             while(r.Read())rows.Add(new(r.GetString(0),r.GetString(1),r.GetInt64(2),r.GetInt64(3),r.GetInt64(4),r.GetInt64(5),r.GetInt64(6),r.GetInt64(7),r.GetInt64(8),r.GetInt64(9)));
             return rows;}
     }
-    public void ExportUsage(string file,long since,long? until=null)
+    public void ExportUsage(string file,long since,long? until=null,string model="",string agent="")
     {
         // Stream the full retained range without the UI's row cap or an unbounded in-memory list.
         static string Q(string value){if(value.Length>0&&"=+-@\t\r".Contains(value[0]))value="'"+value;return "\""+value.Replace("\"","\"\"")+"\"";}
@@ -154,7 +155,7 @@ public sealed partial class Storage : IDisposable
         {
             using var writer=new StreamWriter(file);
             writer.WriteLine("UTC,Source,Model,Session,InputTokens,OutputTokens,CachedInputTokens,CacheWriteTokens,ReasoningTokens,DurationMs,DecodeTokensPerSecond,Status");
-            using var c=Command("SELECT * FROM usage WHERE time BETWEEN @p0 AND @p1 ORDER BY time DESC",since,until??J.Now);using var r=c.ExecuteReader();
+            using var c=Command("SELECT * FROM usage"+ScopedUsage+"ORDER BY time DESC",since,until??J.Now,model,agent);using var r=c.ExecuteReader();
             while(r.Read())
             {
                 var cells=new List<string>{Q(DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(4)).ToString("O")),Q(r.GetString(1)),Q(r.GetString(2)),Q(r.GetString(3))};
@@ -190,12 +191,12 @@ public sealed partial class Storage : IDisposable
             throw new OperationCanceledException(cancellation);
         }
     }
-    internal HistoryPageSnapshot ReadHistoryPage(long since,long end,CancellationToken cancellation)
+    internal HistoryPageSnapshot ReadHistoryPage(long since,long end,CancellationToken cancellation,string model="",string agent="")
     {
         long retentionStart=end-RetentionDays*86400L;
         return ReadHistorySnapshot(cancellation,(connection,transaction)=>
         {
-            var totals=Totals(connection,transaction,Math.Max(since,retentionStart));
+            var totals=Totals(connection,transaction,Math.Max(since,retentionStart),end,model,agent);
             using var command=Command(connection,transaction,"""
                 SELECT id,name,device,unit,EXISTS(
                     SELECT 1 FROM minute_metrics AS m WHERE m.id=s.id AND m.time>=@p0
@@ -273,7 +274,7 @@ public sealed partial class Storage : IDisposable
     }
     public void Retain(long now)
     {
-        lock(gate){long cutoff=now-RetentionDays*86400L;Execute("DELETE FROM metrics WHERE time<@p0",now-7*86400);Execute("DELETE FROM minute_metrics WHERE time<@p0",cutoff);Execute("DELETE FROM usage WHERE time<@p0",cutoff);Execute("DELETE FROM claude_costs WHERE time<@p0",cutoff);Execute("DELETE FROM token_intervals WHERE time<@p0",cutoff);Execute("DELETE FROM token_counter_state WHERE time<@p0",cutoff*1_000_000_000);Execute("DELETE FROM sessions WHERE last_seen<@p0",cutoff);Execute("DELETE FROM agent_spawns WHERE time<@p0",cutoff);Execute("DELETE FROM request_traces WHERE end_ms<@p0",cutoff*1000);Execute("DELETE FROM alerts WHERE time<@p0 AND active=0",cutoff);Execute("PRAGMA wal_checkpoint(PASSIVE)");}
+        lock(gate){long cutoff=now-RetentionDays*86400L;Execute("DELETE FROM operations WHERE time<@p0",cutoff);Execute("DELETE FROM metrics WHERE time<@p0",now-7*86400);Execute("DELETE FROM minute_metrics WHERE time<@p0",cutoff);Execute("DELETE FROM usage WHERE time<@p0",cutoff);Execute("DELETE FROM claude_costs WHERE time<@p0",cutoff);Execute("DELETE FROM token_intervals WHERE time<@p0",cutoff);Execute("DELETE FROM token_counter_state WHERE time<@p0",cutoff*1_000_000_000);Execute("DELETE FROM sessions WHERE last_seen<@p0",cutoff);Execute("DELETE FROM agent_spawns WHERE time<@p0",cutoff);Execute("DELETE FROM request_traces WHERE end_ms<@p0",cutoff*1000);Execute("DELETE FROM alerts WHERE time<@p0 AND active=0",cutoff);Execute("PRAGMA wal_checkpoint(PASSIVE)");}
     }
     public void Dispose(){lock(gate)db.Dispose();}
 }

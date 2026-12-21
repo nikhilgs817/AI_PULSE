@@ -178,7 +178,11 @@ public sealed partial class MainWindow : Window
     }
     void ToggleMaximize(){if(!localService.Settings.Compact)WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;}
     public void ToggleMode(){SavePosition();localService.Settings.Compact=!localService.Settings.Compact;Paths.Save(localService.Settings);ApplyWindowLayout();RenderBody();KeepOnScreen();}
-    void TimerTick()=>Refresh();
+    void TimerTick()
+    {
+        try{CheckOperations();}catch(Exception error){Paths.Log("alert-evaluation",error);}
+        Refresh();
+    }
     void Refresh()
     {
         if(overviewDragPending||overviewShelfOpen||!IsVisible&&updates++>0)return;
@@ -249,6 +253,8 @@ public sealed partial class MainWindow : Window
                 "Models"=>ModelsPage(),"Agents"=>AgentsPage(),"Token"=>TokenPage(),"History"=>HistoryPage(),
                 "Alerts"=>AlertsPage(),"Disk"=>DiskPage(),"Drive"=>DrivePage(),_=>SettingsPage()
             };
+            if(hostPage&&!fleetOverview&&!waitingForHost&&content is StackPanel pane&&page is "Overview" or "History" or "Agents" or "Models" or "Token")
+                pane.Children.Insert(0,ScopeBar());
             Reconciler.Show(scroller!,content);scroller!.Offset=offset;
             if(entering)Motion.Enter(scroller);
         }

@@ -174,6 +174,7 @@ public static class FleetTests
                 })
                 using(var agentStop=new CancellationTokenSource())
                 {
+                    monitor.Store.RecordOperation(new(J.Now,"Deployment · test"));
                     monitor.Store.RecordAgentSpawn("Codex","fleet-fixture",J.Now);
                     long traceEnd=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                     monitor.Store.PutTrace(new("fleet-trace","Ollama","fixture","","",traceEnd-1000,traceEnd,0.2,null,0.8,null,12,7,200,"Completed"));
@@ -186,6 +187,7 @@ public static class FleetTests
                         for(int i=0;i<200&&!HasOsSample();i++)await Task.Delay(100);
                         Check(HasOsSample(),"A real background Host Agent sends OS hardware samples over HTTPS while optional Windows sensors are starting");
                         var received=hub.View(realConfig.HostId,0)!.Events;
+                        Check(received.Any(e=>e.Kind=="operation"),"Deployment marker delivered over the live Hub protocol");
                         Check(received.Any(e=>e.Kind=="agent-spawn")&&received.Any(e=>e.Kind=="request-trace"),"Agent starts and request traces are accepted alongside hardware history in the same backlog");
                         releaseSensors.Set();
                         stop.Cancel();try{await running;}catch(OperationCanceledException){}

@@ -46,6 +46,7 @@ public sealed class FleetDashboard : IDisposable
     string HostCacheFile=>Path.Combine(Paths.Root,"fleet-cache",J.Hash(connection.Url)[..16],"hosts.json");
     public MonitorService? SelectedMonitor {get{lock(gate)return monitors.GetValueOrDefault(SelectedHost);}}
     public void Start(){if(SelectedHost!="")EnsureMonitor(SelectedHost);task=Task.Run(Run);}
+    internal Storage HostStore(string id)=>EnsureMonitor(id).Store;
     MonitorService EnsureMonitor(string id)
     {
         if(!Guid.TryParseExact(id,"N",out _))throw new InvalidDataException();
@@ -59,7 +60,36 @@ public sealed class FleetDashboard : IDisposable
             return monitor;
         }
     }
-    Task Run()=>Task.WhenAll(PollLive(),PollHistory());
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string,(HostSnapshot Data,long Seen)> background=new();
+    internal HostSnapshot? Latest(string id)
+    {
+        if(id==SelectedHost&&SelectedMonitor is {Fresh:true} selected)return selected.RemoteSnapshot;
+        return background.TryGetValue(id,out var item)&&J.Now-item.Seen<=20?item.Data:null;
+    }
+    Task Run()=>Task.WhenAll(PollLive(),PollHistory(),PollOtherHosts());
+    async Task PollOtherHosts()
+    {
+        using var client=FleetFiles.Client(connection);client.Timeout=TimeSpan.FromSeconds(6);
+        while(!stop.IsCancellationRequested)
+        {
+            try
+            {
+                await Parallel.ForEachAsync(Hosts.Where(h=>h.Id!=SelectedHost&&h.Status=="Live"),
+                    new ParallelOptions{MaxDegreeOfParallelism=4,CancellationToken=stop.Token},async(h,ct)=>{
+                        try
+                        {
+                            var view=await client.GetFromJsonAsync<HostView>("/fleet/v1/state/"+h.Id,ct);
+                            if(view?.Snapshot is {} snapshot&&view.Host.Status=="Live")background[h.Id]=(snapshot,J.Now);
+                            else background.TryRemove(h.Id,out _);
+                        }
+                        catch(Exception)when(!ct.IsCancellationRequested){background.TryRemove(h.Id,out _);}
+                    });
+                foreach(var id in background.Keys.Where(k=>!Hosts.Any(h=>h.Id==k)))background.TryRemove(id,out _);
+                await Task.Delay(5000,stop.Token);
+            }
+            catch(OperationCanceledException)when(stop.IsCancellationRequested){break;}
+        }
+    }
     async Task PollLive()
     {
         using var client=FleetFiles.Client(connection);client.Timeout=TimeSpan.FromSeconds(8);
@@ -70,11 +100,13 @@ public sealed class FleetDashboard : IDisposable
                 Hosts=await client.GetFromJsonAsync<List<HostSummary>>("/fleet/v1/hosts",stop.Token)??[];LastContact=J.Now;FleetFiles.Write(HostCacheFile,Hosts);
                 Status=CatchingUp?"Hub connected · history syncing":"Hub connected · history current";
                 string id=SelectedHost;
+                if(id!=""&&!Hosts.Any(h=>h.Id==id)&&SelectedMonitor is {RemoteSnapshot:{} missing} absent)absent.ApplySnapshot(missing,false);
                 if(id!=""&&Hosts.Any(h=>h.Id==id))
                 {
                     var monitor=EnsureMonitor(id);var view=await client.GetFromJsonAsync<HostView>("/fleet/v1/state/"+id,stop.Token)??throw new InvalidDataException();
                     string previous=monitor.Store.SyncState("hub-id");if(previous!=""&&previous!=view.HubId)throw new InvalidDataException("Hub identity changed. Reconnect with a new profile.");
-                    if(view.Snapshot!=null){monitor.Store.SyncState("last-snapshot",System.Text.Json.JsonSerializer.Serialize(view.Snapshot));monitor.ApplySnapshot(view.Snapshot,view.Host.Status=="Live");}
+                    if(view.Snapshot==null&&monitor.RemoteSnapshot is {} cached)monitor.ApplySnapshot(cached,false);
+                    if(view.Snapshot!=null){background.TryRemove(id,out _);monitor.Store.SyncState("last-snapshot",System.Text.Json.JsonSerializer.Serialize(view.Snapshot));monitor.ApplySnapshot(view.Snapshot,view.Host.Status=="Live");}
                 }
             }
             catch(OperationCanceledException)when(stop.IsCancellationRequested){break;}

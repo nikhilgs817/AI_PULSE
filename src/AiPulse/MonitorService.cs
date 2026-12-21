@@ -21,7 +21,7 @@ public sealed class MonitorService : IDisposable
     public string Health{get;private set;}="Starting";
     public sealed record CollectorStatus(string Name,long LastCompleted,long NextAttempt,string? LastError);
     readonly ConcurrentDictionary<string,CollectorStatus> collectors=new();
-    public IReadOnlyList<CollectorStatus> CollectorHealth=>collectors.Values.OrderBy(s=>s.Name).ToArray();
+    public IReadOnlyList<CollectorStatus> CollectorHealth=>IsRemote?RemoteSnapshot?.Collectors??[]:collectors.Values.OrderBy(s=>s.Name).ToArray();
     readonly CancellationTokenSource stop=new();
     readonly List<Task> workers=[];
     Task<string?>? backupTask;
@@ -32,7 +32,7 @@ public sealed class MonitorService : IDisposable
     readonly Dictionary<string,long> breaches=[];
     public bool IsRemote {get;}
     public bool RemoteLive {get;private set;}
-    public bool Fresh=>LastSample>0&&(IsRemote?RemoteLive:Math.Abs(J.Now-LastSample)<=8);
+    public bool Fresh=>LastSample>0&&(IsRemote?RemoteLive&&Environment.TickCount64-remoteReceived<15000:Math.Abs(J.Now-LastSample)<=8);
     public HostSnapshot? RemoteSnapshot {get;private set;}
     public string HostName=>RemoteSnapshot?.Name??Environment.MachineName;
     public string HostPlatform=>RemoteSnapshot?.Platform??(OperatingSystem.IsWindows()?"Windows":"Ubuntu / Linux");
@@ -62,15 +62,16 @@ public sealed class MonitorService : IDisposable
         Gateway=new(Store,Ollama,settings,relayPort:relayPort,relay:Relay);
         Telemetry=new(Store,settings.TelemetryPort);
     }
+    long remoteReceived;
     public void ApplySnapshot(HostSnapshot snapshot,bool live)
     {
-        RemoteLive=live;RemoteSnapshot=snapshot;Readings=live?snapshot.Readings: snapshot.Readings.Select(r=>r with{Value=null}).ToList();LastSample=snapshot.SampledAt;Health=snapshot.Health;
+        remoteReceived=Environment.TickCount64;RemoteLive=live;RemoteSnapshot=snapshot;Readings=live?snapshot.Readings: snapshot.Readings.Select(r=>r with{Value=null}).ToList();LastSample=snapshot.SampledAt;Health=snapshot.Health;
         Ollama.ApplySnapshot(live?snapshot.Models:[],snapshot.Installed,live?snapshot.ModelStatus: new(){[snapshot.Name]="Offline / stale"},live?snapshot.ActiveRequests:null);
         Settings.ReadAgentUsage=snapshot.ReadAgentUsage;Settings.RetentionDays=snapshot.RetentionDays;Store.RetentionDays=snapshot.RetentionDays;Settings.LastBackup=snapshot.LastBackup;Settings.LastBackupError=snapshot.BackupError;
     }
     public HostSnapshot Snapshot()
     {
-        var q=Store.QueueInfo();return new(){Name=HostName,Platform=HostPlatform,Cpu=CpuName,Gpu=GpuName,LogicalProcessors=LogicalProcessors,SampledAt=LastSample,Health=Health,AgentStatus=AgentStatus,GatewayStatus=GatewayStatus,ReadAgentUsage=Settings.ReadAgentUsage,RetentionDays=Settings.RetentionDays,LastBackup=Settings.LastBackup,BackupError=Settings.LastBackupError,Readings=Readings,Inventory=Inventory,Processes=Processes,AgentApps=AgentApps,ProcessSampleTime=ProcessSampleTime,UnreadableProcesses=UnreadableProcesses,Models=Ollama.Models,Installed=Ollama.Installed,ModelStatus=Ollama.Status,ActiveRequests=Ollama.Active.ToDictionary(),QueueCount=q.Count,QueueBytes=q.Bytes};
+        var q=Store.QueueInfo();return new(){Collectors=CollectorHealth.ToList(),Name=HostName,Platform=HostPlatform,Cpu=CpuName,Gpu=GpuName,LogicalProcessors=LogicalProcessors,SampledAt=LastSample,Health=Health,AgentStatus=AgentStatus,GatewayStatus=GatewayStatus,ReadAgentUsage=Settings.ReadAgentUsage,RetentionDays=Settings.RetentionDays,LastBackup=Settings.LastBackup,BackupError=Settings.LastBackupError,Readings=Readings,Inventory=Inventory,Processes=Processes,AgentApps=AgentApps,ProcessSampleTime=ProcessSampleTime,UnreadableProcesses=UnreadableProcesses,Models=Ollama.Models,Installed=Ollama.Installed,ModelStatus=Ollama.Status,ActiveRequests=Ollama.Active.ToDictionary(),QueueCount=q.Count,QueueBytes=q.Bytes};
     }
     public void Start()
     {
@@ -108,7 +109,9 @@ public sealed class MonitorService : IDisposable
             {
                 await Ollama.Poll(Settings,token,relayPort,Relay.Runtime);
                 token.ThrowIfCancellationRequested();
-                long now=J.Now;Residency.Observe(Ollama.Models,Ollama.Status,now);Residency.Report(Store,Ollama.Models,now);
+                long now=J.Now;Residency.Observe(Ollama.Models,Ollama.Status,now);foreach(var change in Residency.Since(now))
+                    Store.RecordOperation(new(change.Time,$"{change.Kind} · {change.Model} · {change.Host}",change.Model));
+                Residency.Report(Store,Ollama.Models,now);
             });
             RunPoll("vllm-metrics",4,token=>Settings.VllmEndpoints.Count==0?Task.CompletedTask:Vllm.Poll(Settings.VllmEndpoints.ToArray(),Store,token));
             RunPoll("gpu-details",10,async token=>
@@ -122,6 +125,16 @@ public sealed class MonitorService : IDisposable
                 if(J.Now-logReport>=30){ServerLog.Report(Store,J.Now);logReport=J.Now;}
             });
             StartPoll("agent-import",8,token=>{if(Settings.ReadAgentUsage)Agents.Poll(token);});
+            StartPoll("watchdog",10,token=>
+            {
+                foreach(var c in CollectorHealth.Where(c=>c.Name!="watchdog"))
+                    CheckCoverage("worker-"+c.Name,c.Name,c.LastError!=null||J.Now>c.NextAttempt+60);
+                foreach(var source in Store.SourceStates())
+                    CheckCoverage("source-"+J.Hash(source.Source),source.Source,MainWindow.Classify(source,J.Now) is MainWindow.Health.Broken or MainWindow.Health.Stale);
+                foreach(var endpoint in Ollama.Status)
+                    CheckCoverage("discovery-"+J.Hash(endpoint.Key),"Ollama · "+endpoint.Key,endpoint.Value!="Connected");
+                CheckCoverage("hardware-sample","Hardware sampling",!Fresh);
+            },initialDelay:20);
             StartPoll("maintenance",3600,token=>{Store.Retain(J.Now);EnsureBackup();},initialDelay:5);
             if(Settings.MetricsPilotPort is >0 and <=65535)
                 workers.Add(Task.Run(()=>MetricsPilot.Run(this,Settings.MetricsPilotPort,ct)));
@@ -132,8 +145,10 @@ public sealed class MonitorService : IDisposable
                 RunPoll(name,interval,token=>{work(token);return Task.CompletedTask;},initialDelay);
         }
     }
+    internal static int RetryDelay(int interval,int failures)=>failures==0?interval:Math.Min(120,2<<Math.Clamp(failures-1,0,6));
     async Task Poll(string name,int interval,Func<CancellationToken,Task> work,CancellationToken ct,int initialDelay=0)
     {
+        int failures=0;
         var status=new CollectorStatus(name,0,J.Now+initialDelay,null);
         collectors[name]=status;
         try
@@ -143,18 +158,25 @@ public sealed class MonitorService : IDisposable
             {
                 try
                 {
-                    await work(ct);
-                    status=status with{LastCompleted=J.Now};
+                    using var attempt=CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    if(name is not ("ollama-gateway" or "otlp-receiver" or "maintenance"))
+                        attempt.CancelAfter(TimeSpan.FromSeconds(Math.Max(30,interval*6)));
+                    await work(attempt.Token);
+                    attempt.Token.ThrowIfCancellationRequested();
+                    failures=0;
+                    status=status with{LastCompleted=J.Now,LastError=null};
                 }
                 catch(OperationCanceledException)when(ct.IsCancellationRequested){break;}
                 catch(Exception e)
                 {
                     if(name=="collector")Health="Collector error · check diagnostics";
-                    status=status with{LastError=e.GetType().Name};Paths.Log(name,e);
+                    failures=Math.Min(7,failures+1);
+                    status=status with{LastError=e is OperationCanceledException?"Timeout":e.GetType().Name};Paths.Log(name,e);
                 }
-                status=status with{NextAttempt=J.Now+interval};
+                int delay=RetryDelay(interval,failures);
+                status=status with{NextAttempt=J.Now+delay};
                 collectors[name]=status;
-                await Task.Delay(TimeSpan.FromSeconds(interval),ct);
+                await Task.Delay(TimeSpan.FromSeconds(delay),ct);
             }
         }
         catch(OperationCanceledException)when(ct.IsCancellationRequested){}
@@ -169,10 +191,18 @@ public sealed class MonitorService : IDisposable
         }
         var rows=raw.DistinctBy(r=>r.Id).ToList();
         ct.ThrowIfCancellationRequested();
-        long sampled=J.Now;Store.Sample(sampled,rows);Readings=rows;LastSample=sampled;Health=Hardware.Status;
+        long sampled=J.Now;if(LastSample>0&&sampled-LastSample>10)Store.RecordOperation(new(sampled,$"Capture gap · {sampled-LastSample}s between hardware samples"));Store.Sample(sampled,rows);Readings=rows;LastSample=sampled;Health=Hardware.Status;
         CheckAlerts();
     }
     public double? Value(string id)=>Readings.FirstOrDefault(r=>r.Id==id)?.Value;
+    readonly Dictionary<string,bool> coverage=[];
+    void CheckCoverage(string key,string source,bool issue)
+    {
+        if(!coverage.TryGetValue(key,out var previous))
+            previous=Store.Alerts().Any(a=>a.Key==key&&a.Active);
+        if(previous!=issue)Store.Alert(key,"Telemetry · "+source,issue?"Missing, stale or interrupted. Inspect collector diagnostics.":"Reporting resumed.",issue);
+        coverage[key]=issue;
+    }
     long budgetChecked;
     void CheckAlerts()
     {

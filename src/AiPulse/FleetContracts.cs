@@ -45,6 +45,7 @@ public record RejectedEvent(long Sequence,string Reason);
 public record HostSummary(string Id,string Name,string Platform,string NetworkType,long ReceivedAt,long SampledAt,string Status,long QueueCount,long QueueBytes);
 public sealed record HostSnapshot
 {
+    public List<MonitorService.CollectorStatus> Collectors {get;init;}=[];
     public string Name {get;init;}=Environment.MachineName;
     public string Platform {get;init;}=OperatingSystem.IsWindows()?"Windows":"Ubuntu / Linux";
     public string Cpu {get;init;}="CPU";

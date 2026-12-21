@@ -11,6 +11,27 @@ public sealed partial class MainWindow
     ClusterSnapshot? clusterSnapshot;
     Task? clusterRefresh;
     int clusterRange = 86400;
+    (long Start,long End)? clusterZoom;
+    string ClusterPrefix(Uri url)=>"[Cluster "+J.Hash(url.ToString())[..8]+"] ";
+    void ClusterMarkers(Uri url,ClusterMetrics.Batch workload,long time)
+    {
+        if(workload.Error!=null)return;
+        foreach(var series in workload.Series)
+        {
+            var labels=series.Labels;
+            var key=labels.GetValueOrDefault("aipulse_metric");
+            if(key is not ("deployment" or "crash" or "restarts")||series.Points.Count==0)continue;
+            string target=string.Join("/",new[]{"namespace","deployment","pod","container"}.Select(n=>labels.GetValueOrDefault(n)).Where(v=>!string.IsNullOrWhiteSpace(v)));
+            var store=localService.Store;
+            var id="kube:"+J.Hash(url+"|"+key+"|"+target);
+            double current=series.Points[^1].Value;
+            bool known=double.TryParse(store.SyncState(id),System.Globalization.CultureInfo.InvariantCulture,out var previous);
+            if(known&&previous==current)continue;
+            if((known&&current>previous)||(key=="crash"&&current>0))
+                store.RecordOperation(new(time,ClusterPrefix(url)+(key switch{"deployment"=>"Deployment revision","crash"=>"Crash loop",_=>"Container restart"})+" · "+target),false);
+            store.SyncState(id,current.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+    }
 
     Control ClusterPage()
     {
@@ -38,7 +59,7 @@ public sealed partial class MainWindow
         picker.SelectionChanged += (_, _) =>
         {
             if (picker.SelectedIndex < 0 || ClusterRanges[picker.SelectedIndex].Seconds == clusterRange) return;
-            clusterRange = ClusterRanges[picker.SelectedIndex].Seconds;
+            clusterZoom=null;clusterRange = ClusterRanges[picker.SelectedIndex].Seconds;
             RenderBody();
         };
         toolbar.Children.Add(picker);
@@ -58,8 +79,10 @@ public sealed partial class MainWindow
                 var points = history.Series[0].Points.Select(p => new MetricPoint(p.Timestamp, p.Value, p.Value, p.Value)).ToList();
                 stack.Children.Add(Card(new StackPanel { Spacing = 6, Children = {
                     Text("Cluster CPU used", 14, null, true),
-                    new TrendChart { Height = 180, Unit = "cores", MaxValue = null, WindowStart = data.Time - data.Range, WindowEnd = data.Time,
-                        ExpectedIntervalSeconds = Math.Max(60, data.Range / 360), Series = [new("CPU", points, "#40d5ed")] },
+                    new TrendChart { Height = 180, Unit = "cores", MaxValue = null, WindowStart = clusterZoom?.Start??data.Time - data.Range, WindowEnd = clusterZoom?.End??data.Time,
+                        SelectWindow=(a,b)=>{clusterZoom=a<b?(a,b):null;RenderBody();},
+                        Events=localService.Store.Journal(data.Time-data.Range,data.Time).Where(e=>e.Title.StartsWith(ClusterPrefix(url))).Select(e=>new ChartEvent(e.Time,e.Title)).ToArray(),
+                        ExpectedIntervalSeconds = Math.Max(60, data.Range / 360), Series = [new("CPU", points.Where(p=>clusterZoom==null||p.Time>=clusterZoom.Value.Start&&p.Time<=clusterZoom.Value.End).ToList(), "#40d5ed")] },
                 } }));
             }
             else stack.Children.Add(Message("Cluster CPU history", history.Error ?? "No historical samples in this range. Retention is managed by Prometheus."));
@@ -78,6 +101,7 @@ public sealed partial class MainWindow
             ClusterMetrics.Query(url, "Pods and containers", ClusterMetrics.Group(ClusterMetrics.Workload), now, 0, CancellationToken.None),
             ClusterMetrics.Query(url, "GPU devices", ClusterMetrics.Group(ClusterMetrics.Gpu), now, 0, CancellationToken.None),
             ClusterMetrics.Query(url, "Cluster CPU history", $"sum({ClusterMetrics.Node[1].Expression})", now, range, CancellationToken.None));
+        try{ClusterMarkers(url,values[1],now);}catch(Exception ex){Paths.Log("cluster-events",ex);}
         clusterSnapshot = new(url, range, now, values);
         // Schedule after this task completes so a queued range can start on the next render.
         Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (page == "Cluster" && !localService.Settings.Compact) RenderBody(); });
@@ -91,9 +115,10 @@ public sealed partial class MainWindow
         foreach (var series in batch.Series)
         {
             var labels = series.Labels;
+            if(labels.GetValueOrDefault("aipulse_metric")=="crash"&&series.Points[0].Value==0)continue;
             if (!labels.TryGetValue("aipulse_metric", out var metricKey) || !metrics.TryGetValue(metricKey, out var metric)) continue;
             string instance = labels.GetValueOrDefault("node") ?? labels.GetValueOrDefault("Hostname") ?? labels.GetValueOrDefault("instance") ?? "";
-            string pod = string.Join(" / ", new[] { labels.GetValueOrDefault("namespace"), labels.GetValueOrDefault("pod"), labels.GetValueOrDefault("container") }.Where(s => !string.IsNullOrWhiteSpace(s)));
+            string pod = string.Join(" / ", new[] { labels.GetValueOrDefault("namespace"), labels.GetValueOrDefault("deployment"), labels.GetValueOrDefault("pod"), labels.GetValueOrDefault("container") }.Where(s => !string.IsNullOrWhiteSpace(s)));
             string gpu = labels.GetValueOrDefault("UUID") ?? labels.GetValueOrDefault("gpu_id") ?? labels.GetValueOrDefault("gpu") ?? "";
             var target = string.Join(" · ", new[] { instance, pod, gpu }.Where(s => s.Length > 0));
             var sample = series.Points[0];

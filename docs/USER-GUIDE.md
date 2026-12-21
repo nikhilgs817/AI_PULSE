@@ -46,7 +46,7 @@ Use **Collapse menu** for icon-only navigation. On Windows the close button hide
 
 Choose **Edit layout** to move or resize tiles. Use the shelf to add hidden tiles, **Undo** to reverse a change and **Done editing** to leave the editor. Click a metric outside edit mode to open its detail page. Check **Monitoring health** for sample age, queued records and collector failures.
 
-**Link ranges** shares a rolling window across Overview, History and Token. Per-chart overrides resume after unlinking. Today tiles keep local midnight as the start. Hover to line up cursors across plots, drag at least a minute to zoom, and double-click to reset. Gold markers identify recent alert records and local lab boundaries.
+**Filters** selects a model, agent or source, lab and interval across Overview, History, Models, Agents and Token. **Link ranges** also shares drag zoom. Daily tiles switch to range totals while linked. [Follow the 4.0 walkthrough](monitoring-releases.md) for annotations, collector recovery, alert conditions and notification routing.
 
 
 ![Overview](images/v3/overview-expanded.png)

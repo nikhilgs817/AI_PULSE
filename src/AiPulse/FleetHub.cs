@@ -93,6 +93,7 @@ public sealed partial class FleetHub : IDisposable
     }
     public static void ValidateSnapshot(HostSnapshot s)
     {
+        if(s.Collectors==null||s.Collectors.Count>64||s.Collectors.Any(c=>c==null||string.IsNullOrEmpty(c.Name)||c.Name.Length>100||c.LastError?.Length>120||c.NextAttempt is <0 or >253402300799L||c.LastCompleted is <0 or >253402300799L))throw new InvalidDataException("Invalid collectors");
         if(s.AgentSentAt is <0 or >253402300799L||s.SampledAt is <0 or >253402300799L||s.Readings.Count>5000||s.Models.Count>1000||s.Installed.Count>5000||s.Inventory.Count>5000||s.Processes.Count>1000||s.AgentApps.Sum(a=>a.Processes.Count)>10000||s.ModelStatus.Count>100||s.ActiveRequests.Count>1000||s.ActiveRequests.Values.Any(n=>n<0||n>100000)||s.LogicalProcessors is <1 or >65536)throw new InvalidDataException("Invalid snapshot bounds");
         if(s.SampledAt>0)Storage.ValidateEvent(new(1,"sample",JsonSerializer.Serialize(new SamplePayload(J.Now,s.Readings))));
         // Re-serialization size also bounds nested names and arrays before persistence/querying.
@@ -101,7 +102,7 @@ public sealed partial class FleetHub : IDisposable
     public IngestAck Ingest(RegisteredHost host,IngestBatch batch)
     {
         if(batch.InstallationId!=host.InstallationId||batch.Events.Count>1000||batch.Events.Sum(e=>e.Payload.Length)>1_000_000)throw new InvalidDataException("Invalid batch");
-        if(batch.Events.Any(e=>e.Sequence<=0||e.Kind is not ("sample" or "usage" or "session" or "alert" or "rollup" or "usage-source" or "usage-replacement" or "token-interval" or "agent-spawn" or "request-trace"))||batch.Events.Select(e=>e.Sequence).Distinct().Count()!=batch.Events.Count)throw new InvalidDataException("Invalid event envelope");
+        if(batch.Events.Any(e=>e.Sequence<=0||e.Kind is not ("sample" or "usage" or "session" or "alert" or "rollup" or "usage-source" or "usage-replacement" or "token-interval" or "agent-spawn" or "request-trace" or "operation"))||batch.Events.Select(e=>e.Sequence).Distinct().Count()!=batch.Events.Count)throw new InvalidDataException("Invalid event envelope");
         lock(gate)
         {
             if(host.Revoked)throw new UnauthorizedAccessException();

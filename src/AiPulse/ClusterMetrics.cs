@@ -21,6 +21,8 @@ internal static class ClusterMetrics
     internal static readonly Metric[] Workload =
     [
         new("ready", "Pod readiness", "", "max by (namespace,pod) (kube_pod_status_ready{condition=\"true\"})"),
+        new("deployment", "Deployment generation", "", "max by (namespace,deployment) (kube_deployment_metadata_generation)"),
+        new("crash", "Crash loop", "", "max by (namespace,pod,container) (kube_pod_container_status_waiting_reason{reason=\"CrashLoopBackOff\"})"),
         new("restarts", "Container restarts", "", "max by (namespace,pod,container) (kube_pod_container_status_restarts_total)"),
         new("cpu", "Container CPU", "cores", "sum by (namespace,pod,container) (rate(container_cpu_usage_seconds_total{container!=\"\",container!=\"POD\",pod!=\"\"}[5m]))"),
         new("memory", "Container working set", "GiB", "max by (namespace,pod,container) (container_memory_working_set_bytes{container!=\"\",container!=\"POD\",pod!=\"\"}) / 1073741824"),

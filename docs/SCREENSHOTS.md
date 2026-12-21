@@ -1,8 +1,14 @@
-# AI Pulse 3.0.0 screenshot gallery
+# AI Pulse screenshot gallery
 
 [Installation](INSTALLATION.md) · [User guide](USER-GUIDE.md) · [Fleet setup](CENTRAL-MONITORING.md)
 
 These screenshots show the Windows desktop build and a mobile browser preview. Hardware values come from a test workstation. The examples use simulated hosts, models, account limits, token records, traffic, Drive content and cluster responses. The percentages and benchmark results are illustrative. Open any image at full size for details.
+
+## 4.0 monitoring
+
+[Workload filters and linked zoom](images/v4/operations-linked.png) · [Alert rules and diagnostics](images/v4/alerts.png) · [Usage instructions](monitoring-releases.md)
+
+The following gallery preserves the 3.0 examples.
 
 ## Compact dashboard
 

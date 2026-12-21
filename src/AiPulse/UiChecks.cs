@@ -147,6 +147,21 @@ public sealed partial class MainWindow
             await Click("Overview: open Agents");Check(page=="Agents","Overview resource drill-down opens the Agents page");await Click("Overview");
             Width=1280;Height=820;await Task.Delay(250);Refresh();await Task.Delay(150);
             await Shot("overview-expanded");
+            linkedRange=true;RenderBody();await Task.Delay(200);
+            var zoomEnd=J.Now-90;
+            for(int minute=0;minute<10;minute++)service.Store.Sample(zoomEnd-minute*60,[
+                new("gpu.load","GPU","Fixture","%",60+26*Math.Sin(minute),"fixture"),
+                new("cpu.load","CPU","Fixture","%",27+7*Math.Cos(minute),"fixture"),
+                new("ram.used","Memory","Fixture","GiB",33+2*minute,"fixture")]);
+            localService.Store.RecordOperation(new(zoomEnd-200,"Deployment · fixture"));
+            this.GetVisualDescendants().OfType<TrendChart>().First().SelectWindow!(zoomEnd-600,zoomEnd);
+            await Task.Delay(300);
+            Check(this.GetVisualDescendants().OfType<TrendChart>().All(c=>c.WindowStart==zoomEnd-600&&c.WindowEnd==zoomEnd&&c.Events.Any(e=>e.Title=="Deployment · fixture")),"Linked drag selection and deployment marker propagate to charts");
+            Check(await WaitFor(()=>this.GetVisualDescendants().OfType<TrendChart>().Any(c=>c.Series.Any(s=>s.Points.Count>=8))),"Linked selection loads historical samples");
+            await Shot("operations-linked");
+            this.GetVisualDescendants().OfType<TrendChart>().First().SelectWindow!(0,0);
+            ClearFilters();RenderBody();await Task.Delay(200);
+            Check(focus==null&&!linkedRange,"Zoom and scope reset");
             long wifiNow=J.Now;for(int i=0;i<6;i++)service.Store.Sample(wifiNow-360+i*60,[new("nic.fixture-wifi.rx","Download","Fixture Wi-Fi","MiB/s",i+1,"UI fixture"),new("nic.fixture-wifi.tx","Upload","Fixture Wi-Fi","MiB/s",(i+1)/2.0,"UI fixture")]);
             var wifiFixture=new List<NetworkSample>{new("nic.fixture-wifi","Fixture Wi-Fi",true,true,600,1,2)};
             scroller!.Content=WifiPanel(wifiFixture,wifiNow-900,wifiNow,true);await Task.Delay(150);
@@ -344,7 +359,29 @@ public sealed partial class MainWindow
             Check(lastEval is {Passed:4,Answers.Count:5}&&this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="date-format"),"Evals score the sample suite and list the failing case"+(benchNotice!=""?" ("+benchNotice+")":""));
             await Shot("bench");
             await Click("Models");await Shot("models");
-            await Click("Alerts");await Shot("alerts");
+            await Click("Alerts");
+            Check(this.GetVisualDescendants().OfType<Button>().Any(b=>Equals(b.Content,"+ Add rule")),"Custom rule editor available");
+            await Shot("alerts");
+            EditRule(null);await Task.Delay(200);
+            var editor=OwnedWindows.Single(w=>w.Title?.StartsWith("Alert rule")==true);
+            var choices=editor.GetVisualDescendants().OfType<ComboBox>().ToArray();
+            choices[0].SelectedIndex=0;choices[1].SelectedIndex=0;choices[2].SelectedIndex=2;
+            foreach(var field in editor.GetVisualDescendants().OfType<TextBox>())field.Text="0";
+            editor.GetVisualDescendants().OfType<Button>().Single(b=>Equals(b.Content,"Save rule")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(200);nextOperations=0;CheckOperations();
+            var rule=localService.Settings.AlertRules.Single();
+            Check(Paths.Load().AlertRules.Single()==rule&&ruleStates[rule.Id].Active&&routeStatus.GetValueOrDefault(rule.Id)=="Delivered","Saved rule fires and routes a JSONL notification");
+            var alertFile=Directory.GetFiles(Path.Combine(Paths.Root,"exports"),"alerts-*.jsonl").Single();
+            Check(File.ReadAllLines(alertFile).Length==1,"Threshold sends exactly one alert");
+            localService.Settings.AlertRules.Clear();Paths.Save(localService.Settings);
+            EditScope();
+            Check(await WaitFor(()=>OwnedWindows.Any(w=>w.Title?.StartsWith("Dashboard filters")==true)),"Scope editor opens");
+            var filter=OwnedWindows.Single(w=>w.Title?.StartsWith("Dashboard filters")==true);
+            var options=filter.GetVisualDescendants().OfType<ComboBox>().ToArray();
+            options[0].SelectedIndex=1;options[2].SelectedIndex=2;
+            filter.GetVisualDescendants().OfType<Button>().Single(b=>Equals(b.Content,"Apply filters")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(linkedRange&&overviewSeconds==3600&&historySeconds==3600&&scopeModel!="","Model and global time applied to dashboard");
+            ClearFilters();
             }
             else if(expectedIndex>=0)throw new InvalidOperationException("Benchmark requires the synthetic UI fixture");
             await Click("Settings");

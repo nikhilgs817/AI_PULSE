@@ -163,12 +163,12 @@ public sealed partial class MainWindow
     {
         var stack = new StackPanel { Spacing = 16 };
         long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        var traces = service.Store.Traces(nowMs - 3_600_000).Where(t => t.Outcome != "Agent run").ToList();
+        var traces = service.Store.Traces(ScopeStart(ScopeEnd-3600)*1000,ScopeEnd*1000+999).Where(MatchesTrace).Where(t => t.Outcome != "Agent run").ToList();
 
         // Context-window gauge: last request size against the loaded context length.
         var gauge = new StackPanel { Spacing = 10 };
         gauge.Children.Add(Text("Context window · last request per loaded model", 16, null, true));
-        var loaded = service.Ollama.Models.Where(m => m.Context > 0).ToList();
+        var loaded = service.Ollama.Models.Where(MatchesModel).Where(m => m.Context > 0).ToList();
         if (loaded.Count == 0) gauge.Children.Add(Text("No loaded model reports a context length.", 12, "#8da1bd"));
         foreach (var m in loaded)
         {
@@ -179,7 +179,7 @@ public sealed partial class MainWindow
             string offload = ModelResidency.CpuShare(m) is double cpu ? $" · {cpu:P0} on CPU (slower)" : "";
             row.Children.Add(Text($"{m.Name} · {m.Host}{offload}", 13, "#dbe5f4", true));
             row.Children.Add(Bar(used, color));
-            row.Children.Add(Text(last is null ? $"No observed request in the last hour · context {m.Context:N0} tokens"
+            row.Children.Add(Text(last is null ? $"No observed request in the selected window · context {m.Context:N0} tokens"
                 : $"{last.PromptTokens + last.OutputTokens:N0} / {m.Context:N0} tokens ({used:P0}) · {DateTimeOffset.FromUnixTimeMilliseconds(last.EndMs).ToLocalTime():HH:mm:ss}" +
                   (last.PromptTokens >= m.Context * 0.98 ? " · prompt reached the limit: Ollama dropped older context" : used >= 0.9 ? " · close to the limit: older context will be truncated" : ""), 11, used >= 0.9 ? "#ff9aa5" : "#9eb1ca"));
             gauge.Children.Add(row);
@@ -188,7 +188,7 @@ public sealed partial class MainWindow
 
         // Speed: prompt processing vs generation, and time to first token.
         var speed = new StackPanel { Spacing = 10 };
-        speed.Children.Add(Text("Speed by model · last hour", 16, null, true));
+        speed.Children.Add(Text("Speed by model · selected window", 16, null, true));
         speed.Children.Add(Text("TTFT = time to first token (prompt processing + model load). Prompt and generation rates are Ollama-reported; OpenAI-compatible endpoints report TTFT only when streaming.", 11, "#8ba0bd"));
         var rows = traces.GroupBy(t => t.Model == "" ? "(unknown)" : t.Model).OrderByDescending(g => g.Count()).Select(g =>
         {
@@ -200,7 +200,7 @@ public sealed partial class MainWindow
                 Seconds(list.Where(t => t.LoadSeconds > 0.5).Select(t => t.LoadSeconds).Max()), list.Count(t => t.HttpStatus >= 400 || t.Outcome.StartsWith("Failed")).ToString("N0"),
             };
         }).ToList();
-        if (rows.Count == 0) speed.Children.Add(Text("No timed requests in the last hour. Requests through the relay (port 11434) or gateway (11435) are timed.", 12, "#8da1bd"));
+        if (rows.Count == 0) speed.Children.Add(Text("No timed requests in the selected window. Requests through the relay (port 11434) or gateway (11435) are timed.", 12, "#8da1bd"));
         else speed.Children.Add(Table(["Model", "Requests", "TTFT p50", "TTFT p90", "Prompt tok/s", "Gen tok/s", "Slowest load", "Errors"], rows, "2*,*,*,*,*,*,*,*"));
         stack.Children.Add(Card(speed));
 
@@ -260,13 +260,14 @@ public sealed partial class MainWindow
     Control AgentActivity()
     {
         var stack = new StackPanel { Spacing = 16 };
-        if (!service.IsRemote) { stack.Children.Add(LabCard()); stack.Children.Add(BenchCard()); }
+        stack.Children.Add(LabCard()); if(!service.IsRemote)stack.Children.Add(BenchCard());
         long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
         // Working now: requests in flight through the gateway or relay, plus agents active in the last minute.
         var live = new StackPanel { Spacing = 8 };
         List<InFlightRequest> inFlight = service.IsRemote ? [] : localService.Gateway.InFlight.Values.Concat(localService.Relay.InFlight).ToList();
-        var recent = service.Store.Traces(nowMs - 60_000).Where(t => t.Agent != "").Select(t => t.Agent).Distinct().ToList();
+        inFlight=inFlight.Where(r=>ScopeMatches(r.Model,r.Agent)).ToList();
+        var recent = service.Store.Traces(nowMs - 60_000).Where(MatchesTrace).Where(t => t.Agent != "").Select(t => t.Agent).Distinct().ToList();
         var agentsNow = inFlight.Where(r => r.Agent != "").Select(r => r.Agent).Union(recent).ToList();
         live.Children.Add(Text($"Working now · {agentsNow.Count} agent{(agentsNow.Count == 1 ? "" : "s")}, {inFlight.Count} model call{(inFlight.Count == 1 ? "" : "s")} in progress", 16, null, true));
         if (inFlight.Count == 0 && recent.Count == 0)
@@ -280,15 +281,16 @@ public sealed partial class MainWindow
         var timeline = new StackPanel { Spacing = 10 };
         var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         header.Children.Add(Text("Agent timeline", 16, null, true));
-        foreach (int hours in new[] { 1, 6, 24 })
+        if(!linkedRange)foreach (int hours in new[] { 1, 6, 24 })
         {
             var b = Btn(hours == 1 ? "1 hour" : $"{hours} hours"); if (hours == timelineHours) b.Background = Selected;
             b.Click += (_, _) => { timelineHours = hours; RenderBody(); };
             header.Children.Add(b);
         }
         timeline.Children.Add(header);
-        long from = nowMs - timelineHours * 3_600_000L;
-        var traces = service.Store.Traces(from).ToList();
+        nowMs=ScopeEnd*1000+999;
+        long from = ScopeStart(ScopeEnd-timelineHours*3600L)*1000;
+        var traces = service.Store.Traces(from,nowMs).Where(MatchesTrace).ToList();
         if (traces.Count == 0) timeline.Children.Add(Text("No timed requests in this window.", 12, "#8da1bd"));
         else
         {
@@ -301,10 +303,11 @@ public sealed partial class MainWindow
             timeline.Children.Add(Table(["Agent · run", "Model calls", "Tokens in / out", "Duration", "Models"], runs, "2*,*,1.4*,*,2*"));
         }
         stack.Children.Add(Card(timeline));
-        var distributed=service.Store.Distributed(from);
+        var distributed=service.Store.Distributed(from,nowMs);
+        if(WorkloadFiltered)distributed=distributed.GroupBy(t=>t.Run).Where(group=>group.Any(MatchesTrace)).SelectMany(group=>group).ToList();
         var spans=new StackPanel{Spacing=8};
         spans.Children.Add(Text("Distributed traces · OTLP",16,null,true));
-        spans.Children.Add(Text($"Selected host · last {timelineHours}h · latest 1,000 spans · up to 10 recent traces",11,"#8da1bd"));
+        spans.Children.Add(Text($"Selected host · selected interval · latest 1,000 spans · up to 10 recent traces",11,"#8da1bd"));
         if(distributed.Count==0)spans.Children.Add(Text("No linked spans. Export services with shared trace IDs to the same receiver.",12));
         foreach(var group in distributed.GroupBy(x=>x.Run).Take(10))
         {
@@ -343,7 +346,7 @@ public sealed partial class MainWindow
             start.Click += (_, _) => { Labs.Start(labName, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); labName = ""; RenderBody(); };
             row.Children.Add(name); row.Children.Add(start);
             stack.Children.Add(row);
-            stack.Children.Add(Text("Start before a lab, stop after it: you get a report of tokens per model and agent, TTFT and tokens/s, errors, VRAM peaks, model swaps and the equivalent API cost.", 12, "#8ba0bd"));
+            stack.Children.Add(Text("Lab intervals are shared. Reports use the selected host when you stop or rebuild. you get a report of tokens per model and agent, TTFT and tokens/s, errors, VRAM peaks, model swaps and the equivalent API cost.", 12, "#8ba0bd"));
         }
         else
         {
@@ -351,7 +354,9 @@ public sealed partial class MainWindow
             stop.Click += async (_, _) =>
             {
                 stop.IsEnabled = false;
-                var lab = await Task.Run(() => Labs.Stop(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), WriteLabReport));
+                var monitor=service;
+                var lab = await Task.Run(() => Labs.Stop(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), l=>WriteLabReport(l,monitor)));
+                if(scopeLab?.Id==lab?.Id&&lab!=null){scopeLab=lab;StopHistoryPage();}
                 notice = lab?.Report is { } path ? "Lab report saved: " + path : "Lab stopped; the report could not be written (see logs/app.log).";
                 if (lab?.Report is { } file) { await AppendAnalysis(file, "lab"); OpenFile(file); }
                 RenderBody();
@@ -370,7 +375,7 @@ public sealed partial class MainWindow
             if (lab.Report is { } file && File.Exists(file)) { var open = Btn("Open report"); open.Click += (_, _) => OpenFile(file); past.Children.Add(open); }
             var rebuild = Btn("Rebuild");
             ToolTip.SetTip(rebuild, "Rebuild the report from retained data (for example after editing lab-pricing.json).");
-            rebuild.Click += async (_, _) => { var path = await Task.Run(() => WriteLabReport(lab)); OpenFile(path); };
+            rebuild.Click += async (_, _) => { var monitor=service;var path = await Task.Run(() => WriteLabReport(lab,monitor)); OpenFile(path); };
             past.Children.Add(rebuild);
             int position = finished.FindIndex(l => l.Id == lab.Id);
             if (position > 0)
@@ -383,7 +388,7 @@ public sealed partial class MainWindow
                     try
                     {
                         compare.IsEnabled = false;
-                        var path = await Task.Run(() => WriteLabComparison(baseline, lab));
+                        var monitor=service;var path = await Task.Run(() => WriteLabComparison(baseline, lab,monitor));
                         notice = "Comparison saved: " + path;
                         await AppendComparisonExplanation(path);
                         OpenFile(path);
@@ -398,10 +403,10 @@ public sealed partial class MainWindow
         return Card(stack);
     }
 
-    (List<Usage> Usage, List<RequestTrace> Traces, Dictionary<string, MetricPoint?> Peaks) LabData(LabSessions.Lab lab)
+    (List<Usage> Usage, List<RequestTrace> Traces, Dictionary<string, MetricPoint?> Peaks) LabData(LabSessions.Lab lab,MonitorService monitor)
     {
         long start = lab.StartMs / 1000, end = (lab.EndMs ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) / 1000;
-        var store = localService.Store;
+        var store = monitor.Store;
         var usage = store.UsageSince(start).Where(u => u.Time <= end).ToList();
         var traces = store.Traces(lab.StartMs, lab.EndMs ?? long.MaxValue);
         var peaks = new Dictionary<string, MetricPoint?>();
@@ -413,23 +418,24 @@ public sealed partial class MainWindow
         return (usage, traces, peaks);
     }
 
-    string WriteLabReport(LabSessions.Lab lab)
+    string WriteLabReport(LabSessions.Lab lab)=>WriteLabReport(lab,localService);
+    string WriteLabReport(LabSessions.Lab lab,MonitorService monitor)
     {
         long start = lab.StartMs / 1000, end = (lab.EndMs ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) / 1000;
-        var (usage, traces, peaks) = LabData(lab);
-        var residency = localService.Residency.Since(start).Where(e => e.Time <= end).ToList();
-        var counters = localService.Store.CounterTotals(start, end).Where(c => c.Source == "vLLM counters").ToList();
+        var (usage, traces, peaks) = LabData(lab,monitor);
+        var residency = monitor.Residency.Since(start).Where(e => e.Time <= end).ToList();
+        var counters = monitor.Store.CounterTotals(start, end).Where(c => c.Source == "vLLM counters").ToList();
         string markdown = LabSessions.Build(lab, usage, traces, peaks, residency, counters, Labs.Prices());
-        return WriteExport($"lab-{DateTimeOffset.FromUnixTimeMilliseconds(lab.StartMs).ToLocalTime():yyyyMMdd-HHmm}-{Slug(lab.Name)}.md", markdown);
+        return WriteExport($"lab-{Slug(monitor.HostName)}-{DateTimeOffset.FromUnixTimeMilliseconds(lab.StartMs).ToLocalTime():yyyyMMdd-HHmm}-{Slug(lab.Name)}.md", markdown);
     }
 
     // Before/after: the earlier lab is the baseline, the later one is the run after a change.
-    string WriteLabComparison(LabSessions.Lab before, LabSessions.Lab after)
+    string WriteLabComparison(LabSessions.Lab before, LabSessions.Lab after,MonitorService monitor)
     {
         var prices = Labs.Prices();
-        LabStats Stats(LabSessions.Lab lab) { var (usage, traces, peaks) = LabData(lab); return LabStats.From(lab, usage, traces, peaks, prices); }
+        LabStats Stats(LabSessions.Lab lab) { var (usage, traces, peaks) = LabData(lab,monitor); return LabStats.From(lab, usage, traces, peaks, prices); }
         string markdown = LabComparison.Build(Stats(before), Stats(after));
-        return WriteExport($"compare-{Slug(after.Name)}-vs-{Slug(before.Name)}-{DateTimeOffset.FromUnixTimeMilliseconds(after.StartMs).ToLocalTime():yyyyMMdd-HHmm}.md", markdown);
+        return WriteExport($"compare-{Slug(monitor.HostName)}-{Slug(after.Name)}-vs-{Slug(before.Name)}-{DateTimeOffset.FromUnixTimeMilliseconds(after.StartMs).ToLocalTime():yyyyMMdd-HHmm}.md", markdown);
     }
 
     Task AppendComparisonExplanation(string path) => AppendAnalysis(path, "comparison");

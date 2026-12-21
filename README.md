@@ -8,7 +8,7 @@ AI Pulse is a dark Windows and Ubuntu application for people running local AI. P
 
 ## Monitoring releases
 
-**3.0.0** restores ChatGPT and Claude subscription meters in fleet mode, adds distributed traces to Agents and offers a read-only mobile view. See [Monitoring guide](docs/monitoring-releases.md) for setup, scope and limitations.
+**4.0.0** adds shared workload filters, linked zoom, operational events, collector diagnostics and configurable host alerts. Upgrade fleet dashboards and Hubs before sending events from 4.0 Agents. See [Monitoring guide](docs/monitoring-releases.md) for setup, scope and limitations.
 
 **2.0.0** adds linked crosshairs, drag zoom and event markers to desktop history graphs.
 
@@ -137,3 +137,26 @@ Do not commit `data/`, `backups/`, credentials, personal settings or local sessi
 
 AI Pulse source is MIT licensed. Bundled dependencies retain their own licenses, including LibreHardwareMonitor's MPL 2.0 license. Please include OS, app version and hardware model in bug reports; avoid posting prompts, credentials or personal session files. The app's offline diagnostic mode exports hardware readings only.
 
+## Release revision history
+
+This table follows source revisions, including previews. [GitHub Releases](https://github.com/nikhilgs817/AI_PULSE/releases) lists the published downloads.
+
+| Version | What changed |
+|---|---|
+| [4.0.0](docs/monitoring-releases.md) | Workload and lab filters, linked zoom, collector watchdog, incident history, lifecycle markers and duration-based alerts with recovery routing. Includes the intervening Command Center subscription integration and selectable Gemini, Claude and ChatGPT meters. |
+| 3.0.0 | Distributed OTLP trace views, read-only mobile monitoring and subscription meters in fleet mode. |
+| 2.0.0 | Shared graph cursors, drag zoom and alert and lab markers. |
+| 1.0.0 | Monitoring health, linked page ranges and navigation from Overview tiles. |
+| 0.3.8 | Command Center MCP controls and fixes for fleet token import and Hub history. |
+| 0.3.7 | Telemetry recovery, configurable History charts and AMD temperature fallback. |
+| 0.3.6 | On-prem capture and replication of reported agent starts. |
+| [0.3.5](docs/UPDATE-0.3.5.md) | Active sessions appear while historical usage files are being imported. |
+| [0.3.4](docs/UPDATE-0.3.4.md) | Persistent Ollama capture and additional token telemetry sources. |
+| [0.3.3](docs/UPDATE-0.3.3.md) | Compressed backups with independent storage and retention limits. |
+| [0.3.2](docs/UPDATE-0.3.2.md) | Token time windows and compact workload information. |
+| [0.3.1](docs/GLASS-0.3.1.md) | Glass styling for the compact window. |
+| [0.3.0](docs/RELEASE-NOTES-0.3.0.md) | Central Hub, boot-time Host Agents and fleet monitoring. |
+| [0.2.2](docs/RELEASE-NOTES-0.2.2.md) | Expanded Overview, capacity, activity and network monitoring. |
+| [0.2.1](docs/RELEASE-NOTES-0.2.1.md) | Denser compact dashboard with active agents and daily tokens. |
+| [0.2.0](docs/RELEASE-NOTES-0.2.0.md) | Horizontal and vertical compact layouts and expanded navigation. |
+| [0.1.0](docs/RELEASE-NOTES-0.1.0.md) | Initial desktop preview with hardware, loaded models and usage monitoring. |

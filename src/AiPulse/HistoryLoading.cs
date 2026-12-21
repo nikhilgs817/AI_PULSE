@@ -84,7 +84,7 @@ internal sealed class MetricHistoryPlot : StackPanel
     MetricHistoryRequest request;
     bool light;
 
-    public MetricHistoryPlot(MetricHistoryRequest request,SemaphoreSlim lane,string automationName,string unit,double? maximum,int height,bool light,ChartEvent[]? events=null)
+    public MetricHistoryPlot(MetricHistoryRequest request,SemaphoreSlim lane,string automationName,string unit,double? maximum,int height,bool light,ChartEvent[]? events=null,Action<long,long>? shared=null)
     {
         this.request=request;
         this.light=light;
@@ -92,7 +92,9 @@ internal sealed class MetricHistoryPlot : StackPanel
         Spacing=6;
         chart=new TrendChart{Height=height,Unit=unit,MaxValue=maximum};
         chart.Events=events??[];
+        relay=shared;
         chart.SelectWindow=(from,to)=>{
+            if(relay!=null){relay(from,to);return;}
             zoom=from<to?(from,to):null;
             load.Reset();
             ClearPlot();
@@ -104,15 +106,17 @@ internal sealed class MetricHistoryPlot : StackPanel
         ClearPlot();
     }
 
+    Action<long,long>? relay;
     (long From,long To)? zoom;
     MetricHistoryRequest Window=>zoom is {} z?request with{Start=z.From,End=z.To}:request;
     public string Id=>request.Id;
 
     public void UpdateFrom(MetricHistoryPlot next)
     {
-        bool sameSelection=request.SameSelection(next.request);
+        bool sameSelection=request.SameSelection(next.request)&&relay==next.relay&&Math.Abs(next.request.End-request.End)<15;
+        relay=next.relay;
         request=next.request;
-        chart.Events=next.chart.Events;
+        chart.Events=next.chart.Events;chart.InvalidateVisual();
         if(!sameSelection)zoom=null;
         if(chart.MaxValue!=next.chart.MaxValue)
         {
@@ -163,7 +167,6 @@ internal sealed class MetricHistoryPlot : StackPanel
         chart.ExpectedIntervalSeconds=Storage.HistoryBucket(window.Start,window.End);
         chart.EmptyMessage=emptyMessage;
         chart.InvalidateVisual();
-        if(legend.Children.Count==series.Length&&legend.Children.Cast<TextBlock>().Select(item=>item.Text).SequenceEqual(series.Select(item=>"● "+item.Name)))return;
         ShowLegend(series);
     }
 
@@ -171,6 +174,6 @@ internal sealed class MetricHistoryPlot : StackPanel
     {
         legend.Children.Clear();
         foreach(var item in series)
-            legend.Children.Add(new TextBlock{Text="● "+item.Name,FontSize=11,Foreground=Brush.Parse(MainWindow.ThemeInk(item.Color,light))});
+            legend.Children.Add(new TextBlock{Text="● "+item.Name+(item.Points.Count==0?" · no samples":" · "+DateTimeOffset.FromUnixTimeSeconds(item.Points[^1].Time).ToLocalTime().ToString("MMM d HH:mm")),FontSize=11,Foreground=Brush.Parse(MainWindow.ThemeInk(item.Color,light))});
     }
 }

@@ -6,6 +6,10 @@ Everything runs on your machine. Prompts and replies are never saved. Only usage
 
 This page lists every feature by page. For setup, see [CONFIGURATION.md](CONFIGURATION.md). For known limits, see [LIMITATIONS.md](LIMITATIONS.md).
 
+## Monitoring in 4.0
+
+[Investigate a workload](monitoring-releases.md) with shared filters, graph markers, collector diagnostics and configurable rules. The optional HTTPS route sends alert metadata to your chosen receiver.
+
 ## Pages at a glance
 
 | Page | What it is for |

@@ -35,15 +35,17 @@ public sealed partial class MainWindow
     Control Overview()
     {
         overviewSeconds=Math.Min(overviewSeconds,service.Settings.RetentionDays*86400);
-        long now=J.Now,start=now-overviewSeconds;bool fresh=service.Fresh;
+        long now=ScopeEnd,start=ScopeStart(now-overviewSeconds);bool fresh=service.Fresh;
         var coreTemperature=J.SensorValue(service.Value("gpu.temperature"),"°C");
         var gpuTemperatureId=coreTemperature.HasValue?"gpu.temperature":GpuVrSocSensor?.Id??"gpu.temperature";
         string Live(string id)=>fresh?Format(id):"—";
-        long today=J.DayStart(DateTimeOffset.FromUnixTimeSeconds(now),TimeZoneInfo.Local);
-        var activity=service.Store.CompactActivity(today,now);
-        var tokens=TokenSummary.From(service.Store.TokenBreakdown(today,now),service.Store.CounterTotals(today,now));
-        var spawns=service.Store.AgentSpawns(today,now);
+        long today=ScopeStart(J.DayStart(DateTimeOffset.FromUnixTimeSeconds(now),TimeZoneInfo.Local));
+        var activity=service.Store.CompactActivity(J.Now-300,J.Now,scopeModel,scopeAgent);
+        var tokens=TokenSummary.From(service.Store.TokenBreakdown(today,now,scopeModel,scopeAgent),ScopeCounters(today,now));
+        var spawns=ScopeSpawns(today,now);
         var alerts=service.Store.Alerts().Where(a=>a.Active).ToList();
+        alerts.AddRange(localService.Settings.AlertRules.Where(r=>r.Host==RuleHost&&ruleStates.GetValueOrDefault(r.Id)?.Active==true)
+            .Select(r=>new AlertInfo(r.Id,Describe(r),r.Route,J.Now,true)));
         var stack=new StackPanel{Spacing=4};
 
         var tiles=new List<OverviewTile>();
@@ -51,7 +53,8 @@ public sealed partial class MainWindow
         {
             tiles.Add(new(label,label,1,()=>
             {
-                var card=Metric(label,value,caption,MetricLevel(label));
+                var freshness=label.Contains("TOKENS")||label.Contains("SPAWNS")?"":fresh?$" · {Math.Max(0,J.Now-service.LastSample)}s ago":" · unavailable";
+                var card=Metric(linkedRange?label.Replace("· TODAY","· RANGE"):label,value,caption+freshness,MetricLevel(label));
                 if(editingOverview)return card;
                 var target=label switch
                 {
@@ -68,7 +71,7 @@ public sealed partial class MainWindow
                 link.VerticalAlignment=link.VerticalContentAlignment=VerticalAlignment.Stretch;
                 AutomationProperties.SetName(link,label+" · open "+target);
                 ToolTip.SetTip(link,"Open "+target);
-                link.Click+=(_,_)=>{if(target=="Token"){linkedRange=false;tokenDays=0;} Navigate(target);};
+                link.Click+=(_,_)=>{if(target=="Token"){if(!linkedRange)tokenDays=0;} Navigate(target);};
                 return link;
             }));
         }
@@ -95,7 +98,7 @@ public sealed partial class MainWindow
         string modelCaption=runners.Count>0&&service.Ollama.Models.Count==0
             ?$"Ollama runners · {J.Size(runners.Sum(r=>r.MemoryMiB)/1024)} working set"
             :$"{Math.Max(0,service.Ollama.Active.Values.Sum())} observed gateway requests active";
-        Tile("LOADED MODELS",service.IsRemote&&!fresh?"—":service.Ollama.Models.Count.ToString(),modelCaption);
+        Tile("LOADED MODELS",service.IsRemote&&!fresh?"—":service.Ollama.Models.Count(MatchesModel).ToString(),modelCaption);
         Tile("ACTIVE AGENTS",service.Settings.ReadAgentUsage&&(!service.IsRemote||fresh)?activity.ActiveAgents.ToString("N0"):"—","Sessions and named agents active within 5 min");
         Tile("ON-PREM TOKENS · TODAY",CompactCount(tokens.LocalRequests),"Observed model requests · input + output");
         Tile("TOOL TOKENS · TODAY",CompactCount(tokens.ToolRequests),"Codex / Claude Code · cache included");
@@ -125,9 +128,9 @@ public sealed partial class MainWindow
         }}),Optional:true));
         tiles.Add(new("requests","Latest observed model requests",4,()=>
         {
-            var requests=service.Store.UsageSince(now-86400,"Ollama",5);
+            var requests=service.Store.UsageSince(ScopeStart(now-86400),"Ollama",5,now,scopeModel,scopeAgent);
             var recent=new StackPanel{Spacing=10};recent.Children.Add(Text("Latest observed model requests",16,null,true));
-            if(requests.Count==0)recent.Children.Add(Text("No Ollama requests observed in the last 24 hours."));
+            if(requests.Count==0)recent.Children.Add(Text("No Ollama requests observed in this window."));
             else recent.Children.Add(Table(["Time","Model","Duration","Decode tok/s","Outcome"],requests.Select(u=>new[]{DateTimeOffset.FromUnixTimeSeconds(u.Time).ToLocalTime().ToString("MMM d HH:mm:ss"),u.Model,u.DurationMs.HasValue?$"{u.DurationMs/1000:0.00}s":"—",u.DecodeRate?.ToString("0.0")??"—",u.Status}),"1.5*,2*,*,*,1.5*"));
             return Card(recent);
         },Optional:true));
@@ -263,8 +266,8 @@ public sealed partial class MainWindow
     ChartEvent[] EventsForCharts()
     {
         if(chartEvents!=null)return chartEvents;
-        var events=service.Store.Alerts().Select(a=>new ChartEvent(a.Time,"Alert · "+a.Title)).ToList();
-        if(!service.IsRemote)
+        var events=service.Store.Journal(ScopeStart(ScopeEnd-service.Settings.RetentionDays*86400L),ScopeEnd,scopeModel,scopeAgent)
+            .Select(a=>new ChartEvent(a.Time,a.Title)).ToList();
             foreach(var lab in LabSessions.Shared.All().TakeLast(50))
             {
                 events.Add(new(lab.StartMs/1000,"Lab start · "+lab.Name));
@@ -279,7 +282,7 @@ public sealed partial class MainWindow
         var s=new StackPanel{Spacing=6};s.Children.Add(GraphHeader(id,title,pageStart,end,out long start));
         long bucket=Storage.HistoryBucket(start,end);
         s.Children.Add(new MetricHistoryPlot(new(id,service.Store,start,end,lines,fleet,fleet?.SelectedHost??""),historyLane,
-            title+" · dated time axis · "+unit+" · "+TimeZoneInfo.Local.Id,unit,maximum,185,LightTheme,EventsForCharts()));
+            title+" · dated time axis · "+unit+" · "+TimeZoneInfo.Local.Id,unit,maximum,185,LightTheme,EventsForCharts(),linkedRange?SharedZoom:null));
         s.Children.Add(Text((service.IsRemote?service.HostName+" Host Agent":"Local collector")+$" · {bucket/60}-minute averages · drag to zoom · double-click to reset · ◆ events",10,"#8ba0bd"));return Card(s);
     }
     record WifiChoice(string Id,string Name){public override string ToString()=>Name;}
@@ -304,19 +307,19 @@ public sealed partial class MainWindow
         long bucket=Storage.HistoryBucket(start,end);
         var request=new MetricHistoryRequest("overview:network",service.Store,start,end,
             [new("Download",selected.Id+".rx","#40d5ed",Scale:NetworkMetrics.MiBToMegabits),new("Upload",selected.Id+".tx","#ad8bfa",Scale:NetworkMetrics.MiBToMegabits)],fleet,fleet?.SelectedHost??"");
-        panel.Children.Add(new MetricHistoryPlot(request,historyLane,"Wi-Fi throughput · dated time axis · Mbps","Mbps",null,150,LightTheme,EventsForCharts()));
+        panel.Children.Add(new MetricHistoryPlot(request,historyLane,"Wi-Fi throughput · dated time axis · Mbps","Mbps",null,150,LightTheme,EventsForCharts(),linkedRange?SharedZoom:null));
         panel.Children.Add(Text($"Actual interface traffic · {bucket/60}-minute averages. Link speed is the router connection rate.",10,"#8ba0bd"));return Card(panel);
     }
     Control OverviewModels()
     {
         var s=new StackPanel{Spacing=10};s.Children.Add(Text("Model activity",16,null,true));
         foreach(var status in service.Ollama.Status)s.Children.Add(Text(status.Key+" · "+status.Value,11,status.Value=="Connected"?"#59dfae":"#e8b65f"));
-        if(service.Ollama.Models.Count>0)s.Children.Add(Table(["Model / runtime host","State","Memory"],service.Ollama.Models.Take(5).Select(m=>new[]{m.Name+"\n"+ModelHost(m),m.State,J.Size(m.MemoryGiB)}),"2*,*,*"));
+        if(service.Ollama.Models.Count(MatchesModel)>0)s.Children.Add(Table(["Model / runtime host","State","Memory"],service.Ollama.Models.Where(MatchesModel).Take(5).Select(m=>new[]{m.Name+"\n"+ModelHost(m),m.State,J.Size(m.MemoryGiB)}),"2*,*,*"));
         else s.Children.Add(Text("No models are currently reported loaded.",12,"#8ba0bd"));
         var runners=service.OllamaRunners;
         if(runners.Count>0&&service.Ollama.Models.Count==0)
             s.Children.Add(Text($"Ollama runners are using {J.Size(runners.Sum(r=>r.MemoryMiB)/1024)} of working-set memory.",12,"#8ba0bd"));
-        s.Children.Add(OpenPage("All models ("+service.Ollama.Models.Count+")","Models"));return Card(s);
+        s.Children.Add(OpenPage("All models ("+service.Ollama.Models.Count(MatchesModel)+")","Models"));return Card(s);
     }
     Control OverviewApps()
     {
@@ -348,6 +351,8 @@ public sealed partial class MainWindow
         if(host!=null)s.Children.Add(Text($"Hub · {host.Status} · {host.QueueCount:N0} queued · {(fleet!.CatchingUp?"syncing history":fleet.Status)}",12));
         s.Children.Add(Text(CoverageSummary(states.Select(x=>Classify(x,now))),12,problems.Count>0?"#e8b65f":"#8ba0bd"));
         foreach(var issue in problems.Take(3))s.Children.Add(Text($"{issue.Source} · {Classify(issue,now)} · {issue.State}",12,HealthColor(Classify(issue,now))));
+        s.Children.Add(Text(CollectorSummary(service.CollectorHealth),12));
+        s.Children.Add(OpenPage("Diagnostics & rules","Alerts"));
         s.Children.Add(OpenPage("Inspect coverage","Token"));
         s.Children.Add(Pair("Hardware",service.Health));s.Children.Add(Pair("Ollama gateway",service.GatewayStatus));
         s.Children.Add(Text(service.Settings.ReadAgentUsage?service.AgentStatus:"Local token metadata import disabled",12,"#8ba0bd"));

@@ -167,6 +167,13 @@ public sealed class TelemetryReceiver(Storage db,int port) : IAsyncDisposable
                 if(ev==""&&log.Body?.ValueCase==AnyValue.ValueOneofCase.StringValue&&log.Body.StringValue is "claude_code.api_request" or "api_request")ev=log.Body.StringValue;
                 long at=Seconds(log.TimeUnixNano!=0?log.TimeUnixNano:log.ObservedTimeUnixNano);
                 if(at==0&&DateTimeOffset.TryParse(S(values,"event.timestamp"),out var parsed))at=parsed.ToUnixTimeSeconds();
+                if(ev is "aipulse.crash" or "aipulse.deployment" or "aipulse.agent.crashed" or "aipulse.model.deployed")
+                {
+                    var label=AgentLabel.Clean(S(values,"service.name"));
+                    db.RecordOperation(new(at,(ev.Contains("crash")?"Crash":"Deployment")+" · "+label,
+                        AgentLabel.Clean(Model(values)),AgentLabel.Clean(S(values,"gen_ai.agent.name","agent.name"))));
+                    continue;
+                }
                 if(ev=="aipulse.agent.started")
                 {
                     string service=S(values,"service.name"),agent=S(values,"gen_ai.agent.id");

@@ -64,7 +64,7 @@ public sealed partial class MainWindow
             AutomationProperties.SetName(row,choice);
             return row;
         });
-        selector.SelectionChanged+=(_,_)=>{if(selector.SelectedIndex<0||selector.SelectedIndex>=ids.Length)return;ResetAssistant();fleet.SelectedHost=ids[selector.SelectedIndex];localService.Settings.SelectedHostId=fleet.SelectedHost;Paths.Save(localService.Settings);modelsExpanded=false;layoutPage=null;scroller=null;RenderBody();};
+        selector.SelectionChanged+=(_,_)=>{if(selector.SelectedIndex<0||selector.SelectedIndex>=ids.Length)return;ClearFilters();ResetAssistant();fleet.SelectedHost=ids[selector.SelectedIndex];localService.Settings.SelectedHostId=fleet.SelectedHost;Paths.Save(localService.Settings);modelsExpanded=false;layoutPage=null;scroller=null;RenderBody();};
         if(compact){title.RowDefinitions=new("Auto,28");Grid.SetRow(selector,1);Grid.SetColumnSpan(selector,2);}else Grid.SetColumnSpan(selector,2);
         title.Children.Add(selector);lastHostMenu=string.Join('|',choices);
     }
@@ -88,7 +88,10 @@ public sealed partial class MainWindow
             var card=new StackPanel{Spacing=8};card.Children.Add(Text(h.Name+" · "+h.Status,17,null,true));card.Children.Add(Text(h.Platform+" · "+h.NetworkType,12,"#8ba0bd"));
             card.Children.Add(Text(h.ReceivedAt>0?"Last contact "+DateTimeOffset.FromUnixTimeSeconds(h.ReceivedAt).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss zzz"):"Waiting for first agent connection",12));
             card.Children.Add(Text($"Pending upload: {h.QueueCount:N0} records · {h.QueueBytes/1048576.0:0.0} MiB",12));
-            var open=Btn("Monitor "+h.Name);open.Click+=(_,_)=>{fleet.SelectedHost=h.Id;localService.Settings.SelectedHostId=h.Id;Paths.Save(localService.Settings);page="Overview";BuildHeader();RenderBody();};card.Children.Add(open);s.Children.Add(Card(card));
+            var snapshot=fleet.Latest(h.Id);
+            if(snapshot!=null&&h.Status=="Live")card.Children.Add(Text(CollectorSummary(snapshot.Collectors),12));
+            card.Children.Add(Text($"{localService.Settings.AlertRules.Count(r=>r.Host==h.Id&&ruleStates.GetValueOrDefault(r.Id)?.Active==true)} active custom alerts",12));
+            var open=Btn("Monitor "+h.Name);open.Click+=(_,_)=>{ClearFilters();fleet.SelectedHost=h.Id;localService.Settings.SelectedHostId=h.Id;Paths.Save(localService.Settings);page="Overview";BuildHeader();RenderBody();};card.Children.Add(open);s.Children.Add(Card(card));
         }
         if(hosts.Count==0)s.Children.Add(Message("No hosts paired","Open Settings to create a pairing file, then install the Host Agent on another computer."));
         return s;

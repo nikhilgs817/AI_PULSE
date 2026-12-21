@@ -21,25 +21,25 @@ public sealed partial class MainWindow
         stack.Children.Add(SubscriptionQuotaCard());
         stack.Children.Add(HealthCard());
         tokenDays=Math.Min(tokenDays,service.Settings.RetentionDays);
-        long now=J.Now,since=TokenWindowStart(now);
+        long now=ScopeEnd,since=ScopeStart(TokenWindowStart(now));
         var periods=new WrapPanel{Orientation=Orientation.Horizontal};
         foreach(int days in new[]{0,1,7,30,90,180,365}.Where(d=>d<=service.Settings.RetentionDays).Append(service.Settings.RetentionDays).Distinct().Order())
         {
             var b=Btn(days==0?"Today":days==1?"Last 24 hours":days==service.Settings.RetentionDays?$"All retained · {days} days":$"{days} days");b.Margin=new Thickness(0,0,8,8);if(!linkedRange&&days==tokenDays)b.Background=Selected;
             Avalonia.Automation.AutomationProperties.SetName(b,"Token range: "+(days==0?"Today":days==service.Settings.RetentionDays?"All retained":days.ToString()));
-            b.Click+=(_,_)=>{linkedRange=false;tokenDays=days;RenderBody();};periods.Children.Add(b);
+            b.Click+=(_,_)=>{ResetWindow();linkedRange=false;tokenDays=days;RenderBody();};periods.Children.Add(b);
         }
         if(linkedRange)stack.Children.Add(Text("Linked to Overview and History · choosing a preset unlinks the range",12));
         stack.Children.Add(periods);
         stack.Children.Add(Text($"{DateTimeOffset.FromUnixTimeSeconds(since).ToLocalTime():MMM d, yyyy HH:mm} → {DateTimeOffset.FromUnixTimeSeconds(now).ToLocalTime():MMM d, yyyy HH:mm zzz} · {service.HostName}",12,"#9eb1ca"));
-        var rows=service.Store.TokenBreakdown(since,now);
+        var rows=service.Store.TokenBreakdown(since,now,scopeModel,scopeAgent);
         var coverage=service.Store.TokenCoverage(now);
         // Instrumented app spans can overlap the gateway/server boundary. Display them
         // independently rather than manufacturing an all-source consumption total.
         var instrumented=rows.Where(r=>r.Instrumented).ToList();
         var onPrem=rows.Where(r=>r.OnPrem&&!r.Instrumented).ToList();
         var tools=rows.Where(r=>!r.OnPrem&&!r.Instrumented).ToList();
-        var counters=service.Store.CounterTotals(since,now);
+        var counters=ScopeCounters(since,now);
         var totals=TokenSummary.From(rows,counters);
         var summary=new UniformGrid{Columns=3};
         Control Summary(string title,long? count,string detail)
@@ -68,13 +68,13 @@ public sealed partial class MainWindow
         var older=coverage.Where(c=>c.LastSeen<since).ToList();
         if(older.Count>0)
         {
-            var show=Btn("Show older recorded usage");Avalonia.Automation.AutomationProperties.SetName(show,"Show older recorded usage");show.Click+=(_,_)=>{linkedRange=false;tokenDays=service.Settings.RetentionDays;RenderBody();};collection.Children.Add(show);
+            var show=Btn("Show older recorded usage");Avalonia.Automation.AutomationProperties.SetName(show,"Show older recorded usage");show.Click+=(_,_)=>{ResetWindow();linkedRange=false;tokenDays=service.Settings.RetentionDays;RenderBody();};collection.Children.Add(show);
         }
         stack.Children.Add(Card(collection));
         string Empty(bool localSource)=>coverage.Any(c=>OnPremSource(c.Source)==localSource)?"No usage recorded in this window. Older records are available; choose a longer range or Show older recorded usage.":localSource?"No observed local usage yet. Send Ollama requests through the AIPULSE gateway to measure tokens; loading a model alone does not consume recorded tokens.":service.Settings.ReadAgentUsage?"No readable tool usage recorded yet. Codex / Claude Code must write supported token metadata; desktop Chat usage may not be available.":"Local usage import is disabled in Settings. Retained records remain available when present.";
         stack.Children.Add(TokenSection("On-prem models",onPrem,"Ollama usage observed through the AIPULSE gateway, plus optional local assistant usage. Direct Ollama calls and discovery-only remote endpoints are not counted.",Empty(true)));
         stack.Children.Add(TokenSection("Tools & other usage",tools,"Codex and Claude Code usage reported in readable local session files. Tool names identify the usage source; they do not prove where the model is hosted.",Empty(false)));
-        if(ClaudeCostCard(since) is {} costCard)stack.Children.Add(costCard);
+        if(!WorkloadFiltered&&focus==null&&scopeLab==null&&ClaudeCostCard(since) is {} costCard)stack.Children.Add(costCard);
         if(instrumented.Count>0)stack.Children.Add(TokenSection("Instrumented applications · independent boundary",instrumented,"OTLP request spans may describe calls also seen by a gateway or server. Compare these observations; do not add them to the sections above.","No instrumented request observations."));
         var counterPanel=new StackPanel{Spacing=10};counterPanel.Children.Add(Text("Server / tool counters · independent boundary",16,null,true));
         counterPanel.Children.Add(Text("vLLM, Kubernetes replicas and native tool metrics. Cumulative counters start from a baseline; resets and replay are handled per instance. Only whole intervals inside this period are included, so a cross-midnight interval is not guessed. These totals are never added to request totals.",12,"#9eb1ca"));
@@ -86,8 +86,8 @@ public sealed partial class MainWindow
         var export=Btn(tokenExportBusy?"Exporting…":"Export selected period CSV");export.IsEnabled=!tokenExportBusy;
         export.Click+=async(_,_)=>
         {
-            var exportStore=service.Store;var exportHost=service.HostName;tokenExportBusy=true;long exportUntil=J.Now,exportSince=TokenWindowStart(exportUntil);RenderBody();
-            try{var file=System.IO.Path.Combine(Paths.Root,"exports","tokens-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".csv");await Task.Run(()=>exportStore.ExportUsage(file,exportSince,exportUntil));tokenNotice="Exported "+exportHost+" to "+file;}
+            var exportStore=service.Store;var exportHost=service.HostName;tokenExportBusy=true;var model=scopeModel;var agent=scopeAgent;long exportUntil=ScopeEnd,exportSince=ScopeStart(TokenWindowStart(exportUntil));RenderBody();
+            try{var file=System.IO.Path.Combine(Paths.Root,"exports","tokens-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".csv");await Task.Run(()=>exportStore.ExportUsage(file,exportSince,exportUntil,model,agent));tokenNotice="Exported "+exportHost+" to "+file;}
             catch(Exception e){Paths.Log("token-export",e);tokenNotice="Export failed. Check folder access and available disk space.";}
             finally{tokenExportBusy=false;if(page=="Token")RenderBody();}
         };

@@ -64,11 +64,11 @@ public sealed partial class Storage
         return new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetString(4),r.GetInt64(5),r.GetInt64(6),
             D(7),D(8),D(9),D(10),r.GetInt64(11),r.GetInt64(12),r.GetInt32(13),r.GetString(14),r.GetString(15),r.GetString(16),r.GetInt32(17)!=0);
     }
-    internal List<RequestTrace> Distributed(long sinceMs)
+    internal List<RequestTrace> Distributed(long sinceMs,long untilMs=long.MaxValue)
     {
         lock(gate)
         {
-            using var c=Command(TraceSelect+"WHERE t.end_ms>=@p0 AND l.span IS NOT NULL ORDER BY t.end_ms DESC LIMIT 1000",sinceMs);
+            using var c=Command(TraceSelect+"WHERE t.end_ms BETWEEN @p0 AND @p1 AND l.span IS NOT NULL ORDER BY t.end_ms DESC LIMIT 1000",sinceMs,untilMs);
             using var r=c.ExecuteReader();
             var rows=new List<RequestTrace>();
             while(r.Read())rows.Add(ReadTrace(r));

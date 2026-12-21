@@ -27,6 +27,7 @@ public sealed class AppSettings
     public AssistantSettings Assistant {get;set;}=new();
     public List<string> UsageRoots {get;set;}=[];
     public string? FleetConnectionFile {get;set;}
+    public List<AlertRule> AlertRules {get;set;}=[];
     public string SelectedHostId {get;set;}="";
     public bool FleetDashboard {get;set;}
     public bool Compact { get; set; } = true;
