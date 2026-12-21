@@ -51,7 +51,7 @@ public sealed class MonitorService : IDisposable
         DateTime.UtcNow-ProcessSampleTime<=TimeSpan.FromSeconds(15)?AgentResources.OllamaRunners(AgentApps):[];
     public DateTime ProcessSampleTime=>IsRemote&&!RemoteLive?default:RemoteSnapshot?.ProcessSampleTime??Hardware?.ProcessSampleTime??default;
     public int UnreadableProcesses=>RemoteSnapshot?.UnreadableProcesses??Hardware?.UnreadableProcesses??0;
-    public string AgentStatus=>RemoteSnapshot?.AgentStatus??Agents.Status;
+    public string AgentStatus=>!Settings.ReadAgentUsage?"Local usage import disabled":RemoteSnapshot?.AgentStatus??Agents.Status;
     public string GatewayStatus=>RemoteSnapshot?.GatewayStatus??Gateway.Status;
     public MonitorService(AppSettings settings,string? database=null,bool replication=false,bool remote=false,string? metadataUserSid=null)
     {
@@ -130,7 +130,12 @@ public sealed class MonitorService : IDisposable
                 foreach(var c in CollectorHealth.Where(c=>c.Name!="watchdog"))
                     CheckCoverage("worker-"+c.Name,c.Name,c.LastError!=null||J.Now>c.NextAttempt+60);
                 foreach(var source in Store.SourceStates())
-                    CheckCoverage("source-"+J.Hash(source.Source),source.Source,MainWindow.Classify(source,J.Now) is MainWindow.Health.Broken or MainWindow.Health.Stale);
+                {
+                    bool disabled=!Settings.ReadAgentUsage&&source.Source is "Claude Code" or "Codex";
+                    if(disabled&&source.State!="Not configured")
+                        Store.SourceState(source.Source,"Not configured","Local usage import disabled for this host.");
+                    CheckCoverage("source-"+J.Hash(source.Source),source.Source,!disabled&&(MainWindow.Classify(source,J.Now) is MainWindow.Health.Broken or MainWindow.Health.Stale));
+                }
                 foreach(var endpoint in Ollama.Status)
                     CheckCoverage("discovery-"+J.Hash(endpoint.Key),"Ollama · "+endpoint.Key,endpoint.Value!="Connected");
                 CheckCoverage("hardware-sample","Hardware sampling",!Fresh);

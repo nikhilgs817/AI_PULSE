@@ -101,7 +101,7 @@ public sealed partial class MainWindow
         }
         stack.Children.Add(Text("Collector diagnostics · "+CollectorSummary(service.CollectorHealth),15,null,true));
         if(service.CollectorHealth.Count>0)
-            stack.Children.Add(Table(["Worker","Status","Last completion"],service.CollectorHealth.Select(w=>new[]{w.Name,service.IsRemote&&!service.Fresh?"Host unavailable":WorkerState(w),w.LastCompleted>0?$"{J.Now-w.LastCompleted}s ago":"—"}),"*,*,*"));
+            stack.Children.Add(Table(["Worker","Status","Last completion"],service.CollectorHealth.Select(w=>new[]{w.Name,service.IsRemote&&!service.Fresh?"Host unavailable":w.Name=="agent-import"&&!service.Settings.ReadAgentUsage?"Disabled":WorkerState(w),w.LastCompleted>0?$"{J.Now-w.LastCompleted}s ago":"—"}),"*,*,*"));
         foreach(var runtime in service.Ollama.Status)stack.Children.Add(Text($"Ollama · {runtime.Key} · {(service.Fresh?runtime.Value:"Host unavailable")}",12));
         if(GeminiBridge.SharedProviders)
         {

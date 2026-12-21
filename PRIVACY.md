@@ -8,6 +8,10 @@ The supported Codex/Claude Code readers parse allowlisted usage metadata from re
 
 The optional loopback Ollama gateway forwards the request/response bytes needed for inference to the configured Ollama server. Those bytes can contain prompts and generated content, but only allowlisted usage metadata is persisted by AIPULSE. Its default destination is local. An operator choosing a remote model endpoint is responsible for that server's policy. AIPULSE is independent of Ollama, OpenAI and Anthropic; their software and services have their own privacy policies.
 
+## Monitoring events and optional notifications
+
+Version 4 records event labels, user-written notes, alert state transitions and worker status. Keep sensitive details out of marker text. The HTTPS webhook route sends the rule ID, host label, timestamp, metric, condition and observed value to the configured receiver only when selected. The JSONL route writes these fields under exports. Delete exported files separately. Configured Kubernetes monitoring queries Prometheus even when the Cluster tab is closed.
+
 ## Network destinations
 
 The app probes the configured local Ollama endpoint to discover models. Named remote endpoints and the central hub are contacted only when configured by the user or installer/operator. In central mode the Host Agent transfers allowlisted hardware, process, model and optional usage metadata to the chosen hub using verified HTTPS. The hub administrator can query enrolled hosts' metadata. Prompts, arbitrary files and remote execution commands are not part of that telemetry protocol.
@@ -26,7 +30,7 @@ If SignPath accepts this project, CI signing will send only allowlisted applicat
 
 ## Changes and contact
 
-This policy describes the implemented 0.3.x telemetry and proposed signing integration. New chatbot, Kubernetes and platform integrations must document their additional destinations and permissions before release. Contact [the maintainer](https://github.com/nikhilgs817) for privacy questions without posting private logs or credentials publicly.
+This policy describes the implemented 4.0 telemetry and proposed signing integration. New chatbot, Kubernetes and platform integrations must document their additional destinations and permissions before release. Contact [the maintainer](https://github.com/nikhilgs817) for privacy questions without posting private logs or credentials publicly.
 
 ## Shared subscription limits and browser extension
 

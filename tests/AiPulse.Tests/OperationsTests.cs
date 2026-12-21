@@ -9,6 +9,29 @@ public sealed class OperationsTests : IDisposable
     public void Dispose(){if(Directory.Exists(dir))Directory.Delete(dir,true);}
 
     [Fact]
+    public void SlightFilesystemClockSkewKeepsObservedSessionInCurrentWindow()
+    {
+        using var db=Db("heartbeat");
+        var folder=Directory.CreateDirectory(Path.Combine(dir,"sessions"));
+        string file=Path.Combine(folder.FullName,"rollout-now.jsonl");
+        File.WriteAllText(file,"{\"type\":\"session_meta\",\"payload\":{\"id\":\"new-session\"}}\n");
+        File.SetLastWriteTimeUtc(file,DateTime.UtcNow.AddSeconds(5));
+        new AgentUsage(db,[folder.FullName]).Poll();
+        Assert.Equal(1,db.CompactActivity(J.Now-300,J.Now).ActiveAgents);
+    }
+
+    [Fact]
+    public void QuietAndDisabledSourcesDoNotProduceOutages()
+    {
+        long now=J.Now;
+        Assert.Equal(MainWindow.Health.Waiting,MainWindow.Classify(new("Codex","No recent records","",now,now-7200),now));
+        Assert.Equal(MainWindow.Health.Unavailable,MainWindow.Classify(new("Claude Code","Not configured","",now-3600,0),now));
+        Assert.Equal(MainWindow.Health.Waiting,MainWindow.Classify(new("Ollama coverage","Idle","",now,0),now));
+        Assert.Equal(MainWindow.Health.Stale,MainWindow.Classify(new("Ollama coverage","Gaps","",now,now),now));
+        Assert.Equal(MainWindow.Health.Stale,MainWindow.Classify(new("Ollama coverage","Idle","",now-300,0),now));
+    }
+
+    [Fact]
     public void ScopeUsesTraceIdentityTimeAndModelAcrossViews()
     {
         using var db=Db("scope");

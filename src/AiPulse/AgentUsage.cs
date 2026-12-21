@@ -120,10 +120,12 @@ public sealed class AgentUsage(Storage db,List<string>? configuredRoots=null,Met
         // Token history can be many megabytes behind after startup. File activity is a safe,
         // metadata-only heartbeat, so surface the live session while the bounded replay catches up.
         var modified=ReadUser(()=>File.GetLastWriteTimeUtc(file));
+        // A shared filesystem may timestamp a just-observed write slightly ahead of this host.
+        // Bound its heartbeat to observation time. Usage and provider event times stay untouched.
         var age=DateTime.UtcNow-modified;if(age<TimeSpan.FromSeconds(-60)||age>TimeSpan.FromMinutes(5))return;
         var state=JsonSerializer.Deserialize<ParseState>(db.Checkpoint(file).State);if(state==null||state.Session=="")return;
         bool codex=file.Contains(Path.DirectorySeparatorChar+"sessions"+Path.DirectorySeparatorChar)&&!file.Contains(Path.DirectorySeparatorChar+".claude"+Path.DirectorySeparatorChar);
-        db.Session(state.Session,codex?"Codex":"Claude Code",state.Model,"Recent activity",new DateTimeOffset(modified).ToUnixTimeSeconds());
+        db.Session(state.Session,codex?"Codex":"Claude Code",state.Model,"Recent activity",Math.Min(J.Now,new DateTimeOffset(modified).ToUnixTimeSeconds()));
     }
     public static void Parse(JsonElement j,bool codex,ParseState s,string fallback,Storage db)
     {

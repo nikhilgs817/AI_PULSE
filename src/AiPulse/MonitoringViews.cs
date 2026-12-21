@@ -25,8 +25,8 @@ public sealed partial class MainWindow
         return s.State switch
         {
             "Receiving" or "Connected" or "Covered" => Health.Receiving,
-            "Ready" or "Idle" => Health.Waiting,
-            _ => Health.Stale, // Degraded, Gaps, Incomplete, Backfilling, No recent records
+            "Ready" or "Idle" or "No observations" or "No recent records" => Health.Waiting,
+            _ => Health.Stale, // Degraded, Gaps, Incomplete, Backfilling
         };
     }
 

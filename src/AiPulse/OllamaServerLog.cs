@@ -116,6 +116,7 @@ public sealed partial class OllamaServerLog
         var recent = Since(now - 3600).Where(IsInference).ToList();
         if (recent.Count == 0)
         {
+            db.SourceState("Ollama coverage", "Idle", "No recent requests to compare against captured usage.");
             db.SourceState("Ollama request log", "Idle", "No Ollama inference requests in the server log during the last hour.");
             return;
         }

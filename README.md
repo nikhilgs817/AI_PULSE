@@ -143,7 +143,7 @@ This table follows source revisions, including previews. [GitHub Releases](https
 
 | Version | What changed |
 |---|---|
-| [4.0.0](docs/monitoring-releases.md) | Workload and lab filters, linked zoom, collector watchdog, incident history, lifecycle markers and duration-based alerts with recovery routing. Includes the intervening Command Center subscription integration and selectable Gemini, Claude and ChatGPT meters. |
+| [4.0.0](docs/monitoring-releases.md) | Workload and lab filters, linked zoom, collector watchdog with separate idle, disabled and stale states, incident history, lifecycle markers and duration-based alerts with recovery routing. Bounds session heartbeats to observation time on shared filesystems. Includes the intervening Command Center subscription integration and selectable Gemini, Claude and ChatGPT meters. |
 | 3.0.0 | Distributed OTLP trace views, read-only mobile monitoring and subscription meters in fleet mode. |
 | 2.0.0 | Shared graph cursors, drag zoom and alert and lab markers. |
 | 1.0.0 | Monitoring health, linked page ranges and navigation from Overview tiles. |

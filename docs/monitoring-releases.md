@@ -11,7 +11,7 @@
 
 ### Check the monitoring system
 
-**All hosts** shows connection, queue and collector status. Choose a host and open **Alerts** for each worker's last completion, next retry on failure, integration coverage and the latest 30 events. An on-schedule worker can have a disabled source or an idle exporter. Check **Token → Collection & recorded history** for what actually arrived. A dash means no usable observation.
+**All hosts** shows connection, queue and collector status. Choose a host and open **Alerts** for each worker's last completion, next retry on failure, integration coverage and the latest 30 events. An on-schedule worker can have a disabled source or an idle exporter. A quiet request log or session import does not by itself trigger an outage. A stopped heartbeat or observed capture gap still does. Check **Token → Collection & recorded history** for what actually arrived. A dash means no usable observation.
 
 A watchdog checks sampling, discovery, collector deadlines and token coverage every ten seconds after startup. A worker more than a minute past its deadline is flagged as stalled. Failed polls retry with increasing delays capped at two minutes. Cooperative cancellation bounds slow requests. A blocked native call cannot be forcibly interrupted by this retry loop. No second poll runs on top of the first. A sampling interruption over ten seconds is recorded when hardware sampling resumes. Direct vLLM endpoints retry after one minute when unavailable. Command Center freshness refers to the local desktop account. Cluster checks require a configured Prometheus URL.
 
