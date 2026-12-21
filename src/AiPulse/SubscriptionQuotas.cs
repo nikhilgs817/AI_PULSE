@@ -96,6 +96,7 @@ public sealed partial class MainWindow
     DateTimeOffset nextQuotaRead;
     bool quotaReadPending;
     DateTimeOffset nextManualQuotaRead;
+    string? sharedClaudeStatus;
     string codexQuotaStatus = "Waiting for live Codex usage.";
     readonly QuotaForecast forecasts = new();
     readonly Dictionary<string, bool> quotaAlerts = [];
@@ -146,6 +147,16 @@ public sealed partial class MainWindow
         quotaReadPending = true;
         try
         {
+            if (GeminiBridge.SharedProviders)
+            {
+                nextQuotaRead=now.AddSeconds(15);
+                var pair=await Task.Run(()=>(GeminiBridge.ReadShared(false,now),GeminiBridge.ReadShared(true,now)));
+                (codexQuota,codexQuotaStatus)=pair.Item1;
+                (claudeQuota,sharedClaudeStatus)=pair.Item2;
+                TrackQuotaForecasts(now);
+                return;
+            }
+            sharedClaudeStatus=null;
             var results = await Task.Run(async () =>
             {
                 var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -262,16 +273,16 @@ public sealed partial class MainWindow
             geminiPending?"Checking Gemini Apps…":$"{geminiSource} · Waiting for the browser extension. Sign in to Google in Chrome or Edge.",12,"#9eb1ca"));
         if(localService.Settings.ReadAgentUsage)
         {
-            var connect=Btn("Set up Gemini extension…");
+            var connect=Btn(GeminiBridge.Central?"Set up browser limits…":"Set up Gemini extension…");
             connect.Click+=(_,_)=>{
                 try { GeminiBridge.Setup(); }
                 catch(Exception) { connect.Content="Could not register Gemini extension"; }
             };
             content.Children.Add(connect);
-            content.Children.Add(Text("One-time setup · In Chrome or Edge extensions, enable Developer mode and choose Load unpacked → the GeminiExtension folder. Keep the browser running.",11,"#9eb1ca"));
+            content.Children.Add(Text("Chrome or Edge · Load the GeminiExtension folder once. Command Center uses Claude web when Claude Code limits are unavailable. Keep a signed-in browser window open.",11,"#9eb1ca"));
         }
         if(agy!=null)content.Children.Add(Text($"Antigravity CLI · separate weekly limit · {agy.RemainingPercent:0.#}% left · resets {agy.ResetsAt?.ToLocalTime():MMM d HH:mm zzz}",11,"#9eb1ca"));
-        content.Children.Add(Text(codexQuotaStatus + " Claude: " + ClaudeQuotaReader.Status, 11, "#9eb1ca"));
+        content.Children.Add(Text(codexQuotaStatus + " · Claude · " + (sharedClaudeStatus ?? ClaudeQuotaReader.Status), 11, "#9eb1ca"));
         if (localService.Settings.ReadAgentUsage && (codexQuota.NeedsRefresh(DateTimeOffset.UtcNow) || claudeQuota.NeedsRefresh(DateTimeOffset.UtcNow)))
             content.Children.Add(Text("A dash means a current reading is unavailable. Hover over a meter for details.", 11, "#9eb1ca"));
         return new Border { Child = content, Padding = new Thickness(14, 10), Background = Panel,
@@ -291,7 +302,7 @@ public sealed partial class MainWindow
             HorizontalAlignment = compact ? HorizontalAlignment.Stretch : HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center };
         const string openAi = "#57dfa7", anthropic = "#ff9e64";
-        string claudeHint = ClaudeQuotaReader.Status;
+        string claudeHint = sharedClaudeStatus ?? ClaudeQuotaReader.Status;
         Add("ChatGPT", "5h", codexQuota.FiveHour, codexQuota.ObservedAt, openAi, "" + codexQuotaStatus + "");
         Add("ChatGPT", "Weekly", codexQuota.Weekly, codexQuota.ObservedAt, openAi, "" + codexQuotaStatus + "");
         Add("Claude", "5h", claudeQuota.FiveHour, claudeQuota.ObservedAt, anthropic, claudeHint);

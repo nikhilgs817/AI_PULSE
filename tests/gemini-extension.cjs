@@ -39,3 +39,19 @@ async function check(enabled, activate, data) {
 }
 Promise.all([check(true,false,panel),check(true,true,panel),check(false,false,panel),check(true,false,'')])
   .then(()=>console.log('PASS Gemini extension identity, extraction, polling, missing data, disabled setting and tab ownership'));
+
+vm.runInNewContext(fs.readFileSync(root+'claude.js','utf8'),context);
+const now=new Date(2026,11,20,20,12);
+const sample='Current session\nStarts with your first message\n0%\nThis week\nResets Friday 2:00 PM\nNow: day 3 of 7\n26%\nUsage we’re covering for you\nClaude Duet credit\n$241.05 / $500 used\nLast updated: just now';
+const result=context.claudeLimits(sample,now);
+assert.equal(result.five.used,0);
+assert.equal(result.five.reset,null);
+assert.equal(result.week.used,26);
+assert.equal(new Date(result.week.reset).getDay(),5);
+assert.equal(new Date(result.week.reset).getHours(),14);
+assert.equal(context.claudeLimits(sample.replace('just now','16 minutes ago'),now),null);
+assert.equal(context.claudeLimits(sample.replace('This week','Claude Duet credit'),now),null);
+const active=context.claudeLimits(sample.replace('Starts with your first message\n0%','Resets in 2 hr 31 min\n43%'),now);
+assert.equal(active.five.used,43);
+assert.equal(Date.parse(active.five.reset)-now,151*60000);
+console.log('PASS Claude inactive session, timed reset, weekly, stale readings and promotional credits');

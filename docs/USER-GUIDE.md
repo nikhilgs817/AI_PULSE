@@ -17,12 +17,12 @@ Switch between vertical and horizontal with **↕ / ↔**. Click the pin for alw
 | Provider | What the meters show | Reading source |
 | --- | --- | --- |
 | ChatGPT | Five-hour and weekly percentage left | Codex account usage or fresh local session metadata |
-| Claude | Five-hour and weekly percentage left | Claude Code status line or quota refresh when available |
+| Claude | Five-hour and weekly percentage left | Claude Code status line, or the Claude usage page through Command Center |
 | Gemini | Five-hour and weekly percentages left | Gemini Apps Usage limits |
 
 ### Automatic Gemini Apps limits
 
-1. Turn on local usage metadata in **Settings** and select **Token → Set up Gemini extension…**. This registers a local receiver and opens the extension folder. Use the standard local data location.
+1. Turn on local usage metadata in **Settings** and select **Token → Set up browser limits…** (standalone mode shows **Set up Gemini extension…**). This registers a local receiver and opens the extension folder. Use the standard local data location.
 2. In a Chrome profile signed in to the correct Google account, go to `chrome://extensions` (Windows Edge also supports `edge://extensions`). Enable **Developer mode**, choose **Load unpacked**, then select the **GeminiExtension** folder that opened. Use one profile only.
 3. Leave a normal browser window running. You can close the Gemini app and web page. The extension checks the English [Usage limits page](https://gemini.google.com/usage?hl=en) on installation, at browser startup and every five minutes. A temporary inactive tab may appear. Click the extension icon for an immediate check. The desktop reads the result within 15 seconds while displaying the meters.
 
@@ -189,4 +189,10 @@ Remote endpoints should be on a private network or protected transport. URLs wit
 
 ### Command Center integration on Windows
 
-When Command Center registers as the browser receiver, the Token tab shows Gemini Apps via Command Center. AIPULSE reads the shared five-hour and weekly windows from %LOCALAPPDATA%/InstallHub/subscriptions/gemini.json. Expired or absent readings are unavailable. The old standalone file is ignored. Disabling local usage metadata hides these meters in AIPULSE. Disable the browser extension to stop shared collection. Other apps can call the read-only subscription_usage MCP tool on Command Center.
+Run Command Center in the tray for automatic updates. Command Center reads the five-hour and weekly Codex account limits and checks Claude Code status-line metadata every two minutes. The ChatGPT meters represent Codex limits. They do not measure all ChatGPT web usage.
+
+With Command Center registered as the browser receiver, the extension checks Claude only when Claude Code lacks a complete fresh reading. Sign in to the same account in Chrome or Edge and Claude Code. Users upgrading the Gemini extension must reload it once on the browser extensions page and allow Claude access. An idle Claude session can show 100% left without a reset time. Promotional credits are excluded.
+
+The Token page identifies each source. AIPULSE reads chatgpt.json, claude.json and gemini.json in %LOCALAPPDATA%/InstallHub/subscriptions. It does not independently query these accounts when the shared readers are enabled. Refresh usage rereads the shared files. Click the browser extension for an immediate web check. A dash means missing, expired or older than 15 minutes. Other apps can read Providers from the Command Center subscription_usage MCP tool.
+
+Disabling usage metadata in AIPULSE hides the readings locally. Disable the extension to stop browser checks. Existing standalone readers remain available on installations without Command Center.

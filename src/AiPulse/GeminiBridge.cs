@@ -13,6 +13,48 @@ internal static class GeminiBridge
     static string SharedRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "InstallHub", "subscriptions");
     internal static bool Central => OperatingSystem.IsWindows() && File.Exists(Path.Combine(SharedRoot, Host + ".json"));
 
+    internal static bool SharedProviders => OperatingSystem.IsWindows() && !Program.Arguments.Contains("--ui-test") &&
+        File.Exists(Path.Combine(SharedRoot, "providers.json"));
+
+    internal static (ProviderQuota Quota, string Source) ReadShared(bool claude, DateTimeOffset now)
+    {
+        var path=Path.Combine(SharedRoot,claude?"claude.json":"chatgpt.json");
+        try
+        {
+            if (File.Exists(path) && new FileInfo(path).Length < 4096)
+                return ParseShared(File.ReadAllText(path),claude,now);
+        }
+        catch(Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) { }
+        return (new(null,null,null),"Command Center · waiting for a fresh reading");
+    }
+
+    internal static (ProviderQuota Quota,string Source) ParseShared(string json,bool claude,DateTimeOffset now)
+    {
+        using var doc=JsonDocument.Parse(json);
+        var root=doc.RootElement;
+        var source=root.ValueKind == JsonValueKind.Object && root.TryGetProperty("Source",out var prop) && prop.ValueKind==JsonValueKind.String ? prop.GetString() : null;
+        if ((claude ? source is not ("Claude Code" or "Claude web") : source!="Codex") ||
+            !root.TryGetProperty("Schema",out var schema) || schema.ValueKind!=JsonValueKind.Number || !schema.TryGetInt32(out var version) || version!=1)
+            return (new(null,null,null),"Command Center · incompatible reading");
+        QuotaWindow? Window(string key)
+        {
+            if (!root.TryGetProperty(key,out var value) || value.ValueKind!=JsonValueKind.Object ||
+                !value.TryGetProperty("UsedPercent",out var used) || used.ValueKind!=JsonValueKind.Number ||
+                !used.TryGetDouble(out var percent) || percent is < 0 or > 100 ||
+                !value.TryGetProperty("ObservedAt",out var at) || at.ValueKind!=JsonValueKind.String ||
+                !at.TryGetDateTimeOffset(out var seen) || seen>now) return null;
+            DateTimeOffset? reset=null;
+            if (value.TryGetProperty("ResetsAt",out var end) && end.ValueKind==JsonValueKind.String && end.TryGetDateTimeOffset(out var time))
+                reset=time;
+            else if (!claude || key!="FiveHour" || percent!=0 || end.ValueKind!=JsonValueKind.Null) return null;
+            return ProviderQuota.FreshWindow(new(percent,reset,seen),now);
+        }
+        var five=Window("FiveHour");
+        var week=Window("Weekly");
+        var label=five==null && week==null ? "Command Center · waiting for a fresh reading" : source+" via Command Center";
+        return (new(five,week,new[]{five?.ObservedAt,week?.ObservedAt}.Max()), label);
+    }
+
     internal static void Setup(bool reveal = true)
     {
         var extension = Path.Combine(AppContext.BaseDirectory, "GeminiExtension");

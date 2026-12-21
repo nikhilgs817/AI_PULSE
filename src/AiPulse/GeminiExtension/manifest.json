@@ -1,14 +1,37 @@
 {
   "manifest_version": 3,
-  "name": "AIPULSE Gemini Limits",
-  "description": "Check Gemini Apps limits every five minutes and report the two meters to the local AIPULSE dashboard.",
-  "version": "1.0.0",
+  "name": "Command Center \u00b7 Gemini and Claude Limits",
+  "description": "Send Gemini and fallback Claude plan limits to the local Command Center receiver.",
+  "version": "1.1.0",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAr8aOC3z19dtVs38YXpEWWoRFWtHHlvJcRyUv4Wc5tVkfJhS6g8HP0oxLGsi1iaze6s1/IQCc6iChEadqfs2DoqEC9qTgS9ovvGmnwW3KBP+VW+eYoYJnSi2Wtk/37lXKOTXSowxoNf8xQChgu+957sRlCQzirIyh4/mnBA5Yq3SPgXskcp73pMcLgrE6IARPhwjOfPnowTKZEuaKHwkuVNwYLCQdIKm+THvrR3Cw5o8IJXoqwwy0jXmwugddoVfDUhx7IKMnuZpF5Bm7s6uqRT386oHB6BnVIu6j8iZWNu3qiZNEOuK0CIWX3KqQl2LFz0zXkSLFEQYGfhjnlMEAfQIDAQAB",
-  "permissions": ["alarms", "nativeMessaging"],
-  "background": {"service_worker": "worker.js"},
-  "action": {"default_title": "Check Gemini limits now"},
-  "content_scripts": [{
-    "matches": ["https://gemini.google.com/usage*", "https://gemini.google.com/u/*/usage*"],
-    "js": ["limits.js"]
-  }]
+  "permissions": [
+    "alarms",
+    "nativeMessaging"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "action": {
+    "default_title": "Refresh subscription limits"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://gemini.google.com/usage*",
+        "https://gemini.google.com/u/*/usage*"
+      ],
+      "js": [
+        "limits.js"
+      ]
+    },
+    {
+      "matches": [
+        "https://claude.ai/settings/usage*",
+        "https://claude.ai/new*"
+      ],
+      "js": [
+        "claude.js"
+      ]
+    }
+  ]
 }
