@@ -25,7 +25,7 @@ internal static class GeminiApps
             var usage = Regex.Matches(section, @"(?<![\d.,+-])(\d{1,3}(?:\.\d+)?)\s*% used\b", RegexOptions.IgnoreCase);
             if (usage.Count != 1 || !double.TryParse(usage[0].Groups[1].Value, NumberStyles.AllowDecimalPoint,
                 CultureInfo.InvariantCulture, out var percent) || percent > 100) return null;
-            var reset = Regex.Match(section, @"\bResets (?:on (\d{1,2} [A-Za-z]{3,9}|[A-Za-z]{3,9} \d{1,2}),? )?at (\d{1,2}:\d{2}(?: ?[AP]M)?)\b", RegexOptions.IgnoreCase);
+            var reset = Regex.Match(section, @"\bResets (?:(?:on )?(\d{1,2} [A-Za-z]{3,9}|[A-Za-z]{3,9} \d{1,2}),? )?at (\d{1,2}:\d{2}(?: ?[AP]M)?)\b", RegexOptions.IgnoreCase);
             if (!reset.Success || (weekly && !reset.Groups[1].Success) || !TimeOnly.TryParseExact(reset.Groups[2].Value.ToUpperInvariant(),
                 ["H:mm","h:mm tt","h:mmtt"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)) return null;
             var date = seen.Date;

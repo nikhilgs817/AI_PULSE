@@ -8,6 +8,17 @@ public class GeminiAppsTests
     const string Panel = "Usage limits PLUS Updated 11 min ago Current usage 5% used Resets at 16:39 Weekly limit Resets on 24 Dec at 8:39 0% used";
 
     [Fact]
+    public void UsEnglishBrowserPanel()
+    {
+        var now = Now.AddHours(6);
+        var result = GeminiApps.Parse("Updated just now Current usage 0% used Resets at 9:39 PM Weekly limit Resets Dec 24 at 8:39 AM 1% used", now);
+        Assert.Equal(100, result.FiveHour!.RemainingPercent);
+        Assert.Equal(99, result.Weekly!.RemainingPercent);
+        Assert.Equal(21, result.FiveHour.ResetsAt!.Value.Hour);
+        Assert.Equal(24, result.Weekly.ResetsAt!.Value.Day);
+    }
+
+    [Fact]
     public void PlusPanel()
     {
         var result = GeminiApps.Parse(Panel, Now);

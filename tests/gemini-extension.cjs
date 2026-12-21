@@ -13,6 +13,8 @@ vm.runInNewContext(fs.readFileSync(root+'limits.js','utf8'),context);
 const panel = 'Updated 11 min ago Current usage 5% used Resets at 16:39 Weekly limit 0% used Resets on 24 Dec at 8:39';
 assert.equal(context.meters('Unrelated text\nUsage limits PLUS\n'+panel+'\nUpgrade'),panel);
 assert.equal(context.meters('Current usage only'),'');
+const us = 'Updated just now Current usage 0% used Resets at 9:39 PM Weekly limit Resets Dec 24 at 8:39 AM 1% used';
+assert.equal(context.meters(us), us.replace('Resets Dec 24 at 8:39 AM 1% used','1% used Resets Dec 24 at 8:39 AM'));
 assert.equal(context.meters(panel.replace('5% used','')),'');
 async function check(enabled, activate, data) {
   const sent = [], removed = [];

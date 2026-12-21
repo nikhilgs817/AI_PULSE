@@ -9,7 +9,7 @@ function meters(text) {
   for (const [i, label] of ['Current usage', 'Weekly limit'].entries()) {
     const section = parts[i + 1].split(/\b(?:Upgrade|Get \d+x)\b/i)[0];
     const used = section.match(/(?<![\d.,+-])\d{1,3}(?:\.\d+)?\s*% used\b/gi);
-    const reset = section.match(/\bResets (?:on (?:\d{1,2} [A-Za-z]{3,9}|[A-Za-z]{3,9} \d{1,2}),? )?at \d{1,2}:\d{2}(?: ?[AP]M)?\b/gi);
+    const reset = section.match(/\bResets (?:(?:on )?(?:\d{1,2} [A-Za-z]{3,9}|[A-Za-z]{3,9} \d{1,2}),? )?at \d{1,2}:\d{2}(?: ?[AP]M)?\b/gi);
     if (used?.length !== 1 || reset?.length !== 1) return '';
     fields.push(label, used[0], reset[0]);
   }
