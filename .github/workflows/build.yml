@@ -94,6 +94,9 @@ jobs:
           } finally {
             foreach($role in @('agent','hub')){$p=Start-Process ./build/win-x64/AiPulse.exe -ArgumentList ('--remove-fleet '+$role+' --data-dir "'+$config+'"') -WindowStyle Hidden -Wait -PassThru}
           }
+      - name: Verify the Command Center investigation tools
+        run: python tests/mcp_smoke.py "$PWD/build/win-x64/AiPulse.exe"
+        shell: bash
       - name: Verify Windows hardware and reopening a running window
         shell: pwsh
         run: |
@@ -245,7 +248,7 @@ jobs:
         run: |
           dotnet publish src/AiPulse/AiPulse.csproj -c Release -r linux-x64 --self-contained true -o build/linux-x64
           cp README.md LICENSE THIRD-PARTY-NOTICES.md build/linux-x64/
-          cp CODE_SIGNING_POLICY.md PRIVACY.md SECURITY.md build/linux-x64/
+          cp CHANGELOG.md CODE_SIGNING_POLICY.md PRIVACY.md SECURITY.md build/linux-x64/
           cp -r docs build/linux-x64/
           chmod +x build/linux-x64/AiPulse
       - name: Verify data, privacy, retention and backup logic
@@ -257,6 +260,7 @@ jobs:
       - name: Verify multi-host transport and boot service
         run: |
           python3 tests/usage_relay_smoke.py "$PWD/build/linux-x64/AiPulse"
+          python3 tests/mcp_smoke.py "$PWD/build/linux-x64/AiPulse"
           build/linux-x64/AiPulse --fleet-test --data-dir build/fleet-tests
           cat build/fleet-tests/fleet-test-results.txt
           build/linux-x64/AiPulse --init-hub --data-dir build/hub-service-config
@@ -301,7 +305,7 @@ jobs:
       - name: Package DEB and validate installation
         run: |
           python3 scripts/package_linux.py
-          sudo apt-get install -y ./build/releases/ai-pulse_4.0.0_amd64.deb
+          sudo apt-get install -y ./build/releases/ai-pulse_5.0.0_amd64.deb
           ai-pulse --self-test --data-dir build/installed-test
           xvfb-run -a ai-pulse --data-dir build/installed-gui --capture --exit-after 1
           test -s build/installed-gui/compact-live.png
@@ -313,8 +317,8 @@ jobs:
           chmod +x tools/appimagetool.AppImage
           cd tools && ./appimagetool.AppImage --appimage-extract && cd ..
           APPIMAGETOOL="$PWD/tools/squashfs-root/AppRun" bash scripts/package-appimage.sh
-          chmod +x build/releases/AI-Pulse-4.0.0-x86_64.AppImage
-          build/releases/AI-Pulse-4.0.0-x86_64.AppImage --appimage-extract-and-run --self-test --data-dir build/appimage-test
+          chmod +x build/releases/AI-Pulse-5.0.0-x86_64.AppImage
+          build/releases/AI-Pulse-5.0.0-x86_64.AppImage --appimage-extract-and-run --self-test --data-dir build/appimage-test
           (cd build/releases && sha256sum *.deb *.AppImage > SHA256SUMS-linux.txt)
       - uses: actions/upload-artifact@v4
         with:

@@ -1,6 +1,10 @@
 # Installation
 
-This guide covers the 4.0.0 source version. Check the tag on [Releases](https://github.com/nikhilgs817/AI_PULSE/releases) for downloadable versions. The examples below use 4.0.0 filenames. Replace the version with the one you downloaded. See [all dashboard screenshots](SCREENSHOTS.md).
+This guide covers the 5.0.0 source version. Check the tag on [Releases](https://github.com/nikhilgs817/AI_PULSE/releases) for downloadable versions. The examples below use 5.0.0 filenames. Replace the version with the one you downloaded. See [all dashboard screenshots](SCREENSHOTS.md).
+
+## Upgrading a fleet to 5.0
+
+Take a verified backup, then update all dashboards, the Hub and each Host Agent, in that order. A 5.0 Host Agent sends log lines that an older Hub or dashboard rejects. A 5.0 dashboard works with an older Hub, but investigations then use only its local copy and cover one host.
 
 ## Upgrading a fleet to 4.0
 
@@ -51,10 +55,10 @@ Open a newer installer to upgrade. Close AI Pulse with **Ctrl+Q** or its tray **
 
 Target platforms are Ubuntu Desktop x64 24.04 and 26.04; check the [validation report](VALIDATION.md) for which environments have actually run tests.
 
-Download `ai-pulse_4.0.0_amd64.deb`. If your desktop has a graphical installer for local DEB packages, open it and select Install. Some Ubuntu installations do not associate DEB files with a graphical installer. In that case:
+Download `ai-pulse_5.0.0_amd64.deb`. If your desktop has a graphical installer for local DEB packages, open it and select Install. Some Ubuntu installations do not associate DEB files with a graphical installer. In that case:
 
 ```bash
-sudo apt install ./ai-pulse_4.0.0_amd64.deb
+sudo apt install ./ai-pulse_5.0.0_amd64.deb
 ai-pulse
 ```
 

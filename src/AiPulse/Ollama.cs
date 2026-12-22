@@ -14,6 +14,21 @@ public sealed class Ollama : IDisposable
     readonly Dictionary<string,(string Url,List<ModelInfo> Models)> inventory=[];
     DateTime nextInventory=DateTime.MinValue;
     public ConcurrentDictionary<string,int> Active {get;}=new();
+    readonly HashSet<string> aliases=[];
+    /// <summary>Loaded model to its expiry time, which Ollama reports in fractions of a microsecond.</summary>
+    internal static Dictionary<string,string> Residency(JsonElement root)
+    {
+        var found=new Dictionary<string,string>();
+        if(root.Get("models") is {ValueKind:JsonValueKind.Array} list)foreach(var m in list.EnumerateArray())found[m.Str("name")]=m.Str("expires_at");
+        return found;
+    }
+    /// <summary>True once two addresses showed a model with the identical expiry, until they load different models. An expiry moves with each request, so one difference proves nothing.</summary>
+    internal bool SameServer(string url,Dictionary<string,string> relay,Dictionary<string,string> direct)
+    {
+        if(!relay.Keys.ToHashSet().SetEquals(direct.Keys))aliases.Remove(url);
+        else if(direct.Any(m=>m.Value!=""&&relay[m.Key]==m.Value))aliases.Add(url);
+        return aliases.Contains(url);
+    }
     public async Task Poll(AppSettings settings,CancellationToken ct,int? relayPort=null,OllamaCaptureRuntime? capture=null)
     {
         string local=capture?.Select(settings.OllamaUrl)??settings.OllamaUrl;
@@ -29,6 +44,7 @@ public sealed class Ollama : IDisposable
                 endpoints.Add(new(uri.HostNameType==UriHostNameType.IPv6?DirectIpv6Host:"This PC · direct IPv4",route.Url));
             }
         }
+        Dictionary<string,string> localResidency=[];
         var models=new List<ModelInfo>();
         var status=new Dictionary<string,string>();
         bool refresh=DateTime.UtcNow>nextInventory;
@@ -44,7 +60,11 @@ public sealed class Ollama : IDisposable
                 using var response=await http.GetAsync(url+"/api/ps",ct);
                 response.EnsureSuccessStatusCode();
                 using var doc=JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
-                models.AddRange(ReadLoaded(doc.RootElement,endpoint.Name));
+                var loadedNow=Residency(doc.RootElement);
+                if(endpoint.Name=="This PC")localResidency=loadedNow;
+                // The direct address can reach the same server as the relay. Counting it twice would double its memory.
+                if(!endpoint.Name.StartsWith("This PC · direct",StringComparison.Ordinal)||!SameServer(endpoint.Url,localResidency,loadedNow))
+                    models.AddRange(ReadLoaded(doc.RootElement,endpoint.Name));
                 status[endpoint.Name]="Connected";
                 bool known=inventory.TryGetValue(endpoint.Name,out var cached)&&cached.Url==url;
                 if(!known)inventory.Remove(endpoint.Name);

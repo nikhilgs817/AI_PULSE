@@ -4,6 +4,12 @@
 
 These screenshots show the Windows desktop build and a mobile browser preview. Hardware values come from a test workstation. The examples use simulated hosts, models, account limits, token records, traffic, Drive content and cluster responses. The percentages and benchmark results are illustrative. Open any image at full size for details.
 
+## 5.0 investigation
+
+![A GPU spike explained](images/v5/investigate-spike.png)
+
+[Light theme](images/v5/investigate-spike-light.png) · [Events, logs and a linked trace](images/v5/investigate-logs-trace.png) · [Usage instructions](monitoring-releases.md#500--investigate-a-spike)
+
 ## 4.0 monitoring
 
 [Workload filters and linked zoom](images/v4/operations-linked.png) · [Alert rules and diagnostics](images/v4/alerts.png) · [Usage instructions](monitoring-releases.md)
@@ -84,7 +90,7 @@ The following gallery preserves the 3.0 examples.
 
 ### Hardware capacity and use
 
-![Hardware capacity and use](images/v3/hardware-live.png)
+![Hardware capacity and use](images/hardware-live.png)
 
 ### Filtered hardware inventory
 

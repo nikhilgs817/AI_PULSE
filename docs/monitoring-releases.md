@@ -1,5 +1,64 @@
 # Monitoring guide
 
+## 5.0.0 • Investigate a spike
+
+![A GPU spike explained on the Investigate page](images/v5/investigate-spike.png)
+
+1. Click a point on any graph in Overview or History. **Investigate** opens on the half hour before and after it. You can also open the page directly and choose one of the detected spikes, press **Focus** on an event, or press **Investigate** under an active alert.
+2. Read **What happened**. It names the workload that overlapped the spike, how much of the spike it covered, its tokens, a model that loaded just before, the largest model in GPU memory, failed requests and crashes.
+3. Compare the graphs. They share one interval, one cursor and the same event markers. Drag on any of them to zoom all of them. Double-click, or press **Live**, to return to the moving interval.
+4. Scroll down for the request timeline, memory by model, events, logs and traces. **Trace** beside a log line opens the request it belongs to.
+5. Press **Save report** to write a Markdown file to `exports`.
+
+### How to read the result
+
+- **A spike** is a stretch well above the median of the interval: at least 20 points for utilization, 2 GiB for system memory, 1 GiB for local or shared GPU memory or 10 °C, and more when the readings are noisy. Load that stays high throughout is not a spike. Choose a longer interval to compare it with quieter time.
+- **Busy** is the time at least one request was open, so parallel requests are not added together. *Most likely workload* means it covered at least half of the spike and at least twice as much as the next one. Everything else is a *possible workload*. AI Pulse reports overlap. It cannot measure one request's share of the GPU.
+- **No recorded request overlapped** means exactly that. Clients that bypass Ollama capture and OTLP, games and other programs are not visible. Codex and Claude Code records usually have a finish time but no duration.
+- **Memory by model** and app CPU and memory are recorded from 5.0 onward. Earlier intervals still show hardware, requests and events.
+- Longer intervals use wider averages: one minute up to a day, five minutes up to a week and one hour beyond that. Short spikes can disappear in them. Attribution covers up to 31 days at a time.
+
+### Search logs
+
+![Log search and a linked trace](images/v5/investigate-logs-trace.png)
+
+Type in the box at the top of Investigate. Every word must match the message, source, model, agent or trace ID. Choose a minimum level, and with a central dashboard switch **This host** to **All hosts**.
+
+| Source | What is stored |
+|---|---|
+| AI Pulse, AI Pulse hub | Component and error type from their own logs |
+| Ollama | Warnings, errors, panics and requests that returned HTTP 5xx. Message and error text only, never other fields |
+| Windows | Crashes and hangs of AI programs (Ollama, llama.cpp, Python, Node, vLLM, LM Studio, Codex, Claude, Docker, WSL, AI Pulse), GPU driver resets, bugchecks and unexpected restarts. Names and codes only. The first run looks back seven days |
+| Your services | OTLP log lines, only when the service exports the attribute `aipulse.logs=store` |
+
+To store a service's logs, send OTLP/HTTP to `http://127.0.0.1:4319/v1/logs` and add the attribute:
+
+```sh
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4319
+OTEL_RESOURCE_ATTRIBUTES=service.name=phoenix-api,aipulse.logs=store
+```
+
+Without it, ordinary log lines are discarded as before. Prompt and tool events from Claude Code and `gen_ai` instrumentation are never stored. AI Pulse removes text that looks like a password, token or key, but it cannot recognize every secret. Do not opt in a service that logs private content.
+
+Lines are kept for 14 days, up to 200,000 per host. The same text from the same source is stored once a minute, and one source can store 300 lines a minute. Change the retention or turn collection off under **Settings**. A Host Agent reads `CollectLogs` and `LogRetentionDays` from the `settings.json` in its own service folder.
+
+### Follow a trace across hosts
+
+Send spans from each service to the AI Pulse on its own computer and pass the trace context between them. Open the trace from Investigate. The Hub collects the spans that every paired host recorded, in parent order, with a color for each host. Hosts use their own clocks, so a child can appear to start slightly before its parent. *Parent not received* marks a span whose parent never arrived.
+
+### Ask from Command Center or an AI agent
+
+AI Pulse adds four read-only tools to its Command Center connection. They ask the Hub when there is one, so they work while the AI Pulse window is closed.
+
+| Tool | Answers |
+|---|---|
+| `investigate` | What happened at a time (`at`: `14:35`) or in the last `minutes`, on one `host` |
+| `search_logs` | Matching log lines across hosts |
+| `trace` | One trace with every host's spans |
+| `hosts` | Monitored computers and their state |
+
+Command Center offers the same questions to Claude and other MCP clients as `monitoring_investigate`, `monitoring_logs`, `monitoring_trace` and `monitoring_hosts`. They only read, so Command Center does not ask for approval. This needs the Command Center version that lists them in its changelog. **Check** on AI Pulse's Control card shows hosts reporting and crashes in the last 24 hours.
+
 ## 4.0.0 • Investigate a workload
 
 1. Select a host in the title bar. Open **Filters** on Overview, History, Models, Agents or Token. Pick a model and a named agent or usage source, then select a rolling interval. A recorded lab replaces that interval with its start and end. **Agents → Lab session** records intervals on the dashboard. You can apply one interval to several hosts by selecting it on each host.
@@ -40,7 +99,7 @@ The rule shows delivery failures. Webhook delivery is a single attempt per trans
 
 ## Earlier releases
 
-The following notes describe behavior when each feature first appeared. See 4.0 above for current filters, zoom and event retention.
+The following notes describe behavior when each feature first appeared. See 5.0 and 4.0 above for current filters, zoom and event retention.
 
 ## 1.0.0 • Health and navigation
 

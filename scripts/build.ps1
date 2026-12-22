@@ -10,7 +10,7 @@ if($LASTEXITCODE -ne 0){throw 'Publish failed'}
 Copy-Item -LiteralPath (Join-Path $root 'README.md') -Destination $output
 Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination $output
 Copy-Item -LiteralPath (Join-Path $root 'THIRD-PARTY-NOTICES.md') -Destination $output
-foreach($name in @('CODE_SIGNING_POLICY.md','PRIVACY.md','SECURITY.md')){Copy-Item -LiteralPath (Join-Path $root $name) -Destination $output}
+foreach($name in @('CHANGELOG.md','CODE_SIGNING_POLICY.md','PRIVACY.md','SECURITY.md')){Copy-Item -LiteralPath (Join-Path $root $name) -Destination $output}
 $docsOutput=Join-Path $output 'docs'
 New-Item -ItemType Directory -Path $docsOutput -Force | Out-Null
 Get-ChildItem -LiteralPath (Join-Path $root 'docs') | Copy-Item -Destination $docsOutput -Recurse -Force

@@ -50,6 +50,9 @@ public sealed class AppSettings
     public bool ReduceMotion { get; set; }
     public bool RequestSensorsAtLaunch { get; set; }
     public int RetentionDays { get; set; } = 90;
+    /// <summary>Store operational log lines and Windows crash records so they can be searched.</summary>
+    public bool CollectLogs { get; set; } = true;
+    public int LogRetentionDays { get; set; } = 14;
     public bool StartAtLogin { get; set; }
     public bool ReadAgentUsage { get; set; } = true;
     public bool EnableGateway { get; set; } = true;

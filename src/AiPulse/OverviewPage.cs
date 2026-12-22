@@ -282,8 +282,8 @@ public sealed partial class MainWindow
         var s=new StackPanel{Spacing=6};s.Children.Add(GraphHeader(id,title,pageStart,end,out long start));
         long bucket=Storage.HistoryBucket(start,end);
         s.Children.Add(new MetricHistoryPlot(new(id,service.Store,start,end,lines,fleet,fleet?.SelectedHost??""),historyLane,
-            title+" · dated time axis · "+unit+" · "+TimeZoneInfo.Local.Id,unit,maximum,185,LightTheme,EventsForCharts(),linkedRange?SharedZoom:null));
-        s.Children.Add(Text((service.IsRemote?service.HostName+" Host Agent":"Local collector")+$" · {bucket/60}-minute averages · drag to zoom · double-click to reset · ◆ events",10,"#8ba0bd"));return Card(s);
+            title+" · dated time axis · "+unit+" · "+TimeZoneInfo.Local.Id,unit,maximum,185,LightTheme,EventsForCharts(),linkedRange?SharedZoom:null,InspectAt));
+        s.Children.Add(Text((service.IsRemote?service.HostName+" Host Agent":"Local collector")+$" · {bucket/60}-minute averages · click a point to investigate · drag to zoom · double-click to reset · ◆ events",10,"#8ba0bd"));return Card(s);
     }
     record WifiChoice(string Id,string Name){public override string ToString()=>Name;}
     Control WifiPanel(List<NetworkSample> networks,long pageStart,long end,bool fresh)
@@ -307,7 +307,7 @@ public sealed partial class MainWindow
         long bucket=Storage.HistoryBucket(start,end);
         var request=new MetricHistoryRequest("overview:network",service.Store,start,end,
             [new("Download",selected.Id+".rx","#40d5ed",Scale:NetworkMetrics.MiBToMegabits),new("Upload",selected.Id+".tx","#ad8bfa",Scale:NetworkMetrics.MiBToMegabits)],fleet,fleet?.SelectedHost??"");
-        panel.Children.Add(new MetricHistoryPlot(request,historyLane,"Wi-Fi throughput · dated time axis · Mbps","Mbps",null,150,LightTheme,EventsForCharts(),linkedRange?SharedZoom:null));
+        panel.Children.Add(new MetricHistoryPlot(request,historyLane,"Wi-Fi throughput · dated time axis · Mbps","Mbps",null,150,LightTheme,EventsForCharts(),linkedRange?SharedZoom:null,InspectAt));
         panel.Children.Add(Text($"Actual interface traffic · {bucket/60}-minute averages. Link speed is the router connection rate.",10,"#8ba0bd"));return Card(panel);
     }
     Control OverviewModels()

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Net.Security;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -110,13 +111,28 @@ public static class FleetFiles
         if(connection.NetworkType!="Internet"&&connection.CertificateSha256.Length==0)throw new InvalidDataException("Private LAN and VPN require the hub's verified certificate fingerprint");
         return uri;
     }
+    /// <summary>IPv4 first: the hub listens there by default, and Windows spends seconds on each refused IPv6 address of a computer name.</summary>
+    internal static IPAddress[] ConnectOrder(IPAddress[] addresses)=>addresses.OrderBy(a=>a.AddressFamily==AddressFamily.InterNetwork?0:1).ToArray();
+    static async ValueTask<Stream> Connect(SocketsHttpConnectionContext context,CancellationToken cancellation)
+    {
+        var addresses=IPAddress.TryParse(context.DnsEndPoint.Host,out var literal)?[literal]:ConnectOrder(await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host,cancellation).ConfigureAwait(false));
+        Exception? last=null;
+        foreach(var address in addresses)
+        {
+            var socket=new Socket(address.AddressFamily,SocketType.Stream,ProtocolType.Tcp){NoDelay=true};
+            try{await socket.ConnectAsync(address,context.DnsEndPoint.Port,cancellation).ConfigureAwait(false);return new NetworkStream(socket,ownsSocket:true);}
+            catch(SocketException e){socket.Dispose();last=e;}
+            catch{socket.Dispose();throw;}
+        }
+        throw last??new SocketException((int)SocketError.HostNotFound);
+    }
     public static HttpClient Client(FleetConnection connection)
     {
         var uri=ValidateConnection(connection);
-        var handler=new HttpClientHandler{AllowAutoRedirect=false};
-        handler.ServerCertificateCustomValidationCallback=(_,cert,_,errors)=>
+        var handler=new SocketsHttpHandler{AllowAutoRedirect=false,ConnectCallback=Connect};
+        handler.SslOptions.RemoteCertificateValidationCallback=(_,presented,_,errors)=>
         {
-            if(cert==null||DateTime.UtcNow<cert.NotBefore.ToUniversalTime()||DateTime.UtcNow>cert.NotAfter.ToUniversalTime())return false;
+            if(presented is not X509Certificate2 cert||DateTime.UtcNow<cert.NotBefore.ToUniversalTime()||DateTime.UtcNow>cert.NotAfter.ToUniversalTime())return false;
             if(connection.NetworkType=="Internet"&&errors!=SslPolicyErrors.None)return false;
             return connection.CertificateSha256.Length==0?errors==SslPolicyErrors.None:string.Equals(cert.GetCertHashString(HashAlgorithmName.SHA256),connection.CertificateSha256,StringComparison.OrdinalIgnoreCase);
         };

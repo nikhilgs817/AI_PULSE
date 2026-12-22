@@ -56,6 +56,31 @@ public static class FleetTests
                 using(var after=new Storage(restartPath,replication:true))Check(after.Events().Count==1&&after.Totals(now-1).Input==7,"Agent restart preserves unacknowledged data and identity-independent record IDs");
                 hub.Ingest(ah,new(ah.InstallationId,queued));mirrorA.ApplyBatch("hub",hub.View(a.HostId,0)!.Events,false);
                 Check(mirrorA.Totals(now-1).Input==30&&mirrorA.History("cpu.load",now/60*60,now+1).Single().Maximum==35,"Reconnect backfills original timestamps and exact token counts");
+                // 5.0: one trace and one log search across two hosts, and an investigation answered by the hub.
+                string sharedTrace=new('C',32);
+                sourceA.PutTrace(new("a-span","OTLP · web","","",sharedTrace,now*1000,now*1000+900,null,null,null,null,0,0,0,"Service span",new('1',16)));
+                sourceB.PutTrace(new("b-span","OTLP · api","","",sharedTrace,now*1000+100,now*1000+700,null,null,null,null,0,0,0,"Service span",new('2',16),new('1',16),true));
+                sourceA.PutLog(new(now*1000,"INFO","web","request accepted"));
+                sourceB.PutLog(new(now*1000+600,"ERROR","api","upstream refused",TraceId:sharedTrace,SpanId:new('2',16)));
+                hub.Ingest(ah,new(ah.InstallationId,sourceA.Events(queued.Max(e=>e.Sequence))));hub.Ingest(bh,new(installB,sourceB.Events(batchA.Events.Count)));
+                async Task<T> Post<T>(string path,object body){using var r=await admin.PostAsJsonAsync(path,body);r.EnsureSuccessStatusCode();return (await r.Content.ReadFromJsonAsync<T>())!;}
+                var spans=(await admin.GetFromJsonAsync<List<HostSpan>>("/fleet/v1/trace/"+sharedTrace.ToLowerInvariant()))!;
+                Check(spans.Select(s=>s.HostId).SequenceEqual([a.HostId,b.HostId])&&MainWindow.TraceOrder(spans).Select(o=>o.Depth).SequenceEqual([0,1]),"One trace joins the spans recorded by two hosts");
+                var everywhere=await Post<List<HostLog>>("/fleet/v1/logs",new LogQuery(now-60,now+60));
+                var failures=await Post<List<HostLog>>("/fleet/v1/logs",new LogQuery(now-60,now+60,"refused","ERROR"));
+                var hostA=await Post<List<HostLog>>("/fleet/v1/logs",new LogQuery(now-60,now+60,Host:a.HostId));
+                Check(everywhere.Count==2&&failures.Single() is {} failure&&failure.HostId==b.HostId&&failure.Entry.TraceId==sharedTrace&&hostA.Single().Entry.Source=="web","Log search covers every host and can be limited to one");
+                var answered=await Post<Investigation>("/fleet/v1/investigate/"+b.HostId,new InvestigationQuery(now-300,now+60));
+                Check(answered.Traces.Single().Failed&&answered.Logs.Single().Source=="api"&&answered.Metrics.Any(m=>m.Id=="cpu.load"&&m.Peak==75)&&answered.Workloads.Single().Input==50,"The hub correlates one host's metrics, usage, traces and logs without mixing in another's");
+                using(var missing=await admin.PostAsJsonAsync("/fleet/v1/investigate/"+Guid.NewGuid().ToString("N"),new InvestigationQuery(now-300,now)))
+                using(var invalid=await admin.PostAsJsonAsync("/fleet/v1/investigate/"+b.HostId,new InvestigationQuery(now,now-300)))
+                using(var badTrace=await admin.GetAsync("/fleet/v1/trace/not-a-trace"))
+                    Check(missing.StatusCode==HttpStatusCode.NotFound&&invalid.StatusCode==HttpStatusCode.BadRequest&&await badTrace.Content.ReadAsStringAsync()=="[]","Unknown hosts, reversed intervals and malformed trace IDs are refused");
+                using(var agentClient=FleetFiles.Client(new(){Url=connection.Url,CertificateSha256=connection.CertificateSha256,Token=a.Token}))
+                using(var guestLogs=await guest.PostAsJsonAsync("/fleet/v1/logs",new LogQuery(0,now)))
+                using(var agentLogs=await agentClient.PostAsJsonAsync("/fleet/v1/logs",new LogQuery(0,now)))
+                using(var agentTrace=await agentClient.GetAsync("/fleet/v1/trace/"+sharedTrace))
+                    Check(new[]{guestLogs,agentLogs,agentTrace}.All(r=>r.StatusCode==HttpStatusCode.Unauthorized),"Guests and Host Agents cannot read logs or traces");
                 sourceA.QueueBudgetBytes=0;bool full=false;try{sourceA.Sample(now+2,[new("not-committed","CPU","d","%",55,"fixture")]);}catch(IOException){full=true;}
                 Check(full&&sourceA.History("not-committed",now-60,now+3).Count==0,"Queue exhaustion rolls back the local observation instead of silently losing replication");
                 Check(FleetHub.ConnectionState(now,now,now)=="Live"&&FleetHub.ConnectionState(now,now-20,now)=="Stale"&&FleetHub.ConnectionState(now-40,now,now)=="Offline","Collector freshness and host connection status are distinct");

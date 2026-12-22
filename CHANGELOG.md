@@ -1,0 +1,67 @@
+# Changelog
+
+Every release says why it exists, what changed and what it does not do. The table at the end of the [README](README.md#release-revision-history) is the short version. Dates are when the version reached the source. [GitHub Releases](https://github.com/nikhilgs817/AI_PULSE/releases) lists the published downloads.
+
+## 5.0.0 - 2026-12-22 - Investigate a spike
+
+- **Why.** AI Pulse showed that the GPU was busy, but not what made it busy. You had to compare charts, sessions and log files by hand. The Hub and Host Agent could also stay silent for minutes after a restart.
+- **Investigate page.** Click a point on any graph, or a detected spike. The page names the workload that overlapped it, its tokens, a model that loaded just before, crashes, log lines and traces. Four charts share one time axis. **Save report** writes a Markdown copy.
+- **Workload history.** GPU memory and system memory per loaded model, and CPU and memory per agent app, are stored with each hardware sample.
+- **Shared GPU memory.** Spikes and charts include it, so model loads show on integrated GPUs, which keep models in system RAM.
+- **Logs.** Searchable log lines from AI Pulse, Ollama and opted-in OTLP sources, plus Windows crash, hang and driver-reset records. Credentials are masked before storage. Lines are kept for 14 days.
+- **Across hosts.** The Hub answers investigations, log searches and traces for every paired host. If it is unreachable, the dashboard uses its own copy and says so.
+- **Command Center.** New read-only tools: `investigate`, `search_logs`, `trace` and `hosts`. **Check** shows hosts reporting and crashes in 24 hours.
+- **Fixed: monitoring silent after a restart.** The Hub and Agent read their whole database before doing anything, which took 3 minutes 45 seconds for one large history. Databases over 64 MB are now checked in the background. A damaged one is still refused.
+- **Fixed: slow Hub calls.** Computer names that resolve to IPv6 first cost seconds per connection. Clients now try IPv4 first.
+- **Fixed: one Ollama server counted twice.** When the relay and the direct address reach the same server, its models are counted once. Separate servers still appear separately.
+- **Upgrade order.** Dashboards, then the Hub, then Host Agents. The database gains a `logs` table; nothing is removed.
+- **Not done.** Overlap is timing, not proof of cause, and AI Pulse cannot measure one request's share of the GPU. Per-model history starts with this version.
+
+[How to investigate a spike](docs/monitoring-releases.md#500--investigate-a-spike)
+
+## 4.0.0 - 2026-12-21 - Investigate a workload
+
+- **Why.** Charts, sessions and alerts each had their own filters and time range, and a quiet source looked the same as a broken one.
+- **What changed.** Workload and lab filters, linked zoom, a collector watchdog with separate idle, disabled and stale states, incident history, lifecycle markers and duration-based alert rules with recovery routing. Session heartbeats on shared filesystems are bounded to the time they were observed. Selectable Gemini, Claude and ChatGPT meters, which can come from Command Center.
+- **Not done.** Host charts still measure the whole host. Alert rules run only while the dashboard is open.
+
+[Monitoring guide](docs/monitoring-releases.md#400--investigate-a-workload)
+
+## 3.0.0 - 2026-12-19
+
+- Distributed OTLP trace views, read-only mobile monitoring and subscription meters in fleet mode.
+
+## 2.0.0 - 2026-12-15
+
+- Shared graph cursors, drag zoom, and alert and lab markers.
+
+## 1.0.0 - 2026-12-15
+
+- Monitoring health, linked page ranges and navigation from Overview tiles.
+
+## 0.3.8 - 2026-12-15
+
+- Command Center controls over MCP, and fixes for fleet token import and Hub history.
+
+## 0.3.7 - 2026-11-29
+
+- Telemetry recovery, configurable History charts and AMD temperature fallback.
+
+## 0.3.6 - 2026-11-13
+
+- On-prem capture and replication of reported agent starts.
+
+## Earlier versions
+
+| Version | Date | Notes |
+|---|---|---|
+| 0.3.5 | 2026-11-09 | [Update notes](docs/UPDATE-0.3.5.md) |
+| 0.3.4 | 2026-11-08 | [Update notes](docs/UPDATE-0.3.4.md) |
+| 0.3.3 | 2026-11-06 | [Update notes](docs/UPDATE-0.3.3.md) |
+| 0.3.2 | 2026-11-06 | [Update notes](docs/UPDATE-0.3.2.md) |
+| 0.3.1 | | [Update notes](docs/GLASS-0.3.1.md) |
+| 0.3.0 | 2026-10-20 | [Release notes](docs/RELEASE-NOTES-0.3.0.md) |
+| 0.2.2 | 2026-10-20 | [Release notes](docs/RELEASE-NOTES-0.2.2.md) |
+| 0.2.1 | 2026-10-19 | [Release notes](docs/RELEASE-NOTES-0.2.1.md) |
+| 0.2.0 | 2026-10-19 | [Release notes](docs/RELEASE-NOTES-0.2.0.md) |
+| 0.1.0 | 2026-10-18 | [Release notes](docs/RELEASE-NOTES-0.1.0.md) |

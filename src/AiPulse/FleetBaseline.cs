@@ -26,15 +26,15 @@ public sealed partial class Storage
     }
     public void ResetReplica()
     {
-            lock(gate){using var tx=db.BeginTransaction();Execute("DELETE FROM operations WHERE id NOT LIKE 'local:%';DELETE FROM metrics;DELETE FROM minute_metrics;DELETE FROM sensors;DELETE FROM usage;DELETE FROM sessions;DELETE FROM alerts;DELETE FROM checkpoints;DELETE FROM usage_sources;DELETE FROM token_intervals;DELETE FROM token_counter_state;DELETE FROM agent_spawns;DELETE FROM request_traces;DELETE FROM sync_state WHERE key<>'last-snapshot' AND key NOT LIKE 'firing:%';");tx.Commit();}
+            lock(gate){using var tx=db.BeginTransaction();Execute("DELETE FROM operations WHERE id NOT LIKE 'local:%';DELETE FROM metrics;DELETE FROM minute_metrics;DELETE FROM sensors;DELETE FROM usage;DELETE FROM sessions;DELETE FROM alerts;DELETE FROM checkpoints;DELETE FROM usage_sources;DELETE FROM token_intervals;DELETE FROM token_counter_state;DELETE FROM agent_spawns;DELETE FROM request_traces;DELETE FROM logs;DELETE FROM sync_state WHERE key<>'last-snapshot' AND key NOT LIKE 'firing:%';");tx.Commit();}
     }
     public BaselinePage Baseline(BaselineCursor cursor)
     {
-        if(cursor.Stage is <0 or >9||cursor.Time<0||cursor.Key.Length>512||cursor.Sequence<0)throw new InvalidDataException("Invalid baseline cursor");
+        if(cursor.Stage is <0 or >10||cursor.Time<0||cursor.Key.Length>512||cursor.Sequence<0)throw new InvalidDataException("Invalid baseline cursor");
         lock(gate)
         {
             var rows=new List<SyncEvent>();int bytes=0;var next=cursor;
-            while(next.Stage<9&&rows.Count<1000)
+            while(next.Stage<10&&rows.Count<1000)
             {
                 string sql=next.Stage switch
                 {
@@ -45,6 +45,7 @@ public sealed partial class Storage
                     4=>"SELECT * FROM token_intervals WHERE (time,id)>(@p0,@p1) ORDER BY time,id LIMIT @p2",
                     5=>"SELECT * FROM usage_sources WHERE source>@p1 ORDER BY source LIMIT @p2",
                     7=>TraceSelect+"WHERE (t.end_ms,t.id)>(@p0,@p1) ORDER BY t.end_ms,t.id LIMIT @p2",
+                    9=>"SELECT time,level,source,message,model,agent,trace,span,id FROM logs WHERE (time,id)>(@p0,@p1) ORDER BY time,id LIMIT @p2",
                     8=>"SELECT time,title,model,agent,id FROM operations WHERE id NOT LIKE 'local:%' AND (time,id)>(@p0,@p1) ORDER BY time,id LIMIT @p2",
                     _=>"SELECT id,source,time FROM agent_spawns WHERE (time,id)>(@p0,@p1) ORDER BY time,id LIMIT @p2"
                 };
@@ -71,6 +72,8 @@ public sealed partial class Storage
                         case 8:
                             time=reader.GetInt64(0);key=reader.GetString(4);kind="operation";
                             payload=JsonSerializer.Serialize(new OperationEvent(time,reader.GetString(1),reader.GetString(2),reader.GetString(3)));break;
+                        case 9:
+                            var log=ReadLog(reader);kind="log";payload=JsonSerializer.Serialize(log);time=log.TimeMs;key=reader.GetString(8);break;
                         case 7:
                             var trace=ReadTrace(reader);kind="request-trace";payload=JsonSerializer.Serialize(trace);time=trace.EndMs;key=trace.Id;break;
                         default:
@@ -82,7 +85,7 @@ public sealed partial class Storage
                 }
                 if(!any)next=new(next.Stage+1,0,"",next.Sequence);
             }
-            return new(rows,next,next.Stage==9);
+            return new(rows,next,next.Stage==10);
         }
     }
 }

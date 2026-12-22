@@ -362,6 +362,47 @@ public sealed partial class MainWindow
             await Click("Alerts");
             Check(this.GetVisualDescendants().OfType<Button>().Any(b=>Equals(b.Content,"+ Add rule")),"Custom rule editor available");
             await Shot("alerts");
+            // 5.0: a spike with one busy model, a load just before it, a crash, a log line and a linked trace.
+            long spikeAt=J.Now/60*60-1500;
+            for(int i=-20;i<=20;i++)
+                service.Store.Sample(spikeAt+i*60+1,[new("gpu.load","GPU","Fixture","%",i is >=0 and <4?94+i:7+Math.Abs(i%4),"fixture"),new("cpu.load","CPU","Fixture","%",i is >=0 and <4?46:12+Math.Abs(i%5),"fixture"),
+                    new("ram.used","Memory","Fixture","GiB",i>=-1?46:31,"fixture"),new("gpu.temperature","GPU","Fixture","°C",i is >=0 and <6?74:49,"fixture"),
+                    ..Storage.WorkloadReadings(i>=-1?[new("This PC","qwen3-coder:30b","Loaded",19,18.6,"",0,"")]:[],[new("Codex",[new(1,0,"codex",1,i is >=0 and <4?9:1,1800)])])]);
+            string traceId=new('D',32);
+            service.Store.PutTrace(new("ui-call","Ollama","qwen3-coder:30b","planner","run-1",(spikeAt+3)*1000,(spikeAt+205)*1000,1.2,2,190,null,48200,6100,200,"Completed"));
+            service.Store.PutTrace(new("ui-root","OTLP · phoenix-web","","",traceId,(spikeAt+2)*1000,(spikeAt+9)*1000,null,null,null,null,0,0,0,"Service span",new('1',16)));
+            service.Store.PutTrace(new("ui-child","OTLP · phoenix-api","","",traceId,(spikeAt+3)*1000,(spikeAt+8)*1000,null,null,null,null,0,0,0,"Service span",new('2',16),new('1',16),true));
+            service.Store.RecordOperation(new(spikeAt-40,"Loaded · qwen3-coder:30b · This PC","qwen3-coder:30b"));service.Store.RecordOperation(new(spikeAt+260,"Crash · ollama.exe"));
+            service.Store.PutLog(new((spikeAt+8)*1000,"ERROR","phoenix-api","Upstream model timed out after 5 s","","",traceId,new('2',16)));
+            service.Store.PutLog(new((spikeAt+259)*1000,"FATAL","Windows","ollama.exe 0.9.1 crashed · module ggml.dll · exception c0000005"));
+            bool Shows(string text)=>this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text?.Contains(text,StringComparison.Ordinal)==true);
+            await Click("Investigate");
+            Check(await WaitFor(()=>investigation?.Spikes.Any(s=>s.Metric=="gpu.load")==true),"Investigate finds the GPU spike in the last hour");
+            await Task.Delay(200);
+            var overviewSpike=investigation!.Spikes.Single(s=>s.Metric=="gpu.load"&&s.Start==spikeAt);
+            await Click($"Investigate {overviewSpike.Label} spike at {At(overviewSpike.Peak)}");
+            Check(await WaitFor(()=>investigation?.Focus?.Metric=="gpu.load"&&foundLogs?.Count>=2),"Selecting a spike focuses its attribution");await Task.Delay(300);
+            Check(investigation!.Workloads[0] is {Model:"qwen3-coder:30b",Agent:"planner"}&&Shows("Most likely workload: qwen3-coder:30b for planner")&&Shows("40s before it started")&&Shows("held 18.6 GiB"),"The spike names the model, agent, load and GPU memory");
+            Check(await WaitFor(()=>this.GetVisualDescendants().OfType<TrendChart>().Count()==4&&this.GetVisualDescendants().OfType<TrendChart>().All(c=>c.Series.Any(s=>s.Points.Count>0)&&c.Highlight==(overviewSpike.Start,overviewSpike.End)&&c.Events.Any(e=>e.Title=="Crash · ollama.exe"))),"Four charts share the interval, spike and crash marker");
+            // The documentation images need the whole page. Smaller test displays keep their own size.
+            Width=1280;Height=1500;await Task.Delay(400);await Shot("investigate-spike");
+            ThemeSwitch().IsChecked=true;await Task.Delay(500);await Shot("investigate-spike-light");ThemeSwitch().IsChecked=false;await Task.Delay(300);
+            await Click("Open trace "+traceId);
+            Check(await WaitFor(()=>traceSpans?.Count==2)&&openTrace==traceId,"A log line opens its trace");await Task.Delay(300);
+            Check(Shows("phoenix-api · Service span · ERROR"),"The failed child span is visible");
+            scroller!.Offset=new Vector(0,scroller.Extent.Height);await Shot("investigate-logs-trace");
+            Height=820;await Task.Delay(300);
+            this.GetVisualDescendants().OfType<TextBox>().Single(t=>AutomationProperties.GetName(t)=="Search Investigate").Text="upstream phoenix";
+            Check(await WaitFor(()=>foundLogs is [{Entry.Source:"phoenix-api"}]),"Log search matches every word");
+            this.GetVisualDescendants().OfType<TextBox>().Single(t=>AutomationProperties.GetName(t)=="Search Investigate").Text="";
+            await Click("Save investigation report");
+            Check(Directory.GetFiles(Path.Combine(Paths.Root,"exports"),"investigation-*.md").Any(f=>File.ReadAllText(f).Contains("qwen3-coder:30b")),"The investigation is saved as a report");
+            this.GetVisualDescendants().OfType<TrendChart>().First().SelectWindow!(spikeAt-120,spikeAt+300);await Task.Delay(250);
+            Check(this.GetVisualDescendants().OfType<TrendChart>().All(c=>c.WindowStart==spikeAt-120&&c.WindowEnd==spikeAt+300),"Zooming one chart moves them all");
+            await Click("Return to live interval");Check(investigateWindow==null&&investigateFocus==null,"Live returns to the moving interval");
+            await Click("Overview");this.GetVisualDescendants().OfType<TrendChart>().First().Inspect!(spikeAt+60);await Task.Delay(300);
+            Check(page=="Investigate"&&await WaitFor(()=>investigation?.Focus!=null),"Clicking a chart point on Overview opens the investigation");
+            openTrace="";InvestigateRange(0,0);await Click("Alerts");
             EditRule(null);await Task.Delay(200);
             var editor=OwnedWindows.Single(w=>w.Title?.StartsWith("Alert rule")==true);
             var choices=editor.GetVisualDescendants().OfType<ComboBox>().ToArray();

@@ -73,7 +73,7 @@ This Ubuntu screenshot is from the packaged-app CI desktop checks; it does not e
 
 ## Hardware
 
-![Hardware capacity and live usage](images/v3/hardware-live.png)
+![Hardware capacity and live usage](images/hardware-live.png)
 
 This capture is from the installed Windows app on the Minisforum machine. The page scrolls to the network measurements below.
 
@@ -142,6 +142,14 @@ Usage records are events, not necessarily individual requests. A tool routed thr
 
 All aggregates cover the entire selected period, including more than 20,000 records. **Export selected period CSV** exports the same time range and all token categories to the local exports folder. Narrow windows let the detailed tables scroll horizontally. Remote k3s discovery alone does not supply token counts; an instrumented runtime or gateway is still required.
 
+## Investigate
+
+![Investigate page in the light theme](images/v5/investigate-spike-light.png)
+
+Use this page to answer "what happened at 2:35?". Click a point on an Overview or History graph, or choose a spike on the page. Pick an interval with the buttons at the top. **Wider** adds time on both sides, **Live** returns to the moving interval, and **Filters** limits the work shown to one model or agent.
+
+The search box finds log lines. **Focus** beside an event moves the interval to it. See [how to read the result](monitoring-releases.md#how-to-read-the-result), including what overlap can and cannot prove.
+
 ## History and alerts
 
 ![History graphs](images/v3/history-year.png)
@@ -188,6 +196,8 @@ Remote endpoints should be on a private network or protected transport. URLs wit
 - **Model traffic fails after closing AI Pulse:** clients configured to use its gateway need AI Pulse running. Change the client back to the direct Ollama endpoint for rollback.
 
 ### Command Center integration on Windows
+
+Command Center can also ask AI Pulse what happened. See [the tools](monitoring-releases.md#ask-from-command-center-or-an-ai-agent).
 
 Run Command Center in the tray for automatic updates. Command Center reads the five-hour and weekly Codex account limits and checks Claude Code status-line metadata every two minutes. The ChatGPT meters represent Codex limits. They do not measure all ChatGPT web usage.
 

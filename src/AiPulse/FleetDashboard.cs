@@ -43,6 +43,28 @@ public sealed class FleetDashboard : IDisposable
         var series=cached.ReadMetricHistory(query.Start,query.End,query.Lines,cancellation);
         return new(series,"No cached samples in this range · hub history unavailable");
     }
+    /// <summary>Asks the hub, then falls back to the copy this desktop keeps of the host.</summary>
+    async Task<(T Value,bool Cached)> Ask<T>(Func<HttpClient,CancellationToken,Task<T?>> remote,Func<T> cached,CancellationToken cancellation) where T:class
+    {
+        try
+        {
+            using var timeout=CancellationTokenSource.CreateLinkedTokenSource(cancellation);timeout.CancelAfter(TimeSpan.FromSeconds(10));
+            if(await remote(chartClient,timeout.Token).ConfigureAwait(false) is {} value)return(value,false);
+        }
+        catch(OperationCanceledException)when(!cancellation.IsCancellationRequested){}
+        catch(Exception e)when(e is HttpRequestException or System.Text.Json.JsonException){Paths.Log("fleet-investigate",e);}
+        return(cached(),true);
+    }
+    static async Task<T?> Read<T>(HttpResponseMessage response,CancellationToken ct) where T:class
+    {
+        using(response){response.EnsureSuccessStatusCode();return await response.Content.ReadFromJsonAsync<T>(ct).ConfigureAwait(false);}
+    }
+    internal Task<(Investigation Value,bool Cached)> Investigate(string id,Storage local,InvestigationQuery query,CancellationToken cancellation)=>
+        Ask(async(c,ct)=>await Read<Investigation>(await c.PostAsJsonAsync("/fleet/v1/investigate/"+id,query,ct),ct),()=>local.Investigate(query,cancellation),cancellation);
+    internal Task<(List<HostLog> Value,bool Cached)> SearchLogs(string id,string name,Storage local,LogQuery query,CancellationToken cancellation)=>
+        Ask(async(c,ct)=>await Read<List<HostLog>>(await c.PostAsJsonAsync("/fleet/v1/logs",query,ct),ct),()=>local.SearchLogs(query,cancellation).Select(e=>new HostLog(id,name,e)).ToList(),cancellation);
+    internal Task<(List<HostSpan> Value,bool Cached)> Trace(string id,string name,Storage local,string trace,CancellationToken cancellation)=>
+        Ask(async(c,ct)=>await Read<List<HostSpan>>(await c.GetAsync("/fleet/v1/trace/"+trace,ct),ct),()=>local.TraceSpans(trace,cancellation).Select(s=>new HostSpan(id,name,s)).ToList(),cancellation);
     string HostCacheFile=>Path.Combine(Paths.Root,"fleet-cache",J.Hash(connection.Url)[..16],"hosts.json");
     public MonitorService? SelectedMonitor {get{lock(gate)return monitors.GetValueOrDefault(SelectedHost);}}
     public void Start(){if(SelectedHost!="")EnsureMonitor(SelectedHost);task=Task.Run(Run);}
