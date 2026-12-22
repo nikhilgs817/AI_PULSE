@@ -2,6 +2,15 @@
 
 Every release says why it exists, what changed and what it does not do. The table at the end of the [README](README.md#release-revision-history) is the short version. Dates are when the version reached the source. [GitHub Releases](https://github.com/nikhilgs817/AI_PULSE/releases) lists the published downloads.
 
+## 7.0.2 - 2026-12-22 - Hub backups with history
+
+- **Why.** The Hub was meant to keep 3 daily and 4 weekly backups, but within the desktop's 512 MiB limit. A 4 GB history compresses to about 480 MB, so each new backup removed the last one and only one copy was ever left.
+- **A larger limit.** The Hub now has its own limit of 4 GiB per host.
+- **Adjustable.** Set `BackupDailyCopies`, `BackupWeeklyCopies` and `BackupBudgetMiB` in the Hub's `hub.json`, up to 64 GiB.
+- **Copies are counted.** **Last backup** in Command Center also says how many copies there are.
+- **Upgrade.** Update the Hub. Update dashboards too to see the number of copies. Host Agents need no change.
+- **Not done.** Copies build up from now on; removed ones cannot come back. They stay on the Hub computer's own drive. The limit has no control in Settings.
+
 ## 7.0.1 - 2026-12-22 - See the Hub's backups
 
 - **Why.** With a central Hub, **Last backup** showed the desktop's own database, which stops being used when the Hub takes over. It kept an old date and said nothing about the history that matters. A failed Hub backup was only written to a log that administrators can read.

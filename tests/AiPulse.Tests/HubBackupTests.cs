@@ -28,16 +28,36 @@ public sealed class HubBackupTests
     }
 
     [Fact]
+    public void SaysHowManyCopiesThereAre()
+    {
+        Assert.EndsWith(" · 1 copy",Vital(Host("a",0.1) with{BackupCopies=5},Host("b",0.1) with{BackupCopies=1}).Value);
+        Assert.EndsWith(" · 5 copies",Vital(Host("a",0.1) with{BackupCopies=5}).Value);
+        Assert.DoesNotContain("cop",Vital(Host("a",0.1)).Value);
+    }
+
+    [Fact]
+    public void AHubFileFromBeforeKeepsEveryCopyOfAFourGigabyteHistory()
+    {
+        var hub=System.Text.Json.JsonSerializer.Deserialize<HubConfig>("""{"RetentionDays":90}""")!;
+        Assert.Equal(new BackupPolicy(3,4,4096),hub.BackupPolicy);
+        var monday=new DateTime(2026,12,21,12,0,0,DateTimeKind.Utc);
+        var daily=Enumerable.Range(0,28).Select(d=>new BackupEntry("b"+d,479L*1024*1024,monday.AddDays(2-d))).ToList();
+        Assert.Equal(6,Storage.SelectBackups(daily,hub.BackupPolicy).Count); // 3 days and 4 weeks; today is also this week's
+        Assert.Single(Storage.SelectBackups(daily,new(3,4,512)));
+        Assert.Equal(65536,new HubConfig{BackupBudgetMiB=int.MaxValue}.BackupPolicy.BudgetMiB);
+    }
+
+    [Fact]
     public void OnlyFinishedBackupsCount()
     {
         string dir=Directory.CreateTempSubdirectory().FullName;
         try
         {
-            Assert.Equal(0,Storage.NewestBackup(Path.Combine(dir,"missing")));
+            Assert.Equal(0,Storage.BackupSummary(Path.Combine(dir,"missing")).At);
             File.WriteAllText(Path.Combine(dir,"pulse-20261222-010203-004-0123abcd.db.gz"),"x");
-            Assert.Equal(0,Storage.NewestBackup(dir));
+            Assert.Equal(0,Storage.BackupSummary(dir).At);
             File.WriteAllText(Path.Combine(dir,"pulse-20261222-010203-004-0123abcd.db.gz.sha256"),"x");
-            Assert.InRange(Storage.NewestBackup(dir),Now.ToUnixTimeSeconds()-60,Now.ToUnixTimeSeconds()+60);
+            Assert.InRange(Storage.BackupSummary(dir).At,Now.ToUnixTimeSeconds()-60,Now.ToUnixTimeSeconds()+60);
         }
         finally{Directory.Delete(dir,true);}
     }

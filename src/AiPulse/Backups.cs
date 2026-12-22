@@ -7,7 +7,7 @@ namespace AiPulse;
 
 public sealed record BackupPolicy(int DailyCopies=3,int WeeklyCopies=4,int BudgetMiB=512)
 {
-    public BackupPolicy Bounded()=>new(Math.Clamp(DailyCopies,1,14),Math.Clamp(WeeklyCopies,0,12),Math.Clamp(BudgetMiB,64,8192));
+    public BackupPolicy Bounded()=>new(Math.Clamp(DailyCopies,1,14),Math.Clamp(WeeklyCopies,0,12),Math.Clamp(BudgetMiB,64,65536));
 }
 public sealed record BackupEntry(string File,long Bytes,DateTime At);
 
@@ -138,8 +138,8 @@ public sealed partial class Storage
     static List<BackupEntry> ManagedBackups(string folder)=>Directory.EnumerateFiles(folder,"pulse-*")
         .Where(f=>Regex.IsMatch(Path.GetFileName(f),@"^pulse-\d{8}-\d{6}(?:-\d{3}-[a-f0-9]{8})?\.db(?:\.gz)?$")&&File.Exists(f+".sha256"))
         .Select(f=>new BackupEntry(f,new FileInfo(f).Length,File.GetLastWriteTimeUtc(f))).ToList();
-    /// <summary>When the newest finished backup in a folder was written, or 0.</summary>
-    public static long NewestBackup(string folder)=>Directory.Exists(folder)&&ManagedBackups(folder) is {Count:>0} files?new DateTimeOffset(files.Max(f=>f.At)).ToUnixTimeSeconds():0;
+    /// <summary>When the newest finished backup in a folder was written, or 0, and how many there are.</summary>
+    public static (long At,int Copies) BackupSummary(string folder)=>Directory.Exists(folder)&&ManagedBackups(folder) is {Count:>0} files?(new DateTimeOffset(files.Max(f=>f.At)).ToUnixTimeSeconds(),files.Count):(0,0);
     public static void PruneBackups(string folder,BackupPolicy policy)
     {
         var files=ManagedBackups(folder);var keep=SelectBackups(files,policy);

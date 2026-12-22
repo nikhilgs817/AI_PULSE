@@ -61,7 +61,15 @@ The app stores metric values, model names, session identifiers, timestamps and t
 
 Fleet installations keep each host in a separate central SQLite database. Windows uses ProgramData\AIPULSE\hub and ProgramData\AIPULSE\agent; Ubuntu uses /var/lib/aipulse-hub and /var/lib/aipulse-agent. The desktop cache is derived data under its existing user data folder. See [central monitoring](CENTRAL-MONITORING.md) for service permissions, optional standalone migration, bounded upload journals, snapshot synchronization and coordinated recovery limitations. The ordinary standalone restore button does not restore the running hub.
 
-The Hub backs up each host once per UTC day, about an hour after it starts, to `hub/hosts/<host id>/backups`. It keeps 3 daily and 4 weekly copies within 512 MiB, and always the newest. From 7.0.1, Overview and Command Center show when that last worked. **Back up now** covers only the desktop's own database.
+The Hub backs up each host once per UTC day, about an hour after it starts, to `hub/hosts/<host id>/backups`. It keeps 3 daily and 4 weekly copies within 4 GiB per host, and always the newest. Before 7.0.2 the limit was 512 MiB. From 7.0.1, Overview and Command Center show when that last worked. **Back up now** covers only the desktop's own database.
+
+To change this, edit `hub.json` in the Hub's data folder as an administrator and restart the Hub service. Leave a setting out to use its default.
+
+| Setting | Default | Range |
+|---|---|---|
+| `BackupDailyCopies` | 3 | 1 to 14 |
+| `BackupWeeklyCopies` | 4 | 0 to 12 |
+| `BackupBudgetMiB` | 4096 | 64 to 65536 |
 
 ## Integrity check at startup
 
