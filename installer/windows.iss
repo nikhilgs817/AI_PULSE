@@ -1,4 +1,4 @@
-#define AppVersion "7.0.2"
+#define AppVersion "7.1.0"
 #ifndef SourceDir
   #define SourceDir "..\build\win-x64"
 #endif

@@ -120,7 +120,7 @@ public sealed partial class FleetHub : IDisposable
         lock(gate)
         {
             if(host.Revoked)throw new UnauthorizedAccessException();
-            var store=Store(host);
+            var store=Store(host);if(batch.ResendId is {Length:>0} resend)store.ConfirmResend(resend);
             var accepted=new List<SyncEvent>();var rejected=new List<RejectedEvent>();
             foreach(var e in batch.Events)
             {
@@ -131,7 +131,7 @@ public sealed partial class FleetHub : IDisposable
             }
             if(rejected.Count>0&&!batch.SupportsRejection)throw new InvalidDataException("Invalid telemetry payload");
             store.ApplyBatch(host.InstallationId,accepted,true,rejected);
-            return new(config.HubId,accepted.Select(e=>e.Sequence).ToList(),rejected);
+            return new(config.HubId,accepted.Select(e=>e.Sequence).ToList(),rejected,store.PendingResend());
         }
     }
     public HostView? View(string id,long after,bool liveOnly=false)
@@ -230,9 +230,10 @@ public sealed partial class FleetHub : IDisposable
     {
         lock(maintenanceGate)MaintainCore();
     }
-    void Backup(string id,Storage store)
+    void Backup(string id,Storage store,CancellationToken ct=default)
     {
-        try{store.Backup(BackupFolder(id),config.BackupPolicy);var (at,copies)=Storage.BackupSummary(BackupFolder(id));lock(gate)backupStates[id]=(at,copies,null);}
+        try{BackupPolicy policy;lock(gate)policy=config.BackupPolicy;store.Backup(BackupFolder(id),policy,ct);var (at,copies)=Storage.BackupSummary(BackupFolder(id));lock(gate)backupStates[id]=(at,copies,null);}
+        catch(OperationCanceledException){throw;}
         catch(Exception e){lock(gate)backupStates[id]=(BackupState(id).At,BackupState(id).Copies,"Backup failed: "+e.GetType().Name);throw;}
     }
     void MaintainCore()
@@ -283,7 +284,7 @@ public sealed partial class FleetHub : IDisposable
             {if(!context.Response.HasStarted){context.Response.StatusCode=e is UnauthorizedAccessException?401:400;await context.Response.WriteAsJsonAsync(new{error="Request rejected. Check identity, schema, size and clock."},ct);}}
             finally{slots.Release();}
         });
-        MapMobile(app);
+        MapMobile(app);MapBackups(app,ct);
         app.MapPost("/fleet/v1/history/{id}",(string id,FleetHistoryQuery query,HttpContext context)=>
             MetricHistory(id,query,context.RequestAborted) is {} history?Results.Ok(history):Results.NotFound());
         app.MapPost("/fleet/v1/investigate/{id}",(string id,InvestigationQuery query,HttpContext context)=>
@@ -310,7 +311,7 @@ public sealed partial class FleetHub : IDisposable
         using var maintenanceStop=CancellationTokenSource.CreateLinkedTokenSource(ct);
         var maintenance=Task.Run(async()=>{while(!maintenanceStop.IsCancellationRequested){try{await Task.Delay(TimeSpan.FromHours(1),maintenanceStop.Token);Maintain();}catch(OperationCanceledException){}catch(Exception e){Paths.Log("hub-maintenance",e);}}});
         var alerting=Task.Run(async()=>{while(!maintenanceStop.IsCancellationRequested){try{await Task.Delay(2000,maintenanceStop.Token);alerts.Tick(AlertHosts(),J.Now);}catch(OperationCanceledException){}catch(Exception e){Paths.Log("alert-evaluation",e);}}});
-        try{await app.RunAsync(ct);}finally{await maintenanceStop.CancelAsync();await maintenance;await alerting;await app.DisposeAsync();}
+        try{await app.RunAsync(ct);}finally{await maintenanceStop.CancelAsync();await maintenance;await alerting;await backupRun;await app.DisposeAsync();}
     }
     public void Dispose(){alerts.Dispose();lock(gate)foreach(var s in stores.Values)s.Dispose();lock(baselineGate)foreach(var source in baselines.Values)source.Reader.Dispose();}
 }

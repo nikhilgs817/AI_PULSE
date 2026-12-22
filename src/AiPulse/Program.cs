@@ -35,6 +35,7 @@ public static class Program
                 if(relay>=0&&relay+1>=args.Length)throw new ArgumentException("Provide the local relay configuration path");
                 FleetInstaller.Install(args[i+1],args[source+1],relay<0?null:args[relay+1]);return 0;
             }
+            if(args.Contains("--list-hub-backups")||args.Contains("--restore-hub"))return HubRestore.Command(args);
             if(args.Contains("--fleet-test"))return FleetTests.Run().GetAwaiter().GetResult();
             if(args.Contains("--hub"))return FleetRuntime.Run("hub");
             if(args.Contains("--agent"))return FleetRuntime.Run("agent");

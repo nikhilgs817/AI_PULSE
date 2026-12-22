@@ -29,7 +29,7 @@ Use **Settings → Back up now**, or leave the app running for its daily UTC sna
 
 **Settings → Optimize existing backups** converts managed legacy snapshots without losing their contents. Each source checksum/database is checked, the compressed copy is decoded and compared byte-for-byte with the original, and only then is the raw copy replaced. Original restore dates are preserved. Rotation then applies your daily/weekly counts and budget. Unrelated files and incomplete archives are left alone. A backup with a nonempty WAL is rejected instead of silently omitting pending changes.
 
-Same-drive backups protect against application/data mistakes; they do not protect against physical drive failure. Copy verified archive/checksum pairs to a second device/NAS if desired. AIPULSE does not upload to a cloud service itself. If your chosen backup folder is inside a sync folder or a backed-up Desktop, that external client can upload the files. Avoid syncing the changing live SQLite database and its WAL/SHM sidecars; keep working data local and sync completed compressed snapshots instead. Retained snapshots may contain records older than the configured live query window. Fleet hubs use the same bounded default policy per host.
+Same-drive backups protect against application/data mistakes; they do not protect against physical drive failure. Copy verified archive/checksum pairs to a second device/NAS if desired. AIPULSE does not upload to a cloud service itself. If your chosen backup folder is inside a sync folder or a backed-up Desktop, that external client can upload the files. Avoid syncing the changing live SQLite database and its WAL/SHM sidecars; keep working data local and sync completed compressed snapshots instead. Retained snapshots may contain records older than the configured live query window. For a central Hub, see [Hub backups](#hub-backups).
 
 ## Restore
 
@@ -61,9 +61,48 @@ The app stores metric values, model names, session identifiers, timestamps and t
 
 Fleet installations keep each host in a separate central SQLite database. Windows uses ProgramData\AIPULSE\hub and ProgramData\AIPULSE\agent; Ubuntu uses /var/lib/aipulse-hub and /var/lib/aipulse-agent. The desktop cache is derived data under its existing user data folder. See [central monitoring](CENTRAL-MONITORING.md) for service permissions, optional standalone migration, bounded upload journals, snapshot synchronization and coordinated recovery limitations. The ordinary standalone restore button does not restore the running hub.
 
-The Hub backs up each host once per UTC day, about an hour after it starts, to `hub/hosts/<host id>/backups`. It keeps 3 daily and 4 weekly copies within 4 GiB per host, and always the newest. Before 7.0.2 the limit was 512 MiB. From 7.0.1, Overview and Command Center show when that last worked. **Back up now** covers only the desktop's own database.
+The Hub backs up each host once per UTC day, about an hour after it starts, to `hub/hosts/<host id>/backups`. It keeps 3 daily and 4 weekly copies within 4 GiB per host, and always the newest. Before 7.0.2 the limit was 512 MiB. From 7.0.1, Overview and Command Center show when that last worked. **Back up now** under **History & backup** covers only the desktop's own database.
 
-To change this, edit `hub.json` in the Hub's data folder as an administrator and restart the Hub service. Leave a setting out to use its default.
+## Hub backups
+
+![Hub backups in Settings](images/v7/hub-backups.png)
+
+Open **Settings → Central dashboard & Host Agents → Hub backups**.
+
+- **Copies and limit.** They apply to the next backup. No administrator is needed.
+- **Back up the Hub now.** Backs up every computer. A history of several gigabytes takes a few minutes.
+- **Second copy.** Choose a folder on another drive or a network share, then **Save and copy now**. AI Pulse copies each new backup while it is open or in the tray, checks it against the Hub's checksum and keeps the same number of copies. The folder must exist: if a drive is unplugged, the copy fails and is tried again later. Clear the box to turn it off.
+
+### Restore a computer's history
+
+On the Hub computer, open PowerShell as administrator in AI Pulse's `docs` folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\restore-hub.ps1
+powershell -ExecutionPolicy Bypass -File .\restore-hub.ps1 -Computer NAME
+powershell -ExecutionPolicy Bypass -File .\restore-hub.ps1 -Computer NAME -From "E:\Backups\NAME-1a2b3c4d\pulse-....db.gz"
+```
+
+The first line lists the backups. The second restores the newest, and the third a chosen file, such as one from the second copy. On Ubuntu:
+
+```bash
+sudo systemctl stop aipulse-hub
+sudo -u HUB-ACCOUNT HUB-PROGRAM --restore-hub NAME --data-dir /var/lib/aipulse-hub
+sudo systemctl start aipulse-hub
+```
+
+`systemctl cat aipulse-hub` shows the account after `User=` and the program after `ExecStart=`. That account must be able to read a file given with `--from`.
+
+1. The backup's checksum, database and owner are checked. A backup of another computer is refused.
+2. The replaced history stays beside the new one as `pulse.db.before-restore-…`. Delete it when you no longer need it.
+3. When the Hub starts, it asks that computer's Host Agent for everything since the backup, and the agent sends it from its own history. Expect a few minutes for each day.
+4. Dashboards load the restored history again by themselves.
+
+The gap comes back as minute averages, tokens, sessions, traces, logs and events, but without one-second samples. If the Host Agent was installed again since the backup, add `-AnyHost`; what only the old installation knew cannot come back. If the whole Hub computer is lost, set up a new Hub, pair the computers again and restore each one from the second copy with `-AnyHost`. The certificate, pairing and alert rules are not in these backups.
+
+### Settings file
+
+The same limits are in `hub.json` in the Hub's data folder. An administrator can edit it and restart the Hub service. Leave a setting out to use its default.
 
 | Setting | Default | Range |
 |---|---|---|

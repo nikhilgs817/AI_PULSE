@@ -2,6 +2,16 @@
 
 Every release says why it exists, what changed and what it does not do. The table at the end of the [README](README.md#release-revision-history) is the short version. Dates are when the version reached the source. [GitHub Releases](https://github.com/nikhilgs817/AI_PULSE/releases) lists the published downloads.
 
+## 7.1.0 - 2026-12-22 - Hub backups you can use
+
+- **Why.** The Hub made backups, but there was no supported way back. Host Agents delete what they have delivered, so putting an older Hub history back would have left a silent gap. The backups also sat on the same drive as the history, and changing them meant editing a protected file.
+- **Restore.** `docs/restore-hub.ps1`, or `--restore-hub`, puts one computer's history back while the Hub is stopped. That computer's Host Agent then sends everything since the backup again. Nothing is counted twice, and the replaced history is kept.
+- **A second copy.** Choose a folder on another drive or a network share. AI Pulse copies each new Hub backup there, checks it and rotates it by the same rules. It uses your own access to the folder, not the service's.
+- **Settings.** Copies, limit and **Back up the Hub now** are under **Settings → Central dashboard & Host Agents**. No administrator is needed.
+- **Command Center.** **Back up now** backs up the Hub when there is one. New: **Copy Hub backups to the second folder**, its folder setting and a **Second copy** reading.
+- **Upgrade.** Update dashboards, then the Hub, then Host Agents. A restore needs a 7.1 Host Agent to fill the gap; until then the Hub says that history is missing.
+- **Not done.** After a restore, the gap has minute averages but not the one-second samples. The second copy runs only while AI Pulse is open or in the tray. The Hub's certificate, pairing and alert rules are not in these backups.
+
 ## 7.0.2 - 2026-12-22 - Hub backups with history
 
 - **Why.** The Hub was meant to keep 3 daily and 4 weekly backups, but within the desktop's 512 MiB limit. A 4 GB history compresses to about 480 MB, so each new backup removed the last one and only one copy was ever left.

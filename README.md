@@ -159,6 +159,7 @@ This table follows source revisions, including previews. [GitHub Releases](https
 
 | Version | What changed |
 |---|---|
+| [7.1.0](docs/DATA-AND-BACKUPS.md#hub-backups) | Restore a computer's Hub history without losing what came after, keep a second copy on another drive, and change Hub backups from Settings. |
 | [7.0.2](docs/DATA-AND-BACKUPS.md#central-service-data) | The Hub keeps several days and weeks of backups instead of only the newest, with an adjustable limit. |
 | [7.0.1](CHANGELOG.md) | Overview and Command Center show when the Hub last backed up its history, and whether that failed. |
 | [7.0.0](docs/monitoring-releases.md#700--dashboards-for-each-job) | Named dashboards with nine templates, reusable widgets, any reading as a value or graph, and JSON import and export. Phone view with incidents, temperatures, models, tokens and one-hour graphs. |

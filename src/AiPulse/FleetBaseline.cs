@@ -28,7 +28,8 @@ public sealed partial class Storage
     {
             lock(gate){using var tx=db.BeginTransaction();Execute("DELETE FROM operations WHERE id NOT LIKE 'local:%';DELETE FROM metrics;DELETE FROM minute_metrics;DELETE FROM sensors;DELETE FROM usage;DELETE FROM sessions;DELETE FROM alerts;DELETE FROM checkpoints;DELETE FROM usage_sources;DELETE FROM token_intervals;DELETE FROM token_counter_state;DELETE FROM agent_spawns;DELETE FROM request_traces;DELETE FROM logs;DELETE FROM sync_state WHERE key<>'last-snapshot' AND key NOT LIKE 'firing:%';");tx.Commit();}
     }
-    public BaselinePage Baseline(BaselineCursor cursor)
+    /// <summary>since limits a page to records from then on, and leaves out the minute that is still being filled.</summary>
+    public BaselinePage Baseline(BaselineCursor cursor,long since=0)
     {
         if(cursor.Stage is <0 or >10||cursor.Time<0||cursor.Key.Length>512||cursor.Sequence<0)throw new InvalidDataException("Invalid baseline cursor");
         lock(gate)
@@ -39,7 +40,7 @@ public sealed partial class Storage
                 string sql=next.Stage switch
                 {
                     0=>"SELECT * FROM usage WHERE (time,id)>(@p0,@p1) ORDER BY time,id LIMIT @p2",
-                    1=>"SELECT m.time,s.id,s.name,s.device,s.unit,s.source,m.total,m.count,m.minimum,m.maximum FROM minute_metrics m JOIN sensors s ON s.id=m.id WHERE (m.time,m.id)>(@p0,@p1) ORDER BY m.time,m.id LIMIT @p2",
+                    1=>"SELECT m.time,s.id,s.name,s.device,s.unit,s.source,m.total,m.count,m.minimum,m.maximum FROM minute_metrics m JOIN sensors s ON s.id=m.id WHERE (m.time,m.id)>(@p0,@p1) AND m.time<@p3 ORDER BY m.time,m.id LIMIT @p2",
                     2=>"SELECT id,source,model,state,last_seen FROM sessions WHERE id>@p1 ORDER BY id LIMIT @p2",
                     3=>"SELECT key,title,detail,time,active FROM alerts WHERE key>@p1 ORDER BY key LIMIT @p2",
                     4=>"SELECT * FROM token_intervals WHERE (time,id)>(@p0,@p1) ORDER BY time,id LIMIT @p2",
@@ -49,7 +50,13 @@ public sealed partial class Storage
                     8=>"SELECT time,title,model,agent,id FROM operations WHERE id NOT LIKE 'local:%' AND (time,id)>(@p0,@p1) ORDER BY time,id LIMIT @p2",
                     _=>"SELECT id,source,time FROM agent_spawns WHERE (time,id)>(@p0,@p1) ORDER BY time,id LIMIT @p2"
                 };
-                using var command=Command(sql,next.Time,next.Key,1000-rows.Count);using var reader=command.ExecuteReader();bool any=false;
+                long from=next.Time;string after=next.Key;
+                if(since>0&&next.Stage is not (2 or 3 or 5))
+                {
+                    long floor=(next.Stage is 7 or 9?since*1000:next.Stage==1?since/60*60:since)-1; // traces and logs are in milliseconds
+                    if(from<floor){from=floor;after="";}
+                }
+                using var command=Command(sql,from,after,1000-rows.Count,since>0?J.Now/60*60:long.MaxValue);using var reader=command.ExecuteReader();bool any=false;
                 while(reader.Read())
                 {
                     any=true;string kind,payload,key;long time=0;

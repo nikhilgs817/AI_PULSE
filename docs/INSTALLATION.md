@@ -10,6 +10,10 @@ Take a verified backup, then update all dashboards, the Hub and each Host Agent,
 
 Update dashboards, then the Hub. Host Agents from 5.0 need no change. The new phone view needs a 7.0 Hub. Existing layouts are kept.
 
+## Upgrading a fleet to 7.1
+
+Update dashboards, then the Hub, then Host Agents. Older parts keep working together, but restoring a Hub backup needs a 7.1 Host Agent to fill the gap.
+
 ## Upgrading a fleet to 7.0.2
 
 Update dashboards, then the Hub. Host Agents from 5.0 need no change. The Hub then keeps up to 4 GiB of backups per host, so check its free space.

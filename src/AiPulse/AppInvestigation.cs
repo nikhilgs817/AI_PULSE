@@ -36,6 +36,7 @@ public static class AppInvestigation
 
     static FleetConnection? Fleet(AppSettings s) => s.FleetDashboard && s.FleetConnectionFile is { } file && File.Exists(file) ? FleetFiles.Read<FleetConnection>(file) : null;
 
+    internal static FleetConnection? Connection(AppSettings s) => Fleet(s);
     internal static bool Central(AppSettings s) => Fleet(s) != null;
     /// <summary>How fresh the Hub's own backups are, by the host that is worst off.</summary>
     internal static (string Label, string Value, string State) BackupVital(IReadOnlyCollection<HostSummary> hosts, DateTimeOffset now)

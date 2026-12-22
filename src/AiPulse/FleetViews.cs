@@ -168,6 +168,7 @@ public sealed partial class MainWindow
             enable.Click+=async(_,_)=>await Mobile(true);
             revoke.Click+=async(_,_)=>await Mobile(false);
             s.Children.Add(enable);s.Children.Add(revoke);
+            if(fleet!=null)s.Children.Add(HubBackupPanel());
         }
         s.Children.Add(Text("Add a monitored computer",16,null,true));
         var name=new TextBox{Text=Environment.MachineName,PlaceholderText="Name of monitored computer"};s.Children.Add(name);
