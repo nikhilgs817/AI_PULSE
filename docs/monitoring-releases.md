@@ -12,7 +12,7 @@
 
 ### How to read the result
 
-- **A spike** is a stretch well above the median of the interval: at least 20 points for utilization, 2 GiB for system memory, 1 GiB for GPU memory or 10 °C, and more when the readings are noisy. Load that stays high throughout is not a spike. Choose a longer interval to compare it with quieter time.
+- **A spike** is a stretch well above the median of the interval: at least 20 points for utilization, 2 GiB for system memory, 1 GiB for local or shared GPU memory or 10 °C, and more when the readings are noisy. Load that stays high throughout is not a spike. Choose a longer interval to compare it with quieter time.
 - **Busy** is the time at least one request was open, so parallel requests are not added together. *Most likely workload* means it covered at least half of the spike and at least twice as much as the next one. Everything else is a *possible workload*. AI Pulse reports overlap. It cannot measure one request's share of the GPU.
 - **No recorded request overlapped** means exactly that. Clients that bypass Ollama capture and OTLP, games and other programs are not visible. Codex and Claude Code records usually have a finish time but no duration.
 - **Memory by model** and app CPU and memory are recorded from 5.0 onward. Earlier intervals still show hardware, requests and events.

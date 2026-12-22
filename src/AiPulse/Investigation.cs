@@ -53,7 +53,9 @@ public sealed partial class Storage
     static readonly (string Id,string? Fallback,string Label,string Unit,double Rise)[] SpikeMetrics=
     [
         ("gpu.load","gpu.engine","GPU utilization","%",20),("cpu.load",null,"CPU utilization","%",20),
-        ("ram.used",null,"System memory","GiB",2),("gpu.local",null,"GPU memory","GiB",1),
+        ("ram.used",null,"System memory","GiB",2),("gpu.local",null,"GPU local memory","GiB",1),
+        // Integrated GPUs keep models here; it overlaps system RAM.
+        ("gpu.shared",null,"GPU shared memory","GiB",1),
         ("gpu.temperature",null,"GPU temperature","°C",10),
     ];
 

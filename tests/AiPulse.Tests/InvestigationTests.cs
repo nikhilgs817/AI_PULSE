@@ -38,6 +38,15 @@ public sealed class InvestigationTests : IDisposable
     }
 
     [Fact]
+    public void ModelLoadOnAnIntegratedGpuIsASharedMemorySpike()
+    {
+        using var db=Db("shared");long start=J.Now/60*60-1800;
+        for(int i=0;i<30;i++)db.Sample(start+i*60,[new("gpu.local","GPU","GPU","GiB",1.5,"t"),new("gpu.shared","GPU","GPU","GiB",i is >=15 and <18?9:2,"t")]);
+        var spike=Assert.Single(db.Investigate(new(start,start+1800)).Spikes);
+        Assert.Equal(("gpu.shared","GPU shared memory",9d),(spike.Metric,spike.Label,spike.Value));
+    }
+
+    [Fact]
     public void DataGapSplitsABurst()
     {
         var points=Enumerable.Range(0,20).Select(i=>new MetricPoint(i*60,5,5,5)).ToList();

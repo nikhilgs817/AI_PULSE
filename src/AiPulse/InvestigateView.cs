@@ -169,7 +169,7 @@ public sealed partial class MainWindow
             s.Children.Add(new MetricHistoryPlot(new("investigate:"+id,service.Store,start,end,lines,fleet,InvestigatedHost),historyLane,"Investigate "+title,unit,maximum,150,LightTheme,events,InvestigateRange,InspectAt,highlight));
         }
         Chart("utilization","CPU / GPU utilization","%",100,[new("CPU","cpu.load","#40d5ed"),GpuUtilizationLine]);
-        Chart("memory","Memory in use","GiB",null,[new("System memory","ram.used","#40d5ed"),new("GPU memory","gpu.local","#ad8bfa",OmitWhenEmpty:true)]);
+        Chart("memory","Memory in use","GiB",null,[new("System memory","ram.used","#40d5ed"),new("GPU local memory","gpu.local","#ad8bfa",OmitWhenEmpty:true),new("GPU shared memory","gpu.shared","#ff9e64",OmitWhenEmpty:true)]);
         Chart("temperature","Temperature","°C",null,TemperatureLines(includeCpu:true));
         // Which model held the GPU, over the same axis.
         string[] colors=["#59dfae","#ff9e64","#bba3ff","#e8d45f","#5aa9ff","#f78fd2"];
