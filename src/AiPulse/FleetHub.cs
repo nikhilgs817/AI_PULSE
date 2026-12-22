@@ -98,7 +98,7 @@ public sealed partial class FleetHub : IDisposable
     }
     public bool Revoke(string id){lock(gate){var host=state.Hosts.FirstOrDefault(h=>h.Id==id);if(host==null)return false;host.Revoked=true;Save();return true;}}
     public static string ConnectionState(long received,long sampled,long now,long? sent=null)=>received==0||now-received>30?"Offline":sampled==0||(sent is long t ? t<sampled || t-sampled+Math.Max(0,now-received)>10 : Math.Abs(now-sampled)>10)?"Stale":"Live";
-    HostSummary Summary(RegisteredHost h)=>new(h.Id,h.Name,h.Snapshot?.Platform??"Waiting",h.NetworkType,h.ReceivedAt,h.Snapshot?.SampledAt??0,h.Revoked?"Revoked":ConnectionState(h.ReceivedAt,h.Snapshot?.SampledAt??0,J.Now,h.Snapshot?.AgentSentAt),h.Snapshot?.QueueCount??0,h.Snapshot?.QueueBytes??0);
+    HostSummary Summary(RegisteredHost h)=>new(h.Id,h.Name,h.Snapshot?.Platform??"Waiting",h.NetworkType,h.ReceivedAt,h.Snapshot?.SampledAt??0,h.Revoked?"Revoked":ConnectionState(h.ReceivedAt,h.Snapshot?.SampledAt??0,J.Now,h.Snapshot?.AgentSentAt),h.Snapshot?.QueueCount??0,h.Snapshot?.QueueBytes??0,BackupState(h.Id).At,BackupState(h.Id).Error);
     public List<HostSummary> Hosts(){lock(gate)return state.Hosts.Select(Summary).ToList();}
     public void Live(RegisteredHost host,HostSnapshot snapshot)
     {
@@ -136,7 +136,7 @@ public sealed partial class FleetHub : IDisposable
     }
     public HostView? View(string id,long after,bool liveOnly=false)
     {
-        lock(gate){var h=state.Hosts.FirstOrDefault(h=>h.Id==id);if(h==null)return null;var store=Store(h);var range=store.JournalRange();return new(config.HubId,Summary(h),h.Snapshot is {} s?s with{RetentionDays=config.RetentionDays}:null,liveOnly?[]:store.Events(after),range.First,range.Latest);}
+        lock(gate){var h=state.Hosts.FirstOrDefault(h=>h.Id==id);if(h==null)return null;var store=Store(h);var range=store.JournalRange();return new(config.HubId,Summary(h),h.Snapshot is {} s?s with{RetentionDays=config.RetentionDays,LastBackup=BackupState(id).At is >0 and var at?DateTimeOffset.FromUnixTimeSeconds(at).ToString("O"):null,BackupError=BackupState(id).Error}:null,liveOnly?[]:store.Events(after),range.First,range.Latest);}
     }
     internal FleetHistoryResult? MetricHistory(string hostId,FleetHistoryQuery query,CancellationToken cancellation)
     {
@@ -217,9 +217,23 @@ public sealed partial class FleetHub : IDisposable
     }
     readonly Dictionary<string,DateOnly> backupDays=[];
     readonly object maintenanceGate=new();
+    readonly Dictionary<string,(long At,string? Error)> backupStates=[];
+    string BackupFolder(string id)=>Path.Combine(root,"hosts",id,"backups");
+    /// <summary>The central history's own backup. After a restart it comes from the files. Call under the gate.</summary>
+    (long At,string? Error) BackupState(string id)
+    {
+        if(backupStates.TryGetValue(id,out var known))return known;
+        try{return backupStates[id]=(Storage.NewestBackup(BackupFolder(id)),null);}
+        catch(Exception e)when(e is IOException or UnauthorizedAccessException){Paths.Log("hub-backup-state",e);return(0,null);}
+    }
     public void Maintain()
     {
         lock(maintenanceGate)MaintainCore();
+    }
+    void Backup(string id,Storage store)
+    {
+        try{store.Backup(BackupFolder(id));lock(gate)backupStates[id]=(J.Now,null);}
+        catch(Exception e){lock(gate)backupStates[id]=(BackupState(id).At,"Backup failed: "+e.GetType().Name);throw;}
     }
     void MaintainCore()
     {
@@ -229,7 +243,7 @@ public sealed partial class FleetHub : IDisposable
         var day=DateOnly.FromDateTime(DateTime.UtcNow);
         foreach(var (id,store) in targets)
         {
-            try{store.Retain(J.Now);store.RetainJournal(J.Now);if(!backupDays.TryGetValue(id,out var last)||last!=day){store.Backup(Path.Combine(root,"hosts",id,"backups"));backupDays[id]=day;}}
+            try{store.Retain(J.Now);store.RetainJournal(J.Now);if(!backupDays.TryGetValue(id,out var last)||last!=day){Backup(id,store);backupDays[id]=day;}}
             catch(Exception e){Paths.Log("hub-host-maintenance",e);}
         }
     }

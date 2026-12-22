@@ -115,12 +115,12 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path build/ui-checks -Force | Out-Null
           $fixture=Start-Process python -ArgumentList 'tests/ui_fixture.py' -WindowStyle Hidden -PassThru
-          @{EnableGateway=$false;ReadAgentUsage=$false;OllamaUrl='http://127.0.0.1:11436';UsageRoots=@('build/ui-checks/fixture-usage')} | ConvertTo-Json | Set-Content build/ui-checks/settings.json
+          @{EnableGateway=$false;ReadAgentUsage=$false;OllamaUrl='http://127.0.1.1:11436';UsageRoots=@('build/ui-checks/fixture-usage')} | ConvertTo-Json | Set-Content build/ui-checks/settings.json
           try {
             $ready=$false
             for($attempt=0;$attempt -lt 30;$attempt++) {
               if($fixture.HasExited){throw 'Ollama fixture exited before becoming ready'}
-              try {$response=Invoke-RestMethod 'http://127.0.0.1:11436/api/ps' -TimeoutSec 2;if($response.models.Count -eq 12){$ready=$true;break}}catch{}
+              try {$response=Invoke-RestMethod 'http://127.0.1.1:11436/api/ps' -TimeoutSec 2;if($response.models.Count -eq 12){$ready=$true;break}}catch{}
               Start-Sleep -Seconds 1
             }
             if(!$ready){throw 'Ollama fixture did not become ready'}
@@ -298,14 +298,14 @@ jobs:
           python3 tests/ui_fixture.py &
           fixture_pid=$!
           trap 'kill "$fixture_pid"' EXIT
-          echo '{"EnableGateway":false,"ReadAgentUsage":false,"OllamaUrl":"http://127.0.0.1:11436","UsageRoots":["build/ui-checks/fixture-usage"]}' > build/ui-checks/settings.json
+          echo '{"EnableGateway":false,"ReadAgentUsage":false,"OllamaUrl":"http://127.0.1.1:11436","UsageRoots":["build/ui-checks/fixture-usage"]}' > build/ui-checks/settings.json
           xvfb-run -a sh -c 'openbox >/tmp/aipulse-openbox.log 2>&1 & build/linux-x64/AiPulse --ui-test --expect-models 12 --data-dir build/ui-checks'
           cat build/ui-checks/ui-test-results.txt
           ! grep -q '^FAIL:' build/ui-checks/ui-test-results.txt
       - name: Package DEB and validate installation
         run: |
           python3 scripts/package_linux.py
-          sudo apt-get install -y ./build/releases/ai-pulse_7.0.0_amd64.deb
+          sudo apt-get install -y ./build/releases/ai-pulse_7.0.1_amd64.deb
           ai-pulse --self-test --data-dir build/installed-test
           xvfb-run -a ai-pulse --data-dir build/installed-gui --capture --exit-after 1
           test -s build/installed-gui/compact-live.png
@@ -317,8 +317,8 @@ jobs:
           chmod +x tools/appimagetool.AppImage
           cd tools && ./appimagetool.AppImage --appimage-extract && cd ..
           APPIMAGETOOL="$PWD/tools/squashfs-root/AppRun" bash scripts/package-appimage.sh
-          chmod +x build/releases/AI-Pulse-7.0.0-x86_64.AppImage
-          build/releases/AI-Pulse-7.0.0-x86_64.AppImage --appimage-extract-and-run --self-test --data-dir build/appimage-test
+          chmod +x build/releases/AI-Pulse-7.0.1-x86_64.AppImage
+          build/releases/AI-Pulse-7.0.1-x86_64.AppImage --appimage-extract-and-run --self-test --data-dir build/appimage-test
           (cd build/releases && sha256sum *.deb *.AppImage > SHA256SUMS-linux.txt)
       - uses: actions/upload-artifact@v4
         with:

@@ -81,13 +81,16 @@ public static class AppControl
     {
         var s = Paths.Load();
         var vitals = new List<(string, string, string)>();
-        if (s.LastBackupError is { Length: > 0 }) vitals.Add(("Last backup", "failed", "warn"));
+        // With a central Hub, the history that matters is the Hub's. This PC's own database is only what was here before.
+        bool central = AppInvestigation.Central(s);
+        if (central) { }
+        else if (s.LastBackupError is { Length: > 0 }) vitals.Add(("Last backup", "failed", "warn"));
         else if (DateTimeOffset.TryParse(s.LastBackup, out var at))
             vitals.Add(("Last backup", $"{at.ToLocalTime():MMM d, h:mm tt}", DateTimeOffset.UtcNow - at < TimeSpan.FromDays(2) ? "ok" : "warn"));
         else vitals.Add(("Last backup", "never", "warn"));
-        if (File.Exists(Paths.Database)) vitals.Add(("History", $"{new FileInfo(Paths.Database).Length / 1048576.0:0.#} MB", "ok"));
+        if (!central && File.Exists(Paths.Database)) vitals.Add(("History", $"{new FileInfo(Paths.Database).Length / 1048576.0:0.#} MB", "ok"));
         AppInvestigation.Vitals(s, vitals);
-        bool bad = s.LastBackupError is { Length: > 0 };
+        bool bad = !central && s.LastBackupError is { Length: > 0 };
         return new CcStatus(bad ? "warn" : "ok", bad ? "The last backup failed: " + s.LastBackupError : $"AI Pulse {Version} is set up.", vitals);
     }
 

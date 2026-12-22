@@ -2,6 +2,15 @@
 
 Every release says why it exists, what changed and what it does not do. The table at the end of the [README](README.md#release-revision-history) is the short version. Dates are when the version reached the source. [GitHub Releases](https://github.com/nikhilgs817/AI_PULSE/releases) lists the published downloads.
 
+## 7.0.1 - 2026-12-22 - See the Hub's backups
+
+- **Why.** With a central Hub, **Last backup** showed the desktop's own database, which stops being used when the Hub takes over. It kept an old date and said nothing about the history that matters. A failed Hub backup was only written to a log that administrators can read.
+- **Hub backups are reported.** The Hub says when it last backed up each host's history and whether the last try failed. After a restart it reads this from the backup files.
+- **Where you see it.** Overview, and the **Last backup** reading in Command Center. With several hosts, Command Center shows the one that is worst off.
+- **History size.** Command Center no longer shows the size of the unused desktop database when a Hub is connected.
+- **Upgrade.** Update dashboards, then the Hub. Until the Hub runs 7.0.1, Command Center says that backups are not reported. Host Agents from 5.0 work unchanged.
+- **Not done.** Hub backups stay on the Hub computer's own drive. **Back up now** in Settings and Command Center still copies only the desktop's own database.
+
 ## 7.0.0 - 2026-12-22 - Dashboards for each job
 
 - **Why.** There was one Overview for everything. Watching inference, agents, cost or a cluster meant rearranging it or moving between pages. The phone page showed five numbers and asked for a 64-character key.

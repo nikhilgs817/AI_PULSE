@@ -36,6 +36,18 @@ public static class AppInvestigation
 
     static FleetConnection? Fleet(AppSettings s) => s.FleetDashboard && s.FleetConnectionFile is { } file && File.Exists(file) ? FleetFiles.Read<FleetConnection>(file) : null;
 
+    internal static bool Central(AppSettings s) => Fleet(s) != null;
+    /// <summary>How fresh the Hub's own backups are, by the host that is worst off.</summary>
+    internal static (string Label, string Value, string State) BackupVital(IReadOnlyCollection<HostSummary> hosts, DateTimeOffset now)
+    {
+        const string label = "Last backup";
+        if (hosts.FirstOrDefault(h => h.BackupError is { Length: > 0 }) is { } failed) return (label, "failed for " + failed.Name, "warn");
+        if (hosts.Count == 0 || hosts.Any(h => h.LastBackup == null)) return (label, hosts.Count == 0 ? "no hosts yet" : "not reported · update the Hub to 7.0.1", "warn");
+        long oldest = hosts.Min(h => h.LastBackup!.Value);
+        if (oldest == 0) return (label, "none yet", "warn");
+        var at = DateTimeOffset.FromUnixTimeSeconds(oldest);
+        return (label, $"{at.ToLocalTime():MMM d, h:mm tt}", now - at < TimeSpan.FromDays(2) ? "ok" : "warn");
+    }
     static T Hub<T>(FleetConnection connection, Func<HttpClient, Task<HttpResponseMessage>> send, int seconds = 20)
     {
         try
@@ -213,6 +225,7 @@ public static class AppInvestigation
         try
         {
             var hosts = HubHosts(hub, 4);
+            vitals.Add(BackupVital(hosts, DateTimeOffset.UtcNow));
             int live = hosts.Count(h => h.Status == "Live");
             vitals.Add(("Hosts reporting", $"{live} of {hosts.Count}", live == hosts.Count && live > 0 ? "ok" : "warn"));
             long now = J.Now;
