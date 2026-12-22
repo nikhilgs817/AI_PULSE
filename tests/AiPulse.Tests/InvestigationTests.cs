@@ -47,6 +47,36 @@ public sealed class InvestigationTests : IDisposable
     }
 
     [Fact]
+    public async Task ServiceDatabaseWorksWhileItsIntegrityIsChecked()
+    {
+        string file=Path.Combine(dir,"deferred.db");
+        using(var db=new Storage(file,durable:true))
+            for(int i=0;i<400;i++)db.PutUsage(new("id-"+i,"Ollama","m-"+new string('x',400),"s",J.Now,1,1,0,0,0,null,null,"Completed"));
+        long limit=Storage.DeferredCheckBytes;Storage.DeferredCheckBytes=0;
+        try
+        {
+            using(var healthy=new Storage(file,durable:true))
+            {
+                Assert.Equal(400,healthy.Totals(0).Input);
+                await healthy.IntegrityChecked;
+                Assert.Equal(400,healthy.Totals(0).Input);
+            }
+            // Damage a page in the middle: the open succeeds, then the check stops all use of the file.
+            using(var stream=File.OpenWrite(file)){stream.Position=stream.Length/4096/2*4096;stream.Write(Enumerable.Repeat((byte)0xEE,4096).ToArray());}
+            using var broken=new Storage(file,durable:true);
+            await broken.IntegrityChecked;
+            Assert.Throws<InvalidDataException>(()=>broken.PutUsage(new("new","Ollama","m","s",J.Now,1,1,0,0,0,null,null,"Completed")));
+            // A desktop database is still checked before it opens, so recovery can be offered.
+            Assert.ThrowsAny<Exception>(()=>new Storage(file));
+        }
+        finally{Storage.DeferredCheckBytes=limit;}
+    }
+
+    [Fact]
+    public void HubIsReachedOverIpv4First()=>Assert.Equal(["10.0.0.7","fe80::1","2001:db8::2"],
+        FleetFiles.ConnectOrder(new[]{"fe80::1","2001:db8::2","10.0.0.7"}.Select(System.Net.IPAddress.Parse).ToArray()).Select(a=>a.ToString()));
+
+    [Fact]
     public void DataGapSplitsABurst()
     {
         var points=Enumerable.Range(0,20).Select(i=>new MetricPoint(i*60,5,5,5)).ToList();

@@ -35,7 +35,9 @@ public sealed partial class Storage : IDisposable
         try
         {
         db.Open();
-        if(Integrity()!="ok")throw new InvalidDataException("Monitoring database integrity check failed. Original files are preserved; use a verified backup or recovery copy.");
+        // Reading gigabytes takes minutes after a restart. The Hub and Agent must work meanwhile, so theirs is checked alongside.
+        bool deferCheck=(replication||durable)&&new FileInfo(databasePath).Length>DeferredCheckBytes;
+        if(!deferCheck&&Integrity()!="ok")throw new InvalidDataException(DamagedMessage);
         Execute("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous="+(replication||durable?"FULL":"NORMAL")+";");
         var version=Convert.ToInt32(Scalar("PRAGMA user_version"));
         if(version>1) throw new InvalidOperationException("Database belongs to a newer AI Pulse version.");
@@ -59,10 +61,31 @@ public sealed partial class Storage : IDisposable
         InitializeRequestTraces();
         InitializeOperations();
         InitializeLogs();
+        if(deferCheck)integrityCheck=Task.Factory.StartNew(CheckInBackground,CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
         }
         catch{db.Dispose();throw;}
     }
-    SqliteCommand Command(string sql,params object?[] values)=>Command(db,null,sql,values);
+    const string DamagedMessage="Monitoring database integrity check failed. Original files are preserved; use a verified backup or recovery copy.";
+    internal static long DeferredCheckBytes=64L*1024*1024;
+    readonly CancellationTokenSource closing=new();
+    Task? integrityCheck;
+    volatile bool damaged;
+    /// <summary>Completes when a deferred integrity check has finished. Already complete when the check ran on open.</summary>
+    internal Task IntegrityChecked=>integrityCheck??Task.CompletedTask;
+    void CheckInBackground()
+    {
+        try
+        {
+            using var connection=OpenReadConnection();
+            SQLitePCL.raw.sqlite3_progress_handler(connection.Handle!,1000,state=>((CancellationToken)state).IsCancellationRequested?1:0,closing.Token);
+            using var c=Command(connection,null,"PRAGMA quick_check(1)");c.CommandTimeout=0;
+            if(Convert.ToString(c.ExecuteScalar())!="ok")throw new InvalidDataException(DamagedMessage);
+        }
+        catch(Exception)when(closing.IsCancellationRequested){}
+        catch(Exception e)when(e is InvalidDataException||e is SqliteException{SqliteErrorCode:11 or 26}){damaged=true;Paths.Log("database-integrity",e);} // corrupt or not a database
+        catch(Exception e){Paths.Log("database-integrity-check",e);}
+    }
+    SqliteCommand Command(string sql,params object?[] values)=>damaged?throw new InvalidDataException(DamagedMessage):Command(db,null,sql,values);
     static SqliteCommand Command(SqliteConnection connection,SqliteTransaction? transaction,string sql,params object?[] values)
     {
         var c=connection.CreateCommand();c.CommandText=sql;
@@ -290,5 +313,10 @@ public sealed partial class Storage : IDisposable
     {
         lock(gate){long cutoff=now-RetentionDays*86400L;Execute("DELETE FROM operations WHERE time<@p0",cutoff);Execute("DELETE FROM metrics WHERE time<@p0",now-7*86400);Execute("DELETE FROM minute_metrics WHERE time<@p0",cutoff);Execute("DELETE FROM usage WHERE time<@p0",cutoff);Execute("DELETE FROM claude_costs WHERE time<@p0",cutoff);Execute("DELETE FROM token_intervals WHERE time<@p0",cutoff);Execute("DELETE FROM token_counter_state WHERE time<@p0",cutoff*1_000_000_000);Execute("DELETE FROM sessions WHERE last_seen<@p0",cutoff);Execute("DELETE FROM agent_spawns WHERE time<@p0",cutoff);Execute("DELETE FROM request_traces WHERE end_ms<@p0",cutoff*1000);Execute("DELETE FROM alerts WHERE time<@p0 AND active=0",cutoff);RetainLogs(now);Execute("PRAGMA wal_checkpoint(PASSIVE)");}
     }
-    public void Dispose(){lock(gate)db.Dispose();}
+    public void Dispose()
+    {
+        closing.Cancel();
+        try{integrityCheck?.Wait(5000);}catch(AggregateException){}
+        lock(gate)db.Dispose();
+    }
 }

@@ -58,3 +58,7 @@ The app stores metric values, model names, session identifiers, timestamps and t
 ## Central service data
 
 Fleet installations keep each host in a separate central SQLite database. Windows uses ProgramData\AIPULSE\hub and ProgramData\AIPULSE\agent; Ubuntu uses /var/lib/aipulse-hub and /var/lib/aipulse-agent. The desktop cache is derived data under its existing user data folder. See [central monitoring](CENTRAL-MONITORING.md) for service permissions, optional standalone migration, bounded upload journals, snapshot synchronization and coordinated recovery limitations. The ordinary standalone restore button does not restore the running hub.
+
+## Integrity check at startup
+
+The desktop checks its database before it opens, so it can offer recovery. The Hub and Host Agent check databases over 64 MB in the background instead: a history of several gigabytes can take minutes to read after a restart, and monitoring must not wait for it. If that check finds damage, the service stops using the database, writes `database-integrity` to its log and leaves the original files in place.
