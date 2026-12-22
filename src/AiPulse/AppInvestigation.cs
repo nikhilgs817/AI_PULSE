@@ -46,7 +46,7 @@ public static class AppInvestigation
         long oldest = hosts.Min(h => h.LastBackup!.Value);
         if (oldest == 0) return (label, "none yet", "warn");
         var at = DateTimeOffset.FromUnixTimeSeconds(oldest);
-        return (label, $"{at.ToLocalTime():MMM d, h:mm tt}", now - at < TimeSpan.FromDays(2) ? "ok" : "warn");
+        return (label, $"{at.ToLocalTime():MMM d, h:mm tt}{(hosts.Min(h => h.BackupCopies) is { } n ? n == 1 ? " · 1 copy" : $" · {n} copies" : "")}", now - at < TimeSpan.FromDays(2) ? "ok" : "warn");
     }
     static T Hub<T>(FleetConnection connection, Func<HttpClient, Task<HttpResponseMessage>> send, int seconds = 20)
     {

@@ -98,7 +98,7 @@ public sealed partial class FleetHub : IDisposable
     }
     public bool Revoke(string id){lock(gate){var host=state.Hosts.FirstOrDefault(h=>h.Id==id);if(host==null)return false;host.Revoked=true;Save();return true;}}
     public static string ConnectionState(long received,long sampled,long now,long? sent=null)=>received==0||now-received>30?"Offline":sampled==0||(sent is long t ? t<sampled || t-sampled+Math.Max(0,now-received)>10 : Math.Abs(now-sampled)>10)?"Stale":"Live";
-    HostSummary Summary(RegisteredHost h)=>new(h.Id,h.Name,h.Snapshot?.Platform??"Waiting",h.NetworkType,h.ReceivedAt,h.Snapshot?.SampledAt??0,h.Revoked?"Revoked":ConnectionState(h.ReceivedAt,h.Snapshot?.SampledAt??0,J.Now,h.Snapshot?.AgentSentAt),h.Snapshot?.QueueCount??0,h.Snapshot?.QueueBytes??0,BackupState(h.Id).At,BackupState(h.Id).Error);
+    HostSummary Summary(RegisteredHost h)=>new(h.Id,h.Name,h.Snapshot?.Platform??"Waiting",h.NetworkType,h.ReceivedAt,h.Snapshot?.SampledAt??0,h.Revoked?"Revoked":ConnectionState(h.ReceivedAt,h.Snapshot?.SampledAt??0,J.Now,h.Snapshot?.AgentSentAt),h.Snapshot?.QueueCount??0,h.Snapshot?.QueueBytes??0,BackupState(h.Id).At,BackupState(h.Id).Error,BackupState(h.Id).Copies);
     public List<HostSummary> Hosts(){lock(gate)return state.Hosts.Select(Summary).ToList();}
     public void Live(RegisteredHost host,HostSnapshot snapshot)
     {
@@ -217,14 +217,14 @@ public sealed partial class FleetHub : IDisposable
     }
     readonly Dictionary<string,DateOnly> backupDays=[];
     readonly object maintenanceGate=new();
-    readonly Dictionary<string,(long At,string? Error)> backupStates=[];
+    readonly Dictionary<string,(long At,int Copies,string? Error)> backupStates=[];
     string BackupFolder(string id)=>Path.Combine(root,"hosts",id,"backups");
     /// <summary>The central history's own backup. After a restart it comes from the files. Call under the gate.</summary>
-    (long At,string? Error) BackupState(string id)
+    (long At,int Copies,string? Error) BackupState(string id)
     {
         if(backupStates.TryGetValue(id,out var known))return known;
-        try{return backupStates[id]=(Storage.NewestBackup(BackupFolder(id)),null);}
-        catch(Exception e)when(e is IOException or UnauthorizedAccessException){Paths.Log("hub-backup-state",e);return(0,null);}
+        try{var (at,copies)=Storage.BackupSummary(BackupFolder(id));return backupStates[id]=(at,copies,null);}
+        catch(Exception e)when(e is IOException or UnauthorizedAccessException){Paths.Log("hub-backup-state",e);return(0,0,null);}
     }
     public void Maintain()
     {
@@ -232,8 +232,8 @@ public sealed partial class FleetHub : IDisposable
     }
     void Backup(string id,Storage store)
     {
-        try{store.Backup(BackupFolder(id));lock(gate)backupStates[id]=(J.Now,null);}
-        catch(Exception e){lock(gate)backupStates[id]=(BackupState(id).At,"Backup failed: "+e.GetType().Name);throw;}
+        try{store.Backup(BackupFolder(id),config.BackupPolicy);var (at,copies)=Storage.BackupSummary(BackupFolder(id));lock(gate)backupStates[id]=(at,copies,null);}
+        catch(Exception e){lock(gate)backupStates[id]=(BackupState(id).At,BackupState(id).Copies,"Backup failed: "+e.GetType().Name);throw;}
     }
     void MaintainCore()
     {
