@@ -163,6 +163,12 @@ History opens to the last 24 hours and includes GPU utilization. Use **Add graph
 
 Alerts cover sustained temperature thresholds, memory pressure, low data-drive space and failed backups. The default temperature warning is a user-configurable informational threshold, not a manufacturer safety limit. Open Alerts to review current conditions. Subscription warnings can also appear within the app. No alert shuts down workloads or changes fan speeds.
 
+### Your own rules
+
+![Alerts page in the light theme](images/v6/alerts-incident-light.png)
+
+The Alerts page has four parts: **incidents** with what was happening, **rules**, **notification channels** and **maintenance windows**. Use **Add rule** for a condition you care about, such as a hot GPU or a host that stops reporting. Use **Add channel** to get it by email, Discord, Telegram or webhook. [Step by step](monitoring-releases.md#600--alerts-that-reach-you).
+
 ## Cluster, lab runs and distributed traces
 
 Connect a [Prometheus endpoint](K3S.md) for cluster monitoring. The [monitoring guide](monitoring-releases.md) explains sending linked OTLP spans to a single receiver. In Agents, follow service, agent and model rows by trace ID. Standalone lab sweeps send real requests to your selected model. Run them only when capacity is available.

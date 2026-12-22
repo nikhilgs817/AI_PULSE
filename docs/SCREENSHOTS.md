@@ -4,6 +4,12 @@
 
 These screenshots show the Windows desktop build and a mobile browser preview. Hardware values come from a test workstation. The examples use simulated hosts, models, account limits, token records, traffic, Drive content and cluster responses. The percentages and benchmark results are illustrative. Open any image at full size for details.
 
+## 6.0 alerts
+
+![An open incident with its evidence](images/v6/alerts-incident.png)
+
+[Light theme](images/v6/alerts-incident-light.png) · [Rule builder](images/v6/rule-builder.png) · [Usage instructions](monitoring-releases.md#600--alerts-that-reach-you)
+
 ## 5.0 investigation
 
 ![A GPU spike explained](images/v5/investigate-spike.png)

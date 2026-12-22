@@ -111,6 +111,19 @@ public static class FleetTests
                 hub.Revoke(a.HostId);using(var revoked=await agent.PostAsJsonAsync("/fleet/v1/live",new HostSnapshot()))Check(revoked.StatusCode==HttpStatusCode.Unauthorized,"Revocation immediately rejects that host without affecting other hosts");
                 Check(hub.AuthenticateHost(b.Token)!=null,"Revoking one host preserves another host's access");
                 hub.Live(bh,new HostSnapshot{Name="same-name",SampledAt=J.Now,Readings=[new("cpu.load","CPU","d","%",75,"fixture")]});
+                using(var refused=await agent.GetAsync("/fleet/v1/alerting"))using(var guestRefused=await guest.PostAsJsonAsync("/fleet/v1/alerting",new AlertingChange("rule-delete","x")))
+                    Check(refused.StatusCode==HttpStatusCode.Unauthorized&&guestRefused.StatusCode==HttpStatusCode.Unauthorized,"Host credentials and guests cannot read or change alert rules");
+                using(var remote=new FleetDashboard(connection){SelectedHost=b.HostId})
+                {
+                    // No dashboard polls here: the hub service evaluates the rule on its own.
+                    var rule=new AlertDefinition{Id="fleet-rule",Name="CPU busy",Host=b.HostId,Severity="Critical",Groups=[[new("cpu.load","Above",70,0)]],ClearSeconds=0,JsonLines=true};
+                    var saved=await remote.ChangeAlerting(new("rule",Rule:rule),default);
+                    string invalid="";try{await remote.ChangeAlerting(new("rule",Rule:rule with{Groups=[]}),default);}catch(InvalidDataException e){invalid=e.Message;}
+                    Check(saved.View is {Service:true,Rules.Count:1}&&invalid.StartsWith("Add 1 to 10 conditions"),"Rules are stored in the hub and invalid ones are explained");
+                    AlertingView? view=null;for(int i=0;i<100&&view?.Incidents.Any(x=>x.NotifiedAt>0)!=true;i++){hub.Live(bh,new HostSnapshot{Name="same-name",SampledAt=J.Now,Readings=[new("cpu.load","CPU","d","%",75,"fixture")]});await Task.Delay(100);view=await remote.Alerting(default);}
+                    Check(view?.Incidents is [{HostId:var on,Severity:"Critical",End:0,EvidenceReady:true}]&&on==b.HostId&&Directory.GetFiles(Path.Combine(hubRoot,"exports"),"alerts-*.jsonl").Length==1,"The hub opens an incident with evidence while no dashboard evaluates it");
+                    view=(await remote.ChangeAlerting(new("rule-delete",rule.Id),default)).View;Check(view.Rules.Count==0&&view.Incidents.Single().End>0,"Removing the rule ends its incident");
+                }
                 using(var dashboard=new FleetDashboard(connection){SelectedHost=b.HostId})
                 {
                     dashboard.Start();for(int i=0;i<100&&(dashboard.SelectedMonitor?.Store.Totals(now-1).Input!=50||dashboard.SelectedMonitor?.Value("cpu.load")!=75);i++)await Task.Delay(100);

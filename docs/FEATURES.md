@@ -12,7 +12,7 @@ Click a spike to see [what was running](monitoring-releases.md#500--investigate-
 
 ## Monitoring in 4.0
 
-[Investigate a workload](monitoring-releases.md) with shared filters, graph markers, collector diagnostics and configurable rules. The optional HTTPS route sends alert metadata to your chosen receiver.
+[Investigate a workload](monitoring-releases.md) with shared filters, graph markers, collector diagnostics and configurable rules. Alerts can go to email, Discord, Telegram or a webhook.
 
 ## Pages at a glance
 
@@ -26,7 +26,7 @@ Click a spike to see [what was running](monitoring-releases.md#500--investigate-
 | Token | Token and cost accounting by source, model and agent; budgets; coverage health; CSV export |
 | History | Seven days of detailed readings and 7 to 365 days of summaries |
 | Investigate | One interval explained: spikes, overlapping workloads, memory by model, events, log search and traces |
-| Alerts | Active alerts, recent checks and coverage health |
+| Alerts | Incidents with evidence, rules with AND and OR, notification channels, maintenance windows, built-in checks and collector health |
 | Disk | Folder-size tree for your local drives, with delete to the Recycle Bin on Windows |
 | Drive | Folder-size tree for your Google Drive, with move to Drive trash |
 | Assistant | Ask Pulse, an optional local model that answers questions about your own readings |

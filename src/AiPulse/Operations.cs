@@ -3,44 +3,6 @@ namespace AiPulse;
 public sealed record OperationEvent(long Time,string Title,string Model="",string Agent="");
 public sealed record AlertRule(string Id,string Host,string Metric,string Condition,double Threshold,int Seconds,string Route,bool Recovery);
 
-internal sealed class RuleState
-{
-    internal long? Since;
-    internal long Previous;
-    internal bool Active;
-    internal string Status="Waiting";
-    internal bool? Observe(AlertRule rule,long now,double? value)
-    {
-        if(now<Previous||now-Previous>20)Since=null;
-        Previous=now;
-        if(value==null&&rule.Condition!="Missing")
-        {
-            Since=null;
-            Status=Active?"Firing · data missing":"Data missing";
-            return null;
-        }
-        bool breach=rule.Condition switch
-        {
-            "Above"=>value>rule.Threshold,"Below"=>value<rule.Threshold,
-            "Missing"=>value==null,_=>throw new ArgumentException("Unknown condition")
-        };
-        if(!breach)
-        {
-            Since=null;Status="Clear";
-            if(!Active)return null;
-            Active=false;
-            return false;
-        }
-        Since??=now;
-        Status="Pending · "+(now-Since)+"s";
-        if(!Active&&now-Since<rule.Seconds)return null;
-        Status="Firing";
-        if(Active)return null;
-        Active=true;
-        return true;
-    }
-}
-
 public sealed partial class Storage
 {
     void InitializeOperations()=>Execute("""

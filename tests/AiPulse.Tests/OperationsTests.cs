@@ -80,21 +80,8 @@ public sealed class OperationsTests : IDisposable
     }
 
     [Fact]
-    public void RuleDoesNotRecoverOnUnknownOrBridgeAnOutage()
+    public void FailedPollsBackOffUpToTwoMinutes()
     {
-        var r=new AlertRule("id","local","gpu.load","Above",80,10,"Dashboard",true);
-        var state=new RuleState();
-        Assert.Null(state.Observe(r,10,90));
-        Assert.Null(state.Observe(r,40,90));
-        Assert.True(state.Observe(r,50,90));
-        Assert.Null(state.Observe(r,60,null));
-        Assert.Null(state.Observe(r,70,90));
-        Assert.False(state.Observe(r,80,80));
-        Assert.Null(state.Observe(r,81,70));
-        var missing=r with{Condition="Missing",Seconds=0};
-        Assert.True(state.Observe(missing,83,null));
-        Assert.False(state.Observe(missing,84,0));
-        Assert.True(state.Observe(r with{Condition="Below",Seconds=0},86,20));
         Assert.Equal(120,MonitorService.RetryDelay(8,8));
         Assert.Equal(8,MonitorService.RetryDelay(8,0));
     }

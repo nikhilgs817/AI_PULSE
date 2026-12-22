@@ -109,7 +109,7 @@ public sealed partial class MainWindow : Window
             int exitIndex=Array.IndexOf(Program.Arguments,"--exit-after");if(exitIndex>=0&&Program.Arguments.Length>exitIndex+1&&int.TryParse(Program.Arguments[exitIndex+1],out int seconds)){await Task.Delay(Math.Clamp(seconds,1,3600)*1000);Quit();}
         };
         KeyDown+=(_,e)=>{if(e.Key==Key.D&&e.KeyModifiers.HasFlag(KeyModifiers.Control))ToggleMode();if(e.Key==Key.Q&&e.KeyModifiers.HasFlag(KeyModifiers.Control))Quit();};
-        ApplyWindowLayout();timer.Tick+=(_,_)=>TimerTick();timer.Start();Closed+=(_,_)=>{timer.Stop();StopHistoryPage();fleet?.Dispose();assistantRequest?.Cancel();assistant.Dispose();};Refresh();
+        ApplyWindowLayout();timer.Tick+=(_,_)=>TimerTick();timer.Start();Closed+=(_,_)=>{timer.Stop();StopHistoryPage();alertCenter?.Dispose();fleet?.Dispose();assistantRequest?.Cancel();assistant.Dispose();};Refresh();
     }
     void FinishCompactMove()
     {
@@ -188,7 +188,7 @@ public sealed partial class MainWindow : Window
         if(overviewDragPending||overviewShelfOpen||!IsVisible&&updates++>0)return;
         if(fleet!=null){UpdateFooter(fleet.Status+" · "+SelectedHostLabel());if(this.GetVisualDescendants().OfType<ComboBox>().Any(c=>c.IsDropDownOpen))return;RefreshHostMenu();if(layoutPage==null||page is not ("Settings" or "Assistant" or "Disk" or "Drive"))RenderBody();return;}
         int alerts;
-        try{alerts=service.Store.Alerts().Count(a=>a.Active);}
+        try{alerts=service.Store.Alerts().Count(a=>a.Active)+OpenIncidents(RuleHost);}
         catch(Microsoft.Data.Sqlite.SqliteException e)when(e.SqliteErrorCode is 11 or 26){ShowDatabaseError();return;}
         UpdateFooter($"{alerts} alerts · "+(service.Settings.LastBackupError!=null?"Backup needs attention":service.Settings.LastBackup!=null?"Backup verified":"Backup pending"));
         if(settingsSensorStatus!=null)settingsSensorStatus.Text=SensorDescription();

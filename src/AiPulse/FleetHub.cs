@@ -41,8 +41,22 @@ public sealed partial class FleetHub : IDisposable
     readonly object baselineGate=new();
     readonly Dictionary<string,BaselineTransfer> baselines=[];
     readonly Dictionary<string,(long Start,int Count)> enrollmentRates=[];
-    public FleetHub(string root)
+    readonly AlertEngine alerts;
+    readonly long startedAt=J.Now;
+    internal AlertEngine Alerting=>alerts;
+    /// <summary>Hosts as the alert engine sees them. A host is not reported missing during the hub's first minute.</summary>
+    internal List<AlertHost> AlertHosts()
     {
+        lock(gate)return state.Hosts.Where(h=>!h.Revoked).Select(h=>
+        {
+            string status=Summary(h).Status;
+            return new AlertHost(h.Id,h.Name,status!="Offline",h.ReceivedAt>0||J.Now-startedAt>60,status=="Live"?h.Snapshot?.Readings??[]:[],()=>{lock(gate)return Store(h);});
+        }).ToList();
+    }
+    public FleetHub(string root):this(root,null,null){}
+    internal FleetHub(string root,ISecretStore? secrets,AlertSender? sender)
+    {
+        alerts=new(root,secrets??new SystemSecrets(root),sender);
         this.root=root;config=FleetFiles.Read<HubConfig>(Path.Combine(root,"hub.json"));
         state=File.Exists(Path.Combine(root,"hosts.json"))?FleetFiles.Read<HubState>(Path.Combine(root,"hosts.json")):new();
         // Heartbeats from a prior process are never trusted as a current connection.
@@ -262,6 +276,12 @@ public sealed partial class FleetHub : IDisposable
             Investigate(id,query,context.RequestAborted) is {} found?Results.Ok(found):Results.NotFound());
         app.MapPost("/fleet/v1/logs",(LogQuery query,HttpContext context)=>SearchLogs(query,context.RequestAborted));
         app.MapGet("/fleet/v1/trace/{trace}",(string trace,HttpContext context)=>Trace(trace,context.RequestAborted));
+        app.MapGet("/fleet/v1/alerting",()=>alerts.View(true));
+        app.MapPost("/fleet/v1/alerting",async(AlertingChange change,HttpContext context)=>
+        {
+            try{return Results.Ok(new AlertingResult(await alerts.Apply(change,context.RequestAborted),alerts.View(true)));}
+            catch(InvalidDataException e){return Results.BadRequest(new{error=e.Message});} // application-authored text
+        });
         app.MapPost("/fleet/v1/baseline/{id}",(string id,string? transfer)=>BeginBaseline(id,transfer));
         app.MapPost("/fleet/v1/baseline/{host}/{ticket}/page",(string host,string ticket,BaselineCursor cursor)=>ReadBaseline(host,ticket,cursor));
         app.MapPost("/fleet/v1/baseline/{host}/{ticket}/release",(string host,string ticket)=>{ReleaseBaseline(host,ticket);return Results.Ok();});
@@ -275,7 +295,8 @@ public sealed partial class FleetHub : IDisposable
         app.MapPost("/fleet/v1/ingest",(HttpContext c,IngestBatch b)=>Ingest((RegisteredHost)c.Items["host"]!,b));
         using var maintenanceStop=CancellationTokenSource.CreateLinkedTokenSource(ct);
         var maintenance=Task.Run(async()=>{while(!maintenanceStop.IsCancellationRequested){try{await Task.Delay(TimeSpan.FromHours(1),maintenanceStop.Token);Maintain();}catch(OperationCanceledException){}catch(Exception e){Paths.Log("hub-maintenance",e);}}});
-        try{await app.RunAsync(ct);}finally{await maintenanceStop.CancelAsync();await maintenance;await app.DisposeAsync();}
+        var alerting=Task.Run(async()=>{while(!maintenanceStop.IsCancellationRequested){try{await Task.Delay(2000,maintenanceStop.Token);alerts.Tick(AlertHosts(),J.Now);}catch(OperationCanceledException){}catch(Exception e){Paths.Log("alert-evaluation",e);}}});
+        try{await app.RunAsync(ct);}finally{await maintenanceStop.CancelAsync();await maintenance;await alerting;await app.DisposeAsync();}
     }
-    public void Dispose(){lock(gate)foreach(var s in stores.Values)s.Dispose();lock(baselineGate)foreach(var source in baselines.Values)source.Reader.Dispose();}
+    public void Dispose(){alerts.Dispose();lock(gate)foreach(var s in stores.Values)s.Dispose();lock(baselineGate)foreach(var source in baselines.Values)source.Reader.Dispose();}
 }

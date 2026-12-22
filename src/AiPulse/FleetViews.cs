@@ -90,7 +90,7 @@ public sealed partial class MainWindow
             card.Children.Add(Text($"Pending upload: {h.QueueCount:N0} records · {h.QueueBytes/1048576.0:0.0} MiB",12));
             var snapshot=fleet.Latest(h.Id);
             if(snapshot!=null&&h.Status=="Live")card.Children.Add(Text(CollectorSummary(snapshot.Collectors),12));
-            card.Children.Add(Text($"{localService.Settings.AlertRules.Count(r=>r.Host==h.Id&&ruleStates.GetValueOrDefault(r.Id)?.Active==true)} active custom alerts",12));
+            card.Children.Add(Text(Count(OpenIncidents(h.Id),"open incident"),12));
             var open=Btn("Monitor "+h.Name);open.Click+=(_,_)=>{ClearFilters();fleet.SelectedHost=h.Id;localService.Settings.SelectedHostId=h.Id;Paths.Save(localService.Settings);page="Overview";BuildHeader();RenderBody();};card.Children.Add(open);s.Children.Add(Card(card));
         }
         if(hosts.Count==0)s.Children.Add(Message("No hosts paired","Open Settings to create a pairing file, then install the Host Agent on another computer."));

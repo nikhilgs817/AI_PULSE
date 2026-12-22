@@ -8,6 +8,10 @@ AI Pulse is a dark Windows and Ubuntu application for people running local AI. P
 
 ## Monitoring releases
 
+**6.0.0** adds alerts that keep working while AI Pulse is closed. Build rules with AND and OR, get them by email, Discord, Telegram or webhook, and see what was happening when each incident began. [How to set up alerts](docs/monitoring-releases.md#600--alerts-that-reach-you).
+
+![An open incident with its evidence, rules, channels and maintenance windows](docs/images/v6/alerts-incident.png)
+
 **5.0.0** adds the **Investigate** page. Click a spike on any graph to see which model was loaded, which agent was working, how many tokens it used, and the crashes, log lines and traces around it. Logs and traces are searchable across every paired host, and Command Center can ask the same questions. Upgrade dashboards, then the Hub, then Host Agents. [How to investigate a spike](docs/monitoring-releases.md#500--investigate-a-spike).
 
 ![A GPU spike explained on the Investigate page](docs/images/v5/investigate-spike.png)
@@ -52,6 +56,7 @@ The SignPath Foundation application has been submitted; acceptance and signed do
 
 - **Keep only critical readings visible.** The standalone 560 × 142 horizontal and 260 × 256 vertical widgets have a loaded-model dropdown; fleet mode adds a 28-pixel host-selector row. Open it to see every model, host, state, memory and last observed decode rate; large lists scroll within a bounded panel.
 - **See activity at a glance.** Overview combines utilization, capacity, temperatures, model/session activity, daily token splits, app resources and monitoring health, with shared trend ranges.
+- **Hear about problems.** Rules run in the Hub service and notify you by email, Discord, Telegram, webhook or in the app, with maintenance windows and cooldowns.
 - **Watch Wi-Fi traffic.** Select an adapter and see actual download/upload Mbps, link speed and dated traffic graphs.
 - **Watch the machine.** GPU load and memory, CPU load, physical RAM, network transfer, disk capacity, process usage and exposed temperature/power/fan/clock sensors.
 - **Compare capacity with live use.** Hardware shows CPU/GPU utilization, RAM/GPU memory used versus capacity, storage used/available and live network traffic. Sensors provides detailed temperatures, power, clocks, fans and access status.
@@ -149,6 +154,7 @@ This table follows source revisions, including previews. [GitHub Releases](https
 
 | Version | What changed |
 |---|---|
+| [6.0.0](docs/monitoring-releases.md#600--alerts-that-reach-you) | Alert engine in the Hub service. Visual rule builder with AND, OR, durations and severity. Email, Discord, Telegram and webhook channels with retries. Incidents with evidence, recovery, cooldowns and maintenance windows. Likely cause through AI Bridge. Read-only `incidents` tool for Command Center. |
 | [5.0.0](docs/monitoring-releases.md#500--investigate-a-spike) | Investigate page with spike detection, workload attribution, synchronized graphs and a saved report. Per-model and per-app memory and CPU history. Searchable logs with Ollama failures, Windows crash records and opt-in OTLP log lines. Traces and log search across hosts through the Hub. The Hub and Agent answer right after a restart: large histories are checked in the background, and the Hub is reached over IPv4 first. Read-only `investigate`, `search_logs`, `trace` and `hosts` tools for Command Center and AI agents. |
 | [4.0.0](docs/monitoring-releases.md#400--investigate-a-workload) | Workload and lab filters, linked zoom, collector watchdog with separate idle, disabled and stale states, incident history, lifecycle markers and duration-based alerts with recovery routing. Bounds session heartbeats to observation time on shared filesystems. Includes the intervening Command Center subscription integration and selectable Gemini, Claude and ChatGPT meters. |
 | 3.0.0 | Distributed OTLP trace views, read-only mobile monitoring and subscription meters in fleet mode. |

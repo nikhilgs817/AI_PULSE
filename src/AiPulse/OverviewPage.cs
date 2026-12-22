@@ -44,8 +44,7 @@ public sealed partial class MainWindow
         var tokens=TokenSummary.From(service.Store.TokenBreakdown(today,now,scopeModel,scopeAgent),ScopeCounters(today,now));
         var spawns=ScopeSpawns(today,now);
         var alerts=service.Store.Alerts().Where(a=>a.Active).ToList();
-        alerts.AddRange(localService.Settings.AlertRules.Where(r=>r.Host==RuleHost&&ruleStates.GetValueOrDefault(r.Id)?.Active==true)
-            .Select(r=>new AlertInfo(r.Id,Describe(r),r.Route,J.Now,true)));
+        alerts.AddRange(Alerting.View.Incidents.Where(i=>i.End==0&&i.HostId==RuleHost).Select(i=>new AlertInfo(i.Id,i.Severity+" · "+i.Rule,i.Summary,i.Start,true)));
         var stack=new StackPanel{Spacing=4};
 
         var tiles=new List<OverviewTile>();
