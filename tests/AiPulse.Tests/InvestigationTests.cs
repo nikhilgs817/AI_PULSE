@@ -77,6 +77,21 @@ public sealed class InvestigationTests : IDisposable
         FleetFiles.ConnectOrder(new[]{"fe80::1","2001:db8::2","10.0.0.7"}.Select(System.Net.IPAddress.Parse).ToArray()).Select(a=>a.ToString()));
 
     [Fact]
+    public void OneOllamaServerOnTwoAddressesIsCountedOnce()
+    {
+        using var ollama=new Ollama();
+        Dictionary<string,string> Seen(string expiry,string name="m")
+        {
+            using var doc=JsonDocument.Parse($$"""{"models":[{"name":"{{name}}","expires_at":"{{expiry}}"}]}""");return Ollama.Residency(doc.RootElement);
+        }
+        Assert.False(ollama.SameServer("v6",Seen("03:09:15.6513715"),Seen("03:09:16.1"))); // two servers, same model
+        Assert.True(ollama.SameServer("v6",Seen("03:09:15.6513715"),Seen("03:09:15.6513715")));
+        Assert.True(ollama.SameServer("v6",Seen("03:09:20.1"),Seen("03:09:21.7")));        // a request ended between the two reads
+        Assert.False(ollama.SameServer("v6",Seen("03:09:20.1"),Seen("03:09:20.1","other")));
+        Assert.False(ollama.SameServer("v6",[],[]));
+    }
+
+    [Fact]
     public void DataGapSplitsABurst()
     {
         var points=Enumerable.Range(0,20).Select(i=>new MetricPoint(i*60,5,5,5)).ToList();

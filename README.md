@@ -99,6 +99,7 @@ See the [user guide](docs/USER-GUIDE.md) and [metric definitions](docs/METRICS.m
 
 ## Documentation
 
+- [Changelog: why, what changed and what is not done](CHANGELOG.md)
 - [Everything the app does](docs/FEATURES.md)
 - [Configuration: Claude, budgets, lab API, evals, Google Drive](docs/CONFIGURATION.md)
 - [Known limitations](docs/LIMITATIONS.md)
@@ -144,7 +145,7 @@ AI Pulse source is MIT licensed. Bundled dependencies retain their own licenses,
 
 ## Release revision history
 
-This table follows source revisions, including previews. [GitHub Releases](https://github.com/nikhilgs817/AI_PULSE/releases) lists the published downloads.
+This table follows source revisions, including previews. [GitHub Releases](https://github.com/nikhilgs817/AI_PULSE/releases) lists the published downloads. The [changelog](CHANGELOG.md) has the reasons and dates.
 
 | Version | What changed |
 |---|---|

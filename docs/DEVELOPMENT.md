@@ -48,6 +48,21 @@ For an intermittent desktop crash, add `--diagnostic-stack` to retain the except
 
 For UI captures, `--capture` saves the rendered window after startup. `--expanded` opens the full dashboard and `--page Models` selects a page. `--exit-after N` supports bounded GUI smoke testing; with capture enabled, the countdown follows the capture delay. Screenshots must remain clearly identified as live captures or test fixtures.
 
+## Documentation rules
+
+Documentation ships in the same commit as the change it describes. `ReleaseDocumentationTests` fails the build when the first two rows are missing or a link is broken.
+
+| When | Update |
+|---|---|
+| Every version | `CHANGELOG.md`: date, **Why**, what changed, what was fixed and **Not done** |
+| Every version | Last section of `README.md`: one row in the revision history |
+| A page is new or looks different | `docs/USER-GUIDE.md` and its screenshot in `docs/images/` (from `--ui-test`, sample data only) and `docs/SCREENSHOTS.md` |
+| A setting, port or variable | `docs/CONFIGURATION.md` |
+| New data is stored or sent | `PRIVACY.md` and `docs/DATA-AND-BACKUPS.md` |
+| Install or upgrade order | `docs/INSTALLATION.md` |
+| Something it cannot do | `docs/LIMITATIONS.md` |
+| A Command Center tool or vital | `docs/USER-GUIDE.md` here, and `CHANGELOG.md` and `docs/USER-GUIDE.md` in Command Center |
+
 ## Release checklist
 
 1. Build both self-contained targets and run tests.

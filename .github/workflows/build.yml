@@ -248,7 +248,7 @@ jobs:
         run: |
           dotnet publish src/AiPulse/AiPulse.csproj -c Release -r linux-x64 --self-contained true -o build/linux-x64
           cp README.md LICENSE THIRD-PARTY-NOTICES.md build/linux-x64/
-          cp CODE_SIGNING_POLICY.md PRIVACY.md SECURITY.md build/linux-x64/
+          cp CHANGELOG.md CODE_SIGNING_POLICY.md PRIVACY.md SECURITY.md build/linux-x64/
           cp -r docs build/linux-x64/
           chmod +x build/linux-x64/AiPulse
       - name: Verify data, privacy, retention and backup logic
