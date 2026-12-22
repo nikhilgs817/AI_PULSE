@@ -24,6 +24,7 @@ Click a spike to see [what was running](monitoring-releases.md#500--investigate-
 | Models | Ollama models installed, loaded, their VRAM share, load and eviction history, decode speed |
 | Agents | Codex, Claude and Ollama app resources, recent sessions, **labs**, **model bench** and **evals** |
 | Token | Token and cost accounting by source, model and agent; budgets; coverage health; CSV export |
+| Dashboards | Named layouts from nine templates, with reusable widgets, any reading as a value or graph, and JSON import and export |
 | History | Seven days of detailed readings and 7 to 365 days of summaries |
 | Investigate | One interval explained: spikes, overlapping workloads, memory by model, events, log search and traces |
 | Alerts | Incidents with evidence, rules with AND and OR, notification channels, maintenance windows, built-in checks and collector health |

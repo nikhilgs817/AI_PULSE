@@ -71,6 +71,12 @@ GPU shared allocation overlaps system RAM. Active-session counts are recent life
 
 This Ubuntu screenshot is from the packaged-app CI desktop checks; it does not establish physical Wi-Fi or GPU sensor coverage on every Ubuntu machine.
 
+## Dashboards
+
+![The AI workstation dashboard in the light theme](images/v7/dashboard-workstation-light.png)
+
+Keep a separate dashboard for each job. Pick a template such as **Ollama inference** or **Tokens and cost**, then choose **Edit layout** to add, move, resize or remove widgets. **More** renames, duplicates, exports, imports and deletes. Your Overview layout is not affected. [Step by step](monitoring-releases.md#700--dashboards-for-each-job).
+
 ## Hardware
 
 ![Hardware capacity and live usage](images/hardware-live.png)

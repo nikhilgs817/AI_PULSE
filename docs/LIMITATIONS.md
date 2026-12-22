@@ -8,6 +8,7 @@ These are the limits of the current version that are known about. Most come from
 
 - **Unsigned Windows builds.** Windows SmartScreen warns on first launch. A device with Windows Application Control (Smart App Control or a company policy) can block the app even after the installer succeeds. In that case, use a build your administrator approves. Don't turn security protections off.
 - **Windows first.** Linux works for monitoring, the Disk tree and Drive. Some sensors and the Recycle Bin delete are Windows-only. macOS is not supported.
+- **Dashboards stay on one desktop.** Export and import them to use them on another. The phone view has its own fixed layout.
 - **Alerts depend on the Hub computer.** If it is off or has no network, no alert goes out. Use an outside check for that computer.
 - **Alert email.** The mail server must support STARTTLS. Port 465 is not supported.
 - **Monitoring only.** AI Pulse is not a thermal safety controller. Alerts never stop, throttle or unload a model.

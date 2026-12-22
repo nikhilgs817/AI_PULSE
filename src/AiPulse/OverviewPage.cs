@@ -35,7 +35,15 @@ public sealed partial class MainWindow
     Control Overview()
     {
         overviewSeconds=Math.Min(overviewSeconds,service.Settings.RetentionDays*86400);
-        long now=ScopeEnd,start=ScopeStart(now-overviewSeconds);bool fresh=service.Fresh;
+        var stack=new StackPanel{Spacing=4};
+        stack.Children.Add(WidgetLayout(HostTiles(overviewSeconds)));
+        var actions=new WrapPanel{Orientation=Orientation.Horizontal,ItemSpacing=8,LineSpacing=8};foreach(var target in new[]{"Hardware","Sensors","Models","Agents","Token","History","Alerts"})actions.Children.Add(OpenPage(target,target));stack.Children.Add(actions);
+        return stack;
+    }
+    /// <summary>The widgets every layout can use. Overview and named dashboards share them.</summary>
+    List<OverviewTile> HostTiles(int seconds)
+    {
+        long now=ScopeEnd,start=ScopeStart(now-seconds);bool fresh=service.Fresh;
         var coreTemperature=J.SensorValue(service.Value("gpu.temperature"),"°C");
         var gpuTemperatureId=coreTemperature.HasValue?"gpu.temperature":GpuVrSocSensor?.Id??"gpu.temperature";
         string Live(string id)=>fresh?Format(id):"—";
@@ -45,8 +53,6 @@ public sealed partial class MainWindow
         var spawns=ScopeSpawns(today,now);
         var alerts=service.Store.Alerts().Where(a=>a.Active).ToList();
         alerts.AddRange(Alerting.View.Incidents.Where(i=>i.End==0&&i.HostId==RuleHost).Select(i=>new AlertInfo(i.Id,i.Severity+" · "+i.Rule,i.Summary,i.Start,true)));
-        var stack=new StackPanel{Spacing=4};
-
         var tiles=new List<OverviewTile>();
         void Tile(string label,string value,string caption)
         {
@@ -54,7 +60,7 @@ public sealed partial class MainWindow
             {
                 var freshness=label.Contains("TOKENS")||label.Contains("SPAWNS")?"":fresh?$" · {Math.Max(0,J.Now-service.LastSample)}s ago":" · unavailable";
                 var card=Metric(linkedRange?label.Replace("· TODAY","· RANGE"):label,value,caption+freshness,MetricLevel(label));
-                if(editingOverview)return card;
+                if(EditingTiles)return card;
                 var target=label switch
                 {
                     "LOADED MODELS"=>"Models",
@@ -137,9 +143,7 @@ public sealed partial class MainWindow
             tiles.Add(new(widget.Id,widget.Label,1,()=>Metric(widget.Label,Live(widget.MetricId),"Live sensor · "+widget.MetricId,
                 widget.MetricId.EndsWith(".temperature",StringComparison.Ordinal)?TemperatureLevel(widget.MetricId):
                 fresh&&widget.MetricId.EndsWith(".load",StringComparison.Ordinal)?Level(service.Value(widget.MetricId)):null),Optional:true));
-        stack.Children.Add(WidgetLayout(tiles));
-        var actions=new WrapPanel{Orientation=Orientation.Horizontal,ItemSpacing=8,LineSpacing=8};foreach(var target in new[]{"Hardware","Sensors","Models","Agents","Token","History","Alerts"})actions.Children.Add(OpenPage(target,target));stack.Children.Add(actions);
-        return stack;
+        return tiles;
     }
     internal static string? Level(double? value,double amber=75,double red=90)=>
         value is double v&&double.IsFinite(v)?v>=red?"#ff7187":v>=amber?"#e8b65f":"#59dfae":null;
@@ -228,7 +232,7 @@ public sealed partial class MainWindow
         start=selected==0?pageStart:end-selected;
 
         var label=Text(title,15,null,true);
-        if(page=="History"?editingHistory:editingOverview)return label;
+        if(page=="History"?editingHistory:EditingTiles)return label;
 
         if(linkedRange)return label;
         long pageSeconds=end-pageStart;

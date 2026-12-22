@@ -6,6 +6,10 @@ This guide covers the 5.0.0 source version. Check the tag on [Releases](https://
 
 Take a verified backup, then update all dashboards, the Hub and each Host Agent, in that order. A 5.0 Host Agent sends log lines that an older Hub or dashboard rejects. A 5.0 dashboard works with an older Hub, but investigations then use only its local copy and cover one host.
 
+## Upgrading a fleet to 7.0
+
+Update dashboards, then the Hub. Host Agents from 5.0 need no change. The new phone view needs a 7.0 Hub. Existing layouts are kept.
+
 ## Upgrading a fleet to 6.0
 
 Take a verified backup, then update all dashboards and the Hub. Host Agents from 5.0 need no change. Custom rules keep running in the dashboard until the Hub runs 6.0, then move there with their channels. The previous copy stays as `alerting.json.moved`.

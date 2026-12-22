@@ -221,7 +221,7 @@ public sealed partial class MainWindow : Window
                 bool collapsed=localService.Settings.SidebarCollapsed;
                 var layout=new Grid{ColumnDefinitions=new ColumnDefinitions(collapsed?"60,*":"174,*")};var nav=new StackPanel{Spacing=6,Margin=new Thickness(8,14)};
                 var collapse=Btn(collapsed?"»":"«  Collapse menu");ToolTip.SetTip(collapse,collapsed?"Expand menu":"Collapse menu");Avalonia.Automation.AutomationProperties.SetName(collapse,collapsed?"Expand menu":"Collapse menu");collapse.Click+=(_,_)=>{localService.Settings.SidebarCollapsed=!collapsed;Paths.Save(localService.Settings);layoutPage=null;RenderBody();};nav.Children.Add(collapse);
-                foreach(var item in new[]{"Overview","Hardware","Sensors","Cluster","Models","Agents","Token","History","Investigate","Alerts","Disk","Drive","Settings"})
+                foreach(var item in new[]{"Overview","Dashboards","Hardware","Sensors","Cluster","Models","Agents","Token","History","Investigate","Alerts","Disk","Drive","Settings"})
                 {
                     var contents=new StackPanel{Orientation=Orientation.Horizontal,Spacing=12};contents.Children.Add(NavIcon(item));if(!collapsed)contents.Children.Add(Text(item,13));
                     var b=new Button{Content=contents,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Left,Padding=new Thickness(12,12),Cursor=new Cursor(StandardCursorType.Hand),Background=Paint("#1c283b","#e4edf9")};
@@ -229,7 +229,7 @@ public sealed partial class MainWindow : Window
                 }
                 if(!collapsed){var host=Text((fleet!=null?SelectedHostLabel():"This PC")+"\n"+(fleet!=null?"Central dashboard":service.HostPlatform)+" · v"+typeof(MainWindow).Assembly.GetName().Version?.ToString(3),11,"#7f93af");host.Margin=new Thickness(12,26,0,0);nav.Children.Add(host);}
                 layout.Children.Add(new Border{Child=new ScrollViewer{Content=nav},BorderBrush=Line,BorderThickness=new Thickness(0,0,1,0)});
-                var main=new Grid{RowDefinitions=new RowDefinitions("Auto,*"),Margin=page=="Overview"?new Thickness(22,8,22,8):new Thickness(26,20)};
+                var main=new Grid{RowDefinitions=new RowDefinitions("Auto,*"),Margin=page is "Overview" or "Dashboards"?new Thickness(22,8,22,8):new Thickness(26,20)};
                 if(page is "Hardware" or "Sensors" or "Agents" or "Investigate")
                 {
                     var search=new TextBox{Text=Query,PlaceholderText=page=="Investigate"?"Search logs by text, source, model, agent or trace ID…":page=="Agents"?"Search app, process, PID, model, session or status…":page=="Hardware"?"Search hardware, device or specification…":"Search device, sensor, unit, source or process…",Margin=new Thickness(0,0,0,16)};
@@ -249,11 +249,11 @@ public sealed partial class MainWindow : Window
                 ?new StackPanel{Spacing=12,Children={SubscriptionQuotaCard(),Message("Host usage","Select a connected host for its token ledger.")}}
                 :hostPage&&fleetOverview?FleetOverview():hostPage&&waitingForHost?Message("Waiting for host",SelectedHostLabel()):page switch
             {
-                "Overview"=>Overview(),"Hardware"=>HardwarePage(),"Sensors"=>SensorsPage(),"Cluster"=>ClusterPage(),
+                "Overview"=>Overview(),"Dashboards"=>DashboardsPage(),"Hardware"=>HardwarePage(),"Sensors"=>SensorsPage(),"Cluster"=>ClusterPage(),
                 "Models"=>ModelsPage(),"Agents"=>AgentsPage(),"Token"=>TokenPage(),"History"=>HistoryPage(),
                 "Alerts"=>AlertsPage(),"Investigate"=>InvestigatePage(),"Disk"=>DiskPage(),"Drive"=>DrivePage(),_=>SettingsPage()
             };
-            if(hostPage&&!fleetOverview&&!waitingForHost&&content is StackPanel pane&&page is "Overview" or "History" or "Agents" or "Models" or "Token" or "Investigate")
+            if(hostPage&&!fleetOverview&&!waitingForHost&&content is StackPanel pane&&page is "Overview" or "Dashboards" or "History" or "Agents" or "Models" or "Token" or "Investigate")
                 pane.Children.Insert(0,ScopeBar());
             Reconciler.Show(scroller!,content);scroller!.Offset=offset;
             if(entering)Motion.Enter(scroller);
@@ -279,6 +279,7 @@ public sealed partial class MainWindow : Window
     {
         string data=name switch{
             "Overview"=>"M2,2 H8 V8 H2 Z M12,2 H18 V8 H12 Z M2,12 H8 V18 H2 Z M12,12 H18 V18 H12 Z",
+            "Dashboards"=>"M2,3 H18 V17 H2 Z M2,8 H18 M9,8 V17 M9,12.5 H18",
             "Hardware"=>"M5,5 H15 V15 H5 Z M8,1 V5 M12,1 V5 M8,15 V19 M12,15 V19 M1,8 H5 M1,12 H5 M15,8 H19 M15,12 H19",
             "Sensors"=>"M1,10 H5 L8,3 L12,17 L15,10 H19",
             "Cluster"=>"M6,2 H14 V7 H6 Z M2,12 H8 V18 H2 Z M12,12 H18 V18 H12 Z M10,7 V10 M5,12 V10 H15 V12",

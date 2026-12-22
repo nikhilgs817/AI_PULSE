@@ -28,33 +28,39 @@ public sealed partial class MainWindow
         return saved.Where(allowed.Contains).Concat(defaults).Distinct(StringComparer.Ordinal).ToList();
     }
 
-    Control WidgetLayout(IReadOnlyList<OverviewTile> tiles,bool history=false,Control? summary=null)
+    /// <param name="board">Edits this named dashboard instead of the Overview layout.</param>
+    Control WidgetLayout(IReadOnlyList<OverviewTile> tiles,bool history=false,Control? summary=null,Dashboard? board=null,Control? title=null)
     {
         var prefs=localService.Settings;
-        var savedOrder=(history?prefs.HistoryGraphOrder:prefs.OverviewTileOrder)??[];
-        var savedHidden=(history?prefs.HiddenHistoryGraphs:prefs.HiddenOverviewTiles)??[];
-        var savedSizes=(history?prefs.HistoryGraphSizes:prefs.OverviewTileSizes)??[];
-        var undoStack=history?historyUndo:overviewUndo;
-        bool editing=history?editingHistory:editingOverview;
+        var savedOrder=board!=null?board.Widgets.Select(w=>w.Widget).ToList():(history?prefs.HistoryGraphOrder:prefs.OverviewTileOrder)??[];
+        var savedHidden=board!=null?[]:(history?prefs.HiddenHistoryGraphs:prefs.HiddenOverviewTiles)??[];
+        var savedSizes=board!=null?board.Widgets.Where(w=>w.Width>0||w.Height>0).ToDictionary(w=>w.Widget,w=>new OverviewTileSize(w.Width>0?w.Width:tiles.FirstOrDefault(t=>t.Id==w.Widget)?.Span??1,w.Height)):(history?prefs.HistoryGraphSizes:prefs.OverviewTileSizes)??[];
+        var undoStack=board!=null?dashboardUndo:history?historyUndo:overviewUndo;
+        bool editing=board!=null?editingDashboard:history?editingHistory:editingOverview;
         var order=TileOrder(savedOrder,tiles.Select(t=>t.Id));
         var hidden=savedHidden.ToHashSet(StringComparer.Ordinal);
         var saved=savedOrder.ToHashSet(StringComparer.Ordinal);
-        hidden.UnionWith(tiles.Where(t=>t.Optional&&!saved.Contains(t.Id)).Select(t=>t.Id));
+        hidden.UnionWith(tiles.Where(t=>(board!=null||t.Optional)&&!saved.Contains(t.Id)).Select(t=>t.Id));
         var visible=order.Where(id=>!hidden.Contains(id)).ToArray();
         var byId=tiles.ToDictionary(t=>t.Id);
         var root=new StackPanel{Spacing=4};
         var heading=new Grid{ColumnDefinitions=new ColumnDefinitions("*,Auto"),ColumnSpacing=8};
-        heading.Children.Add(history
+        heading.Children.Add(title??(history
             ? Heading("History",$"7-day detailed readings · {service.Settings.RetentionDays}-day minute summaries and usage records")
-            : Text("Overview",22,"#f0f4ff",true));
+            : Text("Overview",22,"#f0f4ff",true)));
         var tools=new StackPanel{Orientation=Orientation.Horizontal,Spacing=6};
         Grid.SetColumn(tools,1);heading.Children.Add(tools);
         if(!editing)
         {
-            int current=history?historySeconds:overviewSeconds;
+            int current=board!=null&&!linkedRange?board.Seconds:history?historySeconds:overviewSeconds;
             if(focus!=null||scopeLab!=null)tools.Children.Add(Action("Reset interval",()=>{ResetWindow();RenderBody();}));
-            else tools.Children.Add(ChartRangePicker(history?"History chart range":"Overview chart range",current,seconds=>{
+            else tools.Children.Add(ChartRangePicker(board!=null?"Dashboard chart range":history?"History chart range":"Overview chart range",current,seconds=>{
                 ResetWindow();
+                if(board!=null)
+                {
+                    PutDashboard(board with{Seconds=seconds});
+                    if(!linkedRange)return;
+                }
                 if(history||linkedRange)historySeconds=seconds;
                 if(!history||linkedRange)overviewSeconds=seconds;
             }));
@@ -63,7 +69,7 @@ public sealed partial class MainWindow
                 if(linkedRange)historySeconds=overviewSeconds=current;
                 RenderBody();
             });
-            ToolTip.SetTip(sync,"Link Overview, History and Token. Individual graph ranges resume when unlinked.");
+            ToolTip.SetTip(sync,"Link Overview, Dashboards, History and Token. Individual graph ranges resume when unlinked.");
             tools.Children.Add(sync);
         }
         Button Action(string label,Action action,string? name=null)
@@ -76,7 +82,12 @@ public sealed partial class MainWindow
         void Save(bool remember=true,Dictionary<string,OverviewTileSize>? sizes=null)
         {
             if(remember)undoStack.Push(new([..savedOrder],[..savedHidden],new(savedSizes)));
-            if(history)
+            if(board!=null)
+            {
+                var used=sizes??savedSizes;
+                PutDashboard(board with{Widgets=order.Where(id=>!hidden.Contains(id)).Select(id=>used.TryGetValue(id,out var s)?new DashboardWidget(id,s.Width,s.Height):new(id)).ToList()});
+            }
+            else if(history)
             {
                 prefs.HistoryGraphOrder=order;
                 prefs.HiddenHistoryGraphs=hidden.ToList();
@@ -97,7 +108,7 @@ public sealed partial class MainWindow
             order=TileOrder(previous.Order,tiles.Select(t=>t.Id));
             hidden=previous.Hidden.ToHashSet(StringComparer.Ordinal);
             var previousIds=previous.Order.ToHashSet(StringComparer.Ordinal);
-            hidden.UnionWith(tiles.Where(t=>t.Optional&&!previousIds.Contains(t.Id)).Select(t=>t.Id));
+            hidden.UnionWith(tiles.Where(t=>(board!=null||t.Optional)&&!previousIds.Contains(t.Id)).Select(t=>t.Id));
             Save(remember:false,sizes:previous.Sizes);
         }
         static void MoveIn(List<string> list,string id,string destination)
@@ -114,7 +125,8 @@ public sealed partial class MainWindow
         }
         var edit=Action(editing?"Done editing":"Edit layout",()=>
         {
-            if(history)editingHistory=!editingHistory;
+            if(board!=null)editingDashboard=!editingDashboard;
+            else if(history)editingHistory=!editingHistory;
             else editingOverview=!editingOverview;
             RenderBody();
         });
@@ -135,6 +147,7 @@ public sealed partial class MainWindow
                 search.TextChanged+=(_,_)=>ApplyFilter(search.Text??"");
                 shelf.Children.Add(search);
             }
+            if(board!=null)shelf.Children.Add(Action("+ Any reading…",()=>{flyout.Hide();AddMetricWidget(board);}));
             foreach(var tile in tiles.Where(t=>hidden.Contains(t.Id)))
             {
                 var add=Action("+ "+tile.Label,()=>{flyout.Hide();hidden.Remove(tile.Id);Save();},"Add "+tile.Label);
@@ -165,9 +178,12 @@ public sealed partial class MainWindow
                 var undo=Action("Undo",Undo);undo.IsEnabled=undoStack.Count>0;
                 undo.FontSize=11;undo.Padding=new Thickness(10,4);undo.MinHeight=26;
                 tools.Children.Add(undo);
+                if(board==null)
+                {
                 var reset=Action("Reset layout",()=>{order=tiles.Select(t=>t.Id).ToList();hidden=tiles.Where(t=>t.Optional).Select(t=>t.Id).ToHashSet();Save(sizes:[]);});
                 reset.FontSize=11;reset.Padding=new Thickness(10,4);reset.MinHeight=26;
                 tools.Children.Add(reset);
+                }
             }
             string shelfLabel=history&&!editing?"Add graph":"Widget shelf";
             var shelfButton=Btn(shelfLabel);

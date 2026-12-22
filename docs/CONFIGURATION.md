@@ -73,6 +73,10 @@ OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://127.0.0.1:4319/v1/logs
 
 Codex session logs are read automatically. For live limits, `codex` must be on your PATH, or `AIPULSE_CODEX` must point to the executable.
 
+## Dashboards
+
+`Dashboards` and `ActiveDashboard` in `settings.json` hold your named dashboards on this desktop. Use **Dashboards → More → Export** to copy them to another computer.
+
 ## Budgets and alerts
 
 | Setting | Meaning |

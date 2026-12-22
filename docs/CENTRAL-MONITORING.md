@@ -8,9 +8,9 @@ The Hub receives measurements. Each Host Agent starts with its system and queues
 
 ![Compact host selector](images/v3/fleet-compact.png)
 
-These are simulated hosts. A Live badge indicates current samples. Stale means the host is reporting old samples. Offline means the hub has lost contact. Use the [mobile guide](monitoring-releases.md#phone-access) for temporary read-only access.
+These are simulated hosts. A Live badge indicates current samples. Stale means the host is reporting old samples. Offline means the hub has lost contact. Use the [mobile guide](monitoring-releases.md#phone-view) for temporary read-only access.
 
-![Mobile viewer with example hosts](images/v3/mobile.png)
+![Mobile viewer with example hosts](images/v7/mobile.png)
 
 ## Main computer
 

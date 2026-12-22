@@ -43,3 +43,7 @@ This policy describes the implemented 5.0 telemetry and proposed signing integra
 In standalone mode, Gemini collection requires local usage metadata. With Command Center, AIPULSE reads shared percentages and timestamps. Its display setting does not stop other apps collecting data. The browser extension checks Gemini and, when Command Center requests a Claude fallback, Claude in temporary tabs every five minutes. Claude can display its usage settings on /new. The script responds to the extension worker in its temporary tab and identifies the usage panel by its meter labels. It sends percentages, update age and reset information to the local receiver. It does not send chats, browser cookies or passwords. Disable the extension to stop browser checks.
 
 Command Center stores the latest subscription readings under %LOCALAPPDATA%/InstallHub/subscriptions, accessible to local programs running as that user and through its subscription_usage MCP tool. Without Command Center the Gemini receiver stores gemini-limits.json in the local app data folder.
+
+## Phone view and exported dashboards
+
+The phone view is off until you create a link. Anyone who has the link can read, until it expires or you revoke it: computer names and state, load, memory, temperatures, loaded model names, token counts for today, one hour of load history and open incidents. The key is kept in the phone browser's session storage and removed when the tab closes. An exported dashboard file holds layout only. It can contain sensor IDs, which can name a device.

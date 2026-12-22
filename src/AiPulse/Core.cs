@@ -42,6 +42,9 @@ public sealed class AppSettings
     public List<string> HiddenOverviewTiles { get; set; } = [];
     public Dictionary<string,OverviewTileSize> OverviewTileSizes { get; set; } = [];
     public List<CustomMetricWidget> CustomMetricWidgets { get; set; } = [];
+    /// <summary>Named dashboards. Overview keeps its own layout.</summary>
+    public List<Dashboard> Dashboards { get; set; } = [];
+    public string ActiveDashboard { get; set; } = "";
     public List<string> HistoryGraphOrder { get; set; } = [];
     public List<string> HiddenHistoryGraphs { get; set; } = [];
     public Dictionary<string,OverviewTileSize> HistoryGraphSizes { get; set; } = [];

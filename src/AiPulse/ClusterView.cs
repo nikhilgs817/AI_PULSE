@@ -48,8 +48,7 @@ public sealed partial class MainWindow
         long now = J.Now;
         var data = clusterSnapshot;
         bool isCurrent = data is not null && data.Url == url && now - data.Time <= 90;
-        if (clusterRefresh is not { IsCompleted: false } && (!isCurrent || data!.Range != clusterRange || now - data.Time >= 30))
-            clusterRefresh = LoadCluster(url, clusterRange, now);
+        RefreshCluster(url, now);
 
         var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         toolbar.Children.Add(Text("CPU graph range", 12, "#8ea3c0"));
@@ -94,6 +93,13 @@ public sealed partial class MainWindow
         return stack;
     }
 
+    void RefreshCluster(Uri url, long now)
+    {
+        var data = clusterSnapshot;
+        if (clusterRefresh is not { IsCompleted: false } && (data is null || data.Url != url || data.Range != clusterRange || now - data.Time >= 30))
+            clusterRefresh = LoadCluster(url, clusterRange, now);
+    }
+
     async Task LoadCluster(Uri url, int range, long now)
     {
         var values = await Task.WhenAll(
@@ -104,7 +110,7 @@ public sealed partial class MainWindow
         try{ClusterMarkers(url,values[1],now);}catch(Exception ex){Paths.Log("cluster-events",ex);}
         clusterSnapshot = new(url, range, now, values);
         // Schedule after this task completes so a queued range can start on the next render.
-        Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (page == "Cluster" && !localService.Settings.Compact) RenderBody(); });
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (page is "Cluster" or "Dashboards" && !localService.Settings.Compact) RenderBody(); });
     }
 
     Control ClusterTable(ClusterMetrics.Batch batch, ClusterMetrics.Metric[] catalog)

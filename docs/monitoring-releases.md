@@ -1,5 +1,67 @@
 # Monitoring guide
 
+## 7.0.0 • Dashboards for each job
+
+![The AI workstation dashboard](images/v7/dashboard-workstation.png)
+
+### Create a dashboard
+
+![Nine dashboard templates](images/v7/dashboard-templates.png)
+
+1. Open **Dashboards** and pick a template, or **Start empty**.
+2. Use the list at the top to switch between dashboards. **+ New** adds another. **More** has rename, duplicate, export, import and delete. Delete can be undone until you make another change to your dashboards.
+3. Each dashboard remembers its own chart range. Click a point on a graph to investigate it.
+
+| Template | Shows |
+|---|---|
+| AI workstation | Load, memory, heat, models, agents, incidents and disks |
+| Ollama inference | Loaded models, GPU memory, tokens and the latest requests |
+| vLLM inference | Queue, KV cache, time to first token and server tokens |
+| Kubernetes and K3s | Ready nodes and pods, crash loops, restarts and incidents |
+| GPU performance | GPU load, memory, heat and power |
+| Agent orchestration | Active agents, starts, sessions, tokens and resource use |
+| Tokens and cost | Tokens by model, and the cost Claude Code reports |
+| Subscription usage | Claude, ChatGPT and Gemini limits beside what used them |
+| Infrastructure health | Computers, disks, network, collectors and incidents |
+
+A dash means that this host does not report the reading. The vLLM widgets need a vLLM server and the cluster widgets need a Prometheus address in **Settings**.
+
+### Change a layout
+
+![Editing a dashboard](images/v7/dashboard-edit.png)
+
+Choose **Edit layout**. Drag a header to move a widget and its corner to resize it, or use the arrows. **Widget shelf** lists everything you can add. **Any reading…** adds one sensor as a value or graph; it then appears on the shelf of your other dashboards too. **Undo** steps back.
+
+### Share a dashboard
+
+**More → Export this dashboard** or **Export all** writes a JSON file. It holds names, widgets, sizes and chart ranges. It has no readings, computer names or credentials, but a sensor ID can name a device. **More → Import** adds the file's dashboards beside yours and never replaces one. Widgets this version doesn't know are left out and counted.
+
+```json
+{
+  "format": "aipulse-dashboards",
+  "version": 1,
+  "dashboards": [
+    { "name": "GPU lab", "seconds": 3600, "widgets": [
+      { "widget": "utilization", "width": 4, "height": 0 },
+      { "widget": "chart:gpu.power", "width": 2, "height": 0 }
+    ] }
+  ]
+}
+```
+
+`metric:` shows a current value and `chart:` a graph, followed by a sensor ID from **Sensors**. Width is 1 to 4 columns. Height is 0 for automatic, or up to 8 steps. A file can be up to 1 MB with 50 dashboards of 64 widgets.
+
+### Phone view
+
+![Phone view with simulated computers](images/v7/mobile.png)
+
+1. The phone must reach the Hub address over your network or VPN.
+2. In **Settings → Central dashboard & Host Agents**, choose **Create 8-hour phone link**.
+3. Send the link to your own phone and open it. Anyone with the link can read your monitoring until it expires. The key sits after `#`, which browsers don't send to a server, and the page removes it from the address at once.
+4. Reloading keeps you signed in until you close the tab, choose **Sign out**, or eight hours pass. **Revoke mobile access** or a Hub restart ends it immediately.
+
+It shows open incidents and, for each computer, load, memory, temperatures, loaded models, tokens today and a one-hour graph. It is read-only.
+
 ## 6.0.0 • Alerts that reach you
 
 ![An open incident with its evidence, rules, channels and maintenance windows](images/v6/alerts-incident.png)
@@ -175,6 +237,8 @@ Upgrade the hub, agents and desktop to use all fleet features. The Agents timeli
 ### Phone access
 
 ![Read-only mobile dashboard with simulated hosts](images/v3/mobile.png)
+
+> Replaced in 7.0 by [the phone view](#phone-view). The steps below are for a Hub older than 7.0.
 
 1. Use a hub HTTPS hostname reachable from the phone over your LAN or VPN. The phone must trust the certificate for that hostname. A desktop certificate pin does not provide browser trust. A localhost address points to the phone itself.
 2. In Settings, open Central dashboard & Host Agents and choose Create 8-hour viewer key. This replaces the previous key.
