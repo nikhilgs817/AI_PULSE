@@ -26,7 +26,11 @@ public sealed partial class Storage
     void AppendEvent<T>(string kind,T payload)
     {
         if(!Replication)return;
-        var json=JsonSerializer.Serialize(payload);int bytes=System.Text.Encoding.UTF8.GetByteCount(json);
+        Queue(kind,JsonSerializer.Serialize(payload));
+    }
+    void Queue(string kind,string json)
+    {
+        int bytes=System.Text.Encoding.UTF8.GetByteCount(json);
         long size=Convert.ToInt64(Scalar("SELECT bytes FROM sync_queue_stats WHERE id=1"));
         if(size+bytes>QueueBudgetBytes)throw new IOException("Durable sync queue is full. Collection is paused until delivery resumes.");
         Execute("INSERT INTO sync_events(kind,payload,bytes,created) VALUES(@p0,@p1,@p2,@p3)",kind,json,bytes,J.Now);

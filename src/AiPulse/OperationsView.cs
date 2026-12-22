@@ -18,7 +18,7 @@ public sealed partial class MainWindow
     {
         long now=J.Now;
         if(now<nextOperations&&nextOperations-now<=2)return;
-        nextOperations=now+2;
+        nextOperations=now+2;CheckHubCopy(now);
         if(ClusterMetrics.TryEndpoint(localService.Settings.ClusterPrometheusUrl,out var url)&&clusterRefresh is not {IsCompleted:false}
             &&(clusterSnapshot==null||clusterSnapshot.Url!=url||now-clusterSnapshot.Time>=60))
             clusterRefresh=LoadCluster(url,clusterRange,now);

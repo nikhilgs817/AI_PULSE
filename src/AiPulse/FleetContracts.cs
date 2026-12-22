@@ -45,8 +45,8 @@ public sealed class HostAgentConfig
 public record Enrollment(string Code,string InstallationId,string Name,string NetworkType);
 public record EnrollmentResult(string HostId,string Token,string HubId);
 public record PairingTicket(string Code,long ExpiresAt);
-public record IngestBatch(string InstallationId,List<SyncEvent> Events,bool SupportsRejection=false);
-public record IngestAck(string HubId,List<long> Accepted,List<RejectedEvent>? Rejected=null);
+public record IngestBatch(string InstallationId,List<SyncEvent> Events,bool SupportsRejection=false,string? ResendId=null);
+public record IngestAck(string HubId,List<long> Accepted,List<RejectedEvent>? Rejected=null,ResendRequest? Resend=null);
 public record RejectedEvent(long Sequence,string Reason);
 /// <summary>LastBackup is when the Hub last backed up this host: 0 for not yet, null from a Hub before 7.0.1, which does not say.</summary>
 public record HostSummary(string Id,string Name,string Platform,string NetworkType,long ReceivedAt,long SampledAt,string Status,long QueueCount,long QueueBytes,long? LastBackup=null,string? BackupError=null,int? BackupCopies=null);

@@ -91,6 +91,10 @@ public sealed class AppSettings
     public BackupPolicy BackupPolicy=>new BackupPolicy(BackupDailyCopies,BackupWeeklyCopies,BackupBudgetMiB).Bounded();
     public string? LastBackup { get; set; }
     public string? LastBackupError { get; set; }
+    /// <summary>A second place for the Hub's backups, such as a network drive. Empty is off.</summary>
+    public string? HubCopyFolder { get; set; }
+    public string? LastHubCopy { get; set; }
+    public string? HubCopyError { get; set; }
 }
 
 public static class Paths

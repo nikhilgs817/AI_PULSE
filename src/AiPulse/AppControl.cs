@@ -40,6 +40,7 @@ public static class AppControl
             new("BackupDailyCopies", "Daily copies to keep", "number", 3, Min: 1, Max: 30, Flags: Restart),
             new("BackupWeeklyCopies", "Weekly copies to keep", "number", 4, Min: 0, Max: 52, Flags: Restart),
             new("BackupBudgetMiB", "Backup space (MiB)", "number", 512, Min: 64, Max: 65536, Flags: Restart),
+            new("HubCopyFolder", "Second copy of the Hub's backups", "path", Help: "A folder on another drive or a network share. Empty: off.", Flags: Restart),
         ]),
         new("drive", "Google Drive view", [
             new("DriveClientId", "OAuth client id", "text", "", Flags: Restart),
@@ -70,7 +71,7 @@ public static class AppControl
                 string text when t == typeof(string) => text.Length == 0 && p.PropertyType != typeof(string) ? null : text,
                 _ => Convert.ChangeType(value, t, System.Globalization.CultureInfo.InvariantCulture)
             };
-            if (key == "BackupDirectory" && v is string dir && dir.Length == 0) v = null;
+            if (key is ("BackupDirectory" or "HubCopyFolder") && v is string dir && dir.Length == 0) v = null;
             p.SetValue(s, v);
         }
         Paths.Save(s);
@@ -90,14 +91,27 @@ public static class AppControl
         else vitals.Add(("Last backup", "never", "warn"));
         if (!central && File.Exists(Paths.Database)) vitals.Add(("History", $"{new FileInfo(Paths.Database).Length / 1048576.0:0.#} MB", "ok"));
         AppInvestigation.Vitals(s, vitals);
+        if (central && s.HubCopyFolder is { Length: > 0 })
+            vitals.Add(s.HubCopyError is { Length: > 0 } ? ("Second copy", "failed", "warn")
+                : DateTimeOffset.TryParse(s.LastHubCopy, out var copied) ? ("Second copy", $"{copied.ToLocalTime():MMM d, h:mm tt}", DateTimeOffset.UtcNow - copied < TimeSpan.FromDays(2) ? "ok" : "warn")
+                : ("Second copy", "not yet", "warn"));
         bool bad = !central && s.LastBackupError is { Length: > 0 };
         return new CcStatus(bad ? "warn" : "ok", bad ? "The last backup failed: " + s.LastBackupError : $"AI Pulse {Version} is set up.", vitals);
     }
 
     static object BackupNow(JsonObject _, Action<double, string> progress)
     {
-        progress(0.1, "Backing up the history");
         var settings = Paths.Load();
+        if (AppInvestigation.Connection(settings) is { } central)
+        {
+            progress(0.1, "The Hub is backing up its history");
+            return Ask(central, async hub =>
+            {
+                var view = await HubBackups.Run(hub);
+                return (object)new { hub = true, hosts = view.Hosts.Select(h => new { name = h.Name, copies = h.Files.Count, newest_bytes = h.Files.FirstOrDefault()?.Bytes ?? 0 }) };
+            });
+        }
+        progress(0.1, "Backing up the history");
         using var store = new Storage(Paths.Database, settings.RetentionDays);
         string backup = store.Backup(Paths.Backups(settings), settings.BackupPolicy);
         progress(0.8, "Checking the backup");
@@ -109,12 +123,35 @@ public static class AppControl
         return new { file = Path.GetFileName(backup), bytes = new FileInfo(backup).Length };
     }
 
+    static T Ask<T>(FleetConnection connection, Func<HttpClient, Task<T>> work)
+    {
+        using var hub = FleetFiles.Client(connection);
+        try { return Task.Run(() => work(hub)).GetAwaiter().GetResult(); }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or InvalidDataException) { throw new CcToolException(HubBackups.Explain(e)); }
+    }
+
+    static object CopyHubBackups(JsonObject _, Action<double, string> progress)
+    {
+        var settings = Paths.Load();
+        if (AppInvestigation.Connection(settings) is not { } central) throw new CcToolException("AI Pulse isn't using a central Hub.");
+        if (string.IsNullOrWhiteSpace(settings.HubCopyFolder)) throw new CcToolException("Set a folder for the second copy first.");
+        string? done = null, error = null;
+        try { done = Task.Run(() => HubBackups.CopyConfigured(settings, central, default, text => progress(0.3, text))).GetAwaiter().GetResult(); }
+        catch (Exception e) { Paths.Log("hub-second-copy", e); error = HubBackups.Explain(e); }
+        var latest = Paths.Load(); // a copy can take minutes: keep whatever else changed meanwhile
+        latest.LastHubCopy = settings.LastHubCopy;
+        latest.HubCopyError = settings.HubCopyError;
+        Paths.Save(latest);
+        return error == null ? new { result = done } : throw new CcToolException(error);
+    }
+
     static string Version => typeof(AppControl).Assembly.GetName().Version?.ToString(3) ?? "0";
 
     public static CcServer Build() =>
         AppInvestigation.AddTools(new CcServer("ai-pulse", "AI Pulse", Version, Path.Combine(Paths.Root, "logs", "cc-runs.json"))
             .AddSettings(Groups, Read, Write)
-            .AddJob("backup_now", "Back up now", BackupNow, about: "Copies and checks AI Pulse's history now, as Settings > Back up now does.")
+            .AddJob("backup_now", "Back up now", BackupNow, about: "Copies and checks AI Pulse's history now. With a central Hub, the Hub backs up every computer.")
+            .AddJob("copy_hub_backups", "Copy Hub backups to the second folder", CopyHubBackups, about: "Brings the second folder up to date with the Hub's backups.")
             .AddLog("app", Path.Combine(Paths.Root, "logs", "app.log"))
             .SetStatus(Status));
 }
