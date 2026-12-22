@@ -138,6 +138,8 @@ public sealed partial class Storage
     static List<BackupEntry> ManagedBackups(string folder)=>Directory.EnumerateFiles(folder,"pulse-*")
         .Where(f=>Regex.IsMatch(Path.GetFileName(f),@"^pulse-\d{8}-\d{6}(?:-\d{3}-[a-f0-9]{8})?\.db(?:\.gz)?$")&&File.Exists(f+".sha256"))
         .Select(f=>new BackupEntry(f,new FileInfo(f).Length,File.GetLastWriteTimeUtc(f))).ToList();
+    /// <summary>When the newest finished backup in a folder was written, or 0.</summary>
+    public static long NewestBackup(string folder)=>Directory.Exists(folder)&&ManagedBackups(folder) is {Count:>0} files?new DateTimeOffset(files.Max(f=>f.At)).ToUnixTimeSeconds():0;
     public static void PruneBackups(string folder,BackupPolicy policy)
     {
         var files=ManagedBackups(folder);var keep=SelectBackups(files,policy);

@@ -43,7 +43,8 @@ public record PairingTicket(string Code,long ExpiresAt);
 public record IngestBatch(string InstallationId,List<SyncEvent> Events,bool SupportsRejection=false);
 public record IngestAck(string HubId,List<long> Accepted,List<RejectedEvent>? Rejected=null);
 public record RejectedEvent(long Sequence,string Reason);
-public record HostSummary(string Id,string Name,string Platform,string NetworkType,long ReceivedAt,long SampledAt,string Status,long QueueCount,long QueueBytes);
+/// <summary>LastBackup is when the Hub last backed up this host: 0 for not yet, null from a Hub before 7.0.1, which does not say.</summary>
+public record HostSummary(string Id,string Name,string Platform,string NetworkType,long ReceivedAt,long SampledAt,string Status,long QueueCount,long QueueBytes,long? LastBackup=null,string? BackupError=null);
 public sealed record HostSnapshot
 {
     public List<MonitorService.CollectorStatus> Collectors {get;init;}=[];

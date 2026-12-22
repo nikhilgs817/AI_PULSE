@@ -51,6 +51,9 @@ public static class FleetTests
                 Check(mirrorA.Totals(now-1).Requests==1&&mirrorA.History("cpu.load",now/60*60).Single().Maximum==25,"Lost acknowledgements and upload replay do not double-count tokens or metrics");
                 sourceA.Acknowledge(ack.Accepted);Check(sourceA.QueueInfo().Count==0,"Only committed, explicitly acknowledged events leave the durable queue");
                 sourceA.Sample(now+1,[new("cpu.load","CPU","same-device","%",35,"fixture")]);sourceA.PutUsage(new("offline-request","Ollama","same-model","same-session",now+1,20,4,0,0,0,null,null,"Completed"));
+                Check(hub.Hosts().Single(h=>h.Id==a.HostId).LastBackup==0&&hub.View(a.HostId,0,true)!.Host.BackupError==null,"A host without a central backup says so");
+                hub.Maintain();var backedUp=hub.Hosts().Single(h=>h.Id==a.HostId);
+                Check(backedUp.LastBackup>=now-60&&backedUp.BackupError==null&&Storage.NewestBackup(Path.Combine(hubRoot,"hosts",a.HostId,"backups")) is >0,"The hub backs up central history and reports when");
                 var queued=sourceA.Events();Check(queued.Count==2&&sourceA.QueueInfo().Bytes>0,"Disconnected collection keeps both hardware and token observations on disk");
                 var restartPath=Path.Combine(root,"restart.db");using(var before=new Storage(restartPath,replication:true))before.PutUsage(new("survives","Ollama","m","s",now,7,1,0,0,0,null,null,"Completed"));
                 using(var after=new Storage(restartPath,replication:true))Check(after.Events().Count==1&&after.Totals(now-1).Input==7,"Agent restart preserves unacknowledged data and identity-independent record IDs");
