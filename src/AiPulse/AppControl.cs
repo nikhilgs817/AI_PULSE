@@ -16,6 +16,8 @@ public static class AppControl
     [
         new("data", "Data and history", [
             new("RetentionDays", "Keep history (days)", "number", 90, Min: 7, Max: 365, Flags: Restart),
+            new("CollectLogs", "Collect logs and crash records", "switch", true, Help: "For this desktop. Host Agents use their own settings file.", Flags: Restart),
+            new("LogRetentionDays", "Keep logs (days)", "number", 14, Min: 1, Max: 365, Flags: Restart),
             new("ReadAgentUsage", "Read Claude Code and Codex usage", "switch", true, Flags: Restart),
             new("UsageRoots", "Extra usage folders", "list", Flags: Restart, Help: "One folder per line."),
             new("StartAtLogin", "Start at sign-in", "switch", false, Flags: Restart),
@@ -84,6 +86,7 @@ public static class AppControl
             vitals.Add(("Last backup", $"{at.ToLocalTime():MMM d, h:mm tt}", DateTimeOffset.UtcNow - at < TimeSpan.FromDays(2) ? "ok" : "warn"));
         else vitals.Add(("Last backup", "never", "warn"));
         if (File.Exists(Paths.Database)) vitals.Add(("History", $"{new FileInfo(Paths.Database).Length / 1048576.0:0.#} MB", "ok"));
+        AppInvestigation.Vitals(s, vitals);
         bool bad = s.LastBackupError is { Length: > 0 };
         return new CcStatus(bad ? "warn" : "ok", bad ? "The last backup failed: " + s.LastBackupError : $"AI Pulse {Version} is set up.", vitals);
     }
@@ -106,9 +109,9 @@ public static class AppControl
     static string Version => typeof(AppControl).Assembly.GetName().Version?.ToString(3) ?? "0";
 
     public static CcServer Build() =>
-        new CcServer("ai-pulse", "AI Pulse", Version, Path.Combine(Paths.Root, "logs", "cc-runs.json"))
+        AppInvestigation.AddTools(new CcServer("ai-pulse", "AI Pulse", Version, Path.Combine(Paths.Root, "logs", "cc-runs.json"))
             .AddSettings(Groups, Read, Write)
             .AddJob("backup_now", "Back up now", BackupNow, about: "Copies and checks AI Pulse's history now, as Settings > Back up now does.")
             .AddLog("app", Path.Combine(Paths.Root, "logs", "app.log"))
-            .SetStatus(Status);
+            .SetStatus(Status));
 }

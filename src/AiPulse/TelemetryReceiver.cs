@@ -90,7 +90,7 @@ public sealed class TelemetryReceiver(Storage db,int port) : IAsyncDisposable
         "aipulse_pod_uid","aipulse_namespace","aipulse_pod","aipulse_container","aipulse_port","gen_ai.agent.id",
         // Agent spans (OTel GenAI) and OpenInference (Phoenix/OpenLLMetry-style) attributes: identifiers and counts only.
         "gen_ai.agent.name","gen_ai.operation.name","gen_ai.usage.prompt_tokens","gen_ai.usage.completion_tokens",
-        "openinference.span.kind","llm.model_name","llm.provider","llm.system","llm.token_count.prompt","llm.token_count.completion","agent.name"
+        "aipulse.logs","openinference.span.kind","llm.model_name","llm.provider","llm.system","llm.token_count.prompt","llm.token_count.completion","agent.name"
     };
     static Dictionary<string,string> Attributes(IEnumerable<KeyValue>? values)
     {
@@ -172,6 +172,16 @@ public sealed class TelemetryReceiver(Storage db,int port) : IAsyncDisposable
                     var label=AgentLabel.Clean(S(values,"service.name"));
                     db.RecordOperation(new(at,(ev.Contains("crash")?"Crash":"Deployment")+" · "+label,
                         AgentLabel.Clean(Model(values)),AgentLabel.Clean(S(values,"gen_ai.agent.name","agent.name"))));
+                    continue;
+                }
+                // Only services that ask for it have ordinary log lines stored. Prompt and tool events are never eligible.
+                if(S(values,"aipulse.logs")=="store"&&!ev.StartsWith("claude_code.",StringComparison.Ordinal)&&!ev.StartsWith("gen_ai.",StringComparison.Ordinal)&&!ev.StartsWith("aipulse.",StringComparison.Ordinal)
+                    &&log.Body?.ValueCase==AnyValue.ValueOneofCase.StringValue)
+                {
+                    ulong nano=log.TimeUnixNano!=0?log.TimeUnixNano:log.ObservedTimeUnixNano;
+                    string service=AgentLabel.Clean(S(values,"service.name")),trace=Hex(log.TraceId),span=Hex(log.SpanId);
+                    db.PutLog(new((long)(nano/1_000_000),LogText.Severity((int)log.SeverityNumber,log.SeverityText),service==""?"OTLP":service,log.Body.StringValue,
+                        AgentLabel.Clean(Model(values)),AgentLabel.Clean(S(values,"gen_ai.agent.name","agent.name")),Storage.ValidId(trace,32)?trace:"",Storage.ValidId(span,16)?span:""));
                     continue;
                 }
                 if(ev=="aipulse.agent.started")

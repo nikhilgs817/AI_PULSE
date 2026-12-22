@@ -2,9 +2,13 @@
 
 AI Pulse is a desktop monitor for a machine that runs local and hosted AI models. It is built for lab work. You can record a run, change something (a prompt, a model, a context size, a cache setting), record again and see what the change did to tokens, cost, latency and hardware.
 
-Everything runs on your machine. Prompts and replies are never saved. Only usage numbers, timings and hardware readings are kept.
+Everything runs on your machine. Prompts and replies are never saved. AI Pulse keeps usage numbers, timings, hardware readings and [operational log lines](monitoring-releases.md#search-logs).
 
 This page lists every feature by page. For setup, see [CONFIGURATION.md](CONFIGURATION.md). For known limits, see [LIMITATIONS.md](LIMITATIONS.md).
+
+## Investigation in 5.0
+
+Click a spike to see [what was running](monitoring-releases.md#500--investigate-a-spike): the overlapping models, agents and tokens, memory by model, crashes, searchable logs and traces across hosts.
 
 ## Monitoring in 4.0
 
@@ -21,6 +25,7 @@ This page lists every feature by page. For setup, see [CONFIGURATION.md](CONFIGU
 | Agents | Codex, Claude and Ollama app resources, recent sessions, **labs**, **model bench** and **evals** |
 | Token | Token and cost accounting by source, model and agent; budgets; coverage health; CSV export |
 | History | Seven days of detailed readings and 7 to 365 days of summaries |
+| Investigate | One interval explained: spikes, overlapping workloads, memory by model, events, log search and traces |
 | Alerts | Active alerts, recent checks and coverage health |
 | Disk | Folder-size tree for your local drives, with delete to the Recycle Bin on Windows |
 | Drive | Folder-size tree for your Google Drive, with move to Drive trash |
@@ -73,7 +78,7 @@ Labs are the core workflow for the MLOps lab use case.
 5. Press **Compare with previous** on any past lab to get a side-by-side table with what got better and what got worse.
 6. If the local assistant is on, both the lab report and the comparison end with a short **Analysis (local AI)** section. It explains the numbers in plain words and suggests a next step.
 
-Scripts can start and stop labs too, through the local API (see [CONFIGURATION.md](CONFIGURATION.md#local-metrics-and-lab-api)). That fits labs run from a notebook or a CI job on the same machine.
+Scripts can start and stop labs too, through the local API (see [CONFIGURATION.md](CONFIGURATION.md#labs-from-scripts-local-metrics-and-lab-api)). That fits labs run from a notebook or a CI job on the same machine.
 
 ## Model bench and evals
 

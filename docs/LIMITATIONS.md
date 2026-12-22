@@ -25,6 +25,16 @@ These are the limits of the current version that are known about. Most come from
 - **Lab API cost is an estimate.** It uses list prices from `lab-pricing.json`. Discounts, batch pricing and your plan are not applied.
 - **ChatGPT limits.** Live limits need the `codex` command on your PATH. Otherwise they update from Codex session logs after each turn.
 
+## Investigation, logs and traces
+
+- **Overlap is not proof.** Attribution compares request times with hardware readings for the whole machine. It cannot split GPU use between requests.
+- **Unseen work stays unseen.** Requests that bypass capture, and programs other than Codex, Claude and Ollama, are not named.
+- **Short spikes need short intervals.** Detection uses averages of one minute or longer.
+- **Windows crash records are Windows-only.** On Linux, AI Pulse reads its own log, not journald or Ollama's service log.
+- **Ollama's log needs a signed-in user.** A Host Agent service reads it only while the paired Windows user is signed in and usage metadata access was allowed at pairing.
+- **Redaction is best effort.** It removes common credential formats, not every secret or personal detail.
+- **No metrics from other services.** Host log search does not query Loki, and traces are not read from Tempo.
+
 ## Labs
 
 - **Reports from the API need the window.** A lab stopped through the local API while AI Pulse runs only as a background collector (`--collect`) is saved without a report. Open the app and press **Rebuild** on that lab to make one.

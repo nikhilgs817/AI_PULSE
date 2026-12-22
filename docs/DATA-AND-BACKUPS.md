@@ -19,6 +19,8 @@ Under that root, `data/pulse.db` contains history; `backups/` contains verified 
 
 The default is a rolling 90-day window. Set **Settings → History retention** to up to 365 days for one-year coverage. Increasing retention cannot reconstruct deleted hardware samples; the agent importer replays available local records with deduplication. Reducing retention removes older live records at the next cleanup. History retention and backup restore-point retention are separate: reducing backup copies does not shorten the data stored in the live database or each new snapshot. Cleanup runs about hourly while the app is running. SQLite can reuse freed pages; deleting old records does not necessarily shrink the physical live file immediately. The backup budget applies to managed snapshot archives, not live databases, exports or development artifacts.
 
+Log lines are kept separately for 14 days by default, up to 200,000 per host. See [log search](monitoring-releases.md#search-logs).
+
 ## Backup
 
 Use **Settings → Back up now**, or leave the app running for its daily UTC snapshot/catch-up. AI Pulse takes a consistent SQLite online snapshot in the OS temporary area, compacts its unused pages, validates database integrity and compresses it with gzip. Only the completed compressed archive and checksum are published to the backup folder; large raw intermediate copies stay outside that folder. Backup work runs separately from live hardware sampling. Keep the **`.db.gz` and matching `.db.gz.sha256`** together. Partial snapshots are not successful backups. Legacy `.db` + `.db.sha256` snapshots remain supported.

@@ -15,6 +15,7 @@ public sealed class MonitorService : IDisposable
     public Gateway Gateway {get;}
     public TelemetryReceiver Telemetry {get;}
     public UsageRelayClient Relay {get;}
+    readonly LogCollector logs;
     public SensorBridge SensorBridge {get;}=new();
     public List<Reading> Readings {get;private set;}=[];
     public long LastSample{get;private set;}
@@ -57,6 +58,8 @@ public sealed class MonitorService : IDisposable
     {
         Settings=settings;IsRemote=remote;Store=new(database??Paths.Database,settings.RetentionDays,replication);
         Agents=new(Store,settings.UsageRoots,OperatingSystem.IsWindows()&&System.Security.Principal.WindowsIdentity.GetCurrent().IsSystem?new MetadataAccess(metadataUserSid??""):null);
+        Store.LogRetentionDays=settings.LogRetentionDays;
+        logs=new(Store,OperatingSystem.IsWindows()&&System.Security.Principal.WindowsIdentity.GetCurrent().IsSystem?new MetadataAccess(metadataUserSid??""):null,metadataUserSid);
         relayPort=remote?null:UsageRelay.ConfiguredPort();
         Relay=new(Store);
         Gateway=new(Store,Ollama,settings,relayPort:relayPort,relay:Relay);
@@ -125,6 +128,7 @@ public sealed class MonitorService : IDisposable
                 if(J.Now-logReport>=30){ServerLog.Report(Store,J.Now);logReport=J.Now;}
             });
             StartPoll("agent-import",8,token=>{if(Settings.ReadAgentUsage)Agents.Poll(token);});
+            if(Settings.CollectLogs)StartPoll("log-collector",6,logs.Poll);
             StartPoll("watchdog",10,token=>
             {
                 foreach(var c in CollectorHealth.Where(c=>c.Name!="watchdog"))
@@ -196,7 +200,7 @@ public sealed class MonitorService : IDisposable
         }
         var rows=raw.DistinctBy(r=>r.Id).ToList();
         ct.ThrowIfCancellationRequested();
-        long sampled=J.Now;if(LastSample>0&&sampled-LastSample>10)Store.RecordOperation(new(sampled,$"Capture gap · {sampled-LastSample}s between hardware samples"));Store.Sample(sampled,rows);Readings=rows;LastSample=sampled;Health=Hardware.Status;
+        long sampled=J.Now;if(LastSample>0&&sampled-LastSample>10)Store.RecordOperation(new(sampled,$"Capture gap · {sampled-LastSample}s between hardware samples"));Store.Sample(sampled,[..rows,..Storage.WorkloadReadings(Ollama.Models,AgentApps)]);Readings=rows;LastSample=sampled;Health=Hardware.Status;
         CheckAlerts();
     }
     public double? Value(string id)=>Readings.FirstOrDefault(r=>r.Id==id)?.Value;

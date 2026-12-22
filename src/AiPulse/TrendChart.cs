@@ -24,6 +24,11 @@ public sealed class TrendChart : Control
     IReadOnlyList<ChartSeries> Lines=>Series.Count>0?Series:[new("Value",Points,"#40d5ed")];
     internal ChartEvent[] Events=[];
     internal Action<long,long>? SelectWindow;
+    /// <summary>Called with the clicked time. A double-click or a drag never triggers it.</summary>
+    internal Action<long>? Inspect;
+    internal (long Start,long End)? Highlight;
+    double pressedAt;
+    IDisposable? pendingInspect;
     long? cursor,anchor;
     internal static long At(double x,double width,long first,long last)
         =>first+(long)((last-first)*Math.Clamp((x-48)/Math.Max(1,width-64),0,1));
@@ -42,6 +47,7 @@ public sealed class TrendChart : Control
         PointerPressed+=(_,e)=>{
             if(SelectWindow==null||!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)return;
             e.Handled=true;
+            pendingInspect?.Dispose();pendingInspect=null;pressedAt=e.GetPosition(this).X;
             if(e.ClickCount==2){SelectWindow(0,0);return;}
             if(WindowStart is long a&&WindowEnd is long b){
                 anchor=At(e.GetPosition(this).X,Bounds.Width,a,b);
@@ -54,7 +60,10 @@ public sealed class TrendChart : Control
             anchor=null;
             e.Pointer.Capture(null);
             Share(null);
-            if(Math.Abs(start-end)>=60)SelectWindow?.Invoke(Math.Min(start,end),Math.Max(start,end));
+            bool click=Math.Abs(e.GetPosition(this).X-pressedAt)<4;
+            if(click&&Inspect is {} inspect)
+                pendingInspect=Avalonia.Threading.DispatcherTimer.RunOnce(()=>{pendingInspect=null;inspect(start);},TimeSpan.FromMilliseconds(280));
+            else if(Math.Abs(start-end)>=60)SelectWindow?.Invoke(Math.Min(start,end),Math.Max(start,end));
         };
         PointerCaptureLost+=(_,_)=>{anchor=null;InvalidateVisual();};
         PointerExited+=(_,_)=>{if(anchor==null)Share(null);};
@@ -112,6 +121,11 @@ public sealed class TrendChart : Control
             ctx.DrawLine(pen,new Point(x,top),new Point(x,bottom));Label(TimeLabel(tick,Zone),x,bottom+8,true);
         }
         Label("Date / time · "+Zone.Id,(left+right)/2,height-16,true);
+        if(Highlight is {} band&&band.End>first&&band.Start<last)
+        {
+            double from=left+(double)(Math.Max(band.Start,first)-first)/(last-first)*(right-left),to=left+(double)(Math.Min(band.End,last)-first)/(last-first)*(right-left);
+            ctx.FillRectangle(Brush.Parse(light?"#33e0762a":"#40ff9e64"),new Rect(from,top,Math.Max(3,to-from),bottom-top));
+        }
         bool hasData=false;
         foreach(var series in lines)
         {

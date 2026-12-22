@@ -84,7 +84,7 @@ internal sealed class MetricHistoryPlot : StackPanel
     MetricHistoryRequest request;
     bool light;
 
-    public MetricHistoryPlot(MetricHistoryRequest request,SemaphoreSlim lane,string automationName,string unit,double? maximum,int height,bool light,ChartEvent[]? events=null,Action<long,long>? shared=null)
+    public MetricHistoryPlot(MetricHistoryRequest request,SemaphoreSlim lane,string automationName,string unit,double? maximum,int height,bool light,ChartEvent[]? events=null,Action<long,long>? shared=null,Action<long>? inspect=null,(long,long)? highlight=null)
     {
         this.request=request;
         this.light=light;
@@ -92,6 +92,8 @@ internal sealed class MetricHistoryPlot : StackPanel
         Spacing=6;
         chart=new TrendChart{Height=height,Unit=unit,MaxValue=maximum};
         chart.Events=events??[];
+        chart.Inspect=inspect;
+        chart.Highlight=highlight;
         relay=shared;
         chart.SelectWindow=(from,to)=>{
             if(relay!=null){relay(from,to);return;}
@@ -116,7 +118,7 @@ internal sealed class MetricHistoryPlot : StackPanel
         bool sameSelection=request.SameSelection(next.request)&&relay==next.relay&&Math.Abs(next.request.End-request.End)<15;
         relay=next.relay;
         request=next.request;
-        chart.Events=next.chart.Events;chart.InvalidateVisual();
+        chart.Events=next.chart.Events;chart.Inspect=next.chart.Inspect;chart.Highlight=next.chart.Highlight;chart.InvalidateVisual();
         if(!sameSelection)zoom=null;
         if(chart.MaxValue!=next.chart.MaxValue)
         {

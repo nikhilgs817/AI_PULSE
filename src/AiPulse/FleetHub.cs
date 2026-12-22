@@ -102,7 +102,7 @@ public sealed partial class FleetHub : IDisposable
     public IngestAck Ingest(RegisteredHost host,IngestBatch batch)
     {
         if(batch.InstallationId!=host.InstallationId||batch.Events.Count>1000||batch.Events.Sum(e=>e.Payload.Length)>1_000_000)throw new InvalidDataException("Invalid batch");
-        if(batch.Events.Any(e=>e.Sequence<=0||e.Kind is not ("sample" or "usage" or "session" or "alert" or "rollup" or "usage-source" or "usage-replacement" or "token-interval" or "agent-spawn" or "request-trace" or "operation"))||batch.Events.Select(e=>e.Sequence).Distinct().Count()!=batch.Events.Count)throw new InvalidDataException("Invalid event envelope");
+        if(batch.Events.Any(e=>e.Sequence<=0||e.Kind is not ("sample" or "usage" or "session" or "alert" or "rollup" or "usage-source" or "usage-replacement" or "token-interval" or "agent-spawn" or "request-trace" or "operation" or "log"))||batch.Events.Select(e=>e.Sequence).Distinct().Count()!=batch.Events.Count)throw new InvalidDataException("Invalid event envelope");
         lock(gate)
         {
             if(host.Revoked)throw new UnauthorizedAccessException();
@@ -139,6 +139,23 @@ public sealed partial class FleetHub : IDisposable
         }
         return new(config.HubId,store.ReadMetricHistory(query.Start,query.End,query.Lines,cancellation));
     }
+    List<(string Id,string Name,Storage Store)> Stores(string host="")
+    {
+        lock(gate)return state.Hosts.Where(h=>!h.Revoked&&(host==""||h.Id==host)).Select(h=>(h.Id,h.Name,Store(h))).ToList();
+    }
+    public Investigation? Investigate(string hostId,InvestigationQuery query,CancellationToken cancellation)=>
+        Stores(hostId) is [var host]?host.Store.Investigate(query,cancellation):null;
+    /// <summary>Newest matching lines from every paired host, or from one.</summary>
+    public List<HostLog> SearchLogs(LogQuery query,CancellationToken cancellation)
+    {
+        if(query.Start<0||query.End<query.Start||query.Text.Length>500||query.Source.Length>LogText.MaxMessage||query.TraceId.Length>32||query.Host.Length>32||query.Level!=""&&LogText.Rank(query.Level)<0)
+            throw new InvalidDataException("Invalid log search");
+        return Stores(query.Host).SelectMany(h=>h.Store.SearchLogs(query,cancellation).Select(e=>new HostLog(h.Id,h.Name,e)))
+            .OrderByDescending(l=>l.Entry.TimeMs).Take(Math.Clamp(query.Limit,1,1000)).ToList();
+    }
+    /// <summary>One trace with the spans each host recorded for it.</summary>
+    public List<HostSpan> Trace(string traceId,CancellationToken cancellation)=>
+        Stores().SelectMany(h=>h.Store.TraceSpans(traceId,cancellation).Select(s=>new HostSpan(h.Id,h.Name,s))).OrderBy(s=>s.Span.StartMs).Take(1000).ToList();
     public BaselineTicket BeginBaseline(string hostId,string? transfer=null)
     {
         string id=transfer??Guid.NewGuid().ToString("N");
@@ -241,6 +258,10 @@ public sealed partial class FleetHub : IDisposable
         MapMobile(app);
         app.MapPost("/fleet/v1/history/{id}",(string id,FleetHistoryQuery query,HttpContext context)=>
             MetricHistory(id,query,context.RequestAborted) is {} history?Results.Ok(history):Results.NotFound());
+        app.MapPost("/fleet/v1/investigate/{id}",(string id,InvestigationQuery query,HttpContext context)=>
+            Investigate(id,query,context.RequestAborted) is {} found?Results.Ok(found):Results.NotFound());
+        app.MapPost("/fleet/v1/logs",(LogQuery query,HttpContext context)=>SearchLogs(query,context.RequestAborted));
+        app.MapGet("/fleet/v1/trace/{trace}",(string trace,HttpContext context)=>Trace(trace,context.RequestAborted));
         app.MapPost("/fleet/v1/baseline/{id}",(string id,string? transfer)=>BeginBaseline(id,transfer));
         app.MapPost("/fleet/v1/baseline/{host}/{ticket}/page",(string host,string ticket,BaselineCursor cursor)=>ReadBaseline(host,ticket,cursor));
         app.MapPost("/fleet/v1/baseline/{host}/{ticket}/release",(string host,string ticket)=>{ReleaseBaseline(host,ticket);return Results.Ok();});

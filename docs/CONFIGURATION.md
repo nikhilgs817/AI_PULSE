@@ -18,7 +18,7 @@ Pass `--data-dir <folder>` to use another folder, for example to keep a test set
 | `settings.json` | All settings |
 | `data/pulse.db` | Readings, usage records, alerts (SQLite) |
 | `backups/` | Compressed database snapshots, unless you choose another folder |
-| `exports/` | CSV exports, lab reports, comparisons and bench reports |
+| `exports/` | CSV exports, investigation reports, lab reports, comparisons and bench reports |
 | `labs.json` | The list of lab runs |
 | `lab-pricing.json` | Per-model prices used for lab cost; created on first use |
 | `evals/` | Your eval suites (`*.jsonl`) and their results |
@@ -181,6 +181,8 @@ There is nothing to configure.
 
 | Setting | Default | Meaning |
 |---|---|---|
+| `CollectLogs` | true | Keep operational log lines and crash records for search |
+| `LogRetentionDays` | 14 | Days to keep them, never longer than `RetentionDays` |
 | `EnableGateway` | true | Run the Ollama gateway |
 | `GatewayPort` | 11435 | Gateway port |
 | `OllamaUrl` | `http://127.0.0.1:11434` | Your real Ollama server |

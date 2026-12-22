@@ -12,6 +12,12 @@ The optional loopback Ollama gateway forwards the request/response bytes needed 
 
 Version 4 records event labels, user-written notes, alert state transitions and worker status. Keep sensitive details out of marker text. The HTTPS webhook route sends the rule ID, host label, timestamp, metric, condition and observed value to the configured receiver only when selected. The JSONL route writes these fields under exports. Delete exported files separately. Configured Kubernetes monitoring queries Prometheus even when the Cluster tab is closed.
 
+## Logs, crash records and investigations
+
+Version 5 stores operational log lines for search: AIPULSE component names and error types, Ollama warnings, errors and failed request paths, and Windows records of AI program crashes, GPU driver resets and unexpected restarts. It reads names and codes from Windows records, not dumps or stack text. Log bodies sent over OTLP are stored only when the sending service sets `aipulse.logs=store`. Prompt and tool events are excluded even then. AIPULSE removes recognizable credentials before storage, but a service you opt in can still log personal data.
+
+Lines are kept for 14 days by default. In central mode a Host Agent sends them to your hub with its other metadata, and the hub administrator can search them. Command Center and AI agents connected to it can read them through the read-only tools `investigate`, `search_logs` and `trace`, so their text can reach the AI service behind that agent. Turn off **Collect operational logs** in Settings to stop collection. Saved investigation reports stay under exports until you delete them.
+
 ## Network destinations
 
 The app probes the configured local Ollama endpoint to discover models. Named remote endpoints and the central hub are contacted only when configured by the user or installer/operator. In central mode the Host Agent transfers allowlisted hardware, process, model and optional usage metadata to the chosen hub using verified HTTPS. The hub administrator can query enrolled hosts' metadata. Prompts, arbitrary files and remote execution commands are not part of that telemetry protocol.
@@ -30,7 +36,7 @@ If SignPath accepts this project, CI signing will send only allowlisted applicat
 
 ## Changes and contact
 
-This policy describes the implemented 4.0 telemetry and proposed signing integration. New chatbot, Kubernetes and platform integrations must document their additional destinations and permissions before release. Contact [the maintainer](https://github.com/nikhilgs817) for privacy questions without posting private logs or credentials publicly.
+This policy describes the implemented 5.0 telemetry and proposed signing integration. New chatbot, Kubernetes and platform integrations must document their additional destinations and permissions before release. Contact [the maintainer](https://github.com/nikhilgs817) for privacy questions without posting private logs or credentials publicly.
 
 ## Shared subscription limits and browser extension
 

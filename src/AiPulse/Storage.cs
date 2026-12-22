@@ -12,6 +12,19 @@ public sealed partial class Storage : IDisposable
     readonly object backupGate=new();
     int retentionDays=90;
     public int RetentionDays {get=>Volatile.Read(ref retentionDays);set=>Volatile.Write(ref retentionDays,Math.Clamp(value,7,365));}
+    /// <summary>Opens a database another process owns, for queries only. It is never created, checked or migrated here.</summary>
+    public static Storage OpenReadOnly(string path,int retentionDays)=>new(path,retentionDays,new SqliteConnectionStringBuilder{DataSource=Path.GetFullPath(path),Mode=SqliteOpenMode.ReadOnly,Pooling=false,DefaultTimeout=5});
+    Storage(string path,int retentionDays,SqliteConnectionStringBuilder readOnly)
+    {
+        RetentionDays=retentionDays;databasePath=readOnly.DataSource;
+        db=new SqliteConnection(readOnly.ToString());
+        try
+        {
+            db.Open();
+            if(Scalar("SELECT 1 FROM sqlite_master WHERE name='logs'")==null)throw new InvalidOperationException("Open AI Pulse 5.0 or later once to update its database.");
+        }
+        catch{db.Dispose();throw;}
+    }
     public Storage(string path,int retentionDays=90,bool replication=false,bool durable=false)
     {
         RetentionDays=retentionDays;
@@ -45,6 +58,7 @@ public sealed partial class Storage : IDisposable
         InitializeClaudeCosts();
         InitializeRequestTraces();
         InitializeOperations();
+        InitializeLogs();
         }
         catch{db.Dispose();throw;}
     }
@@ -274,7 +288,7 @@ public sealed partial class Storage : IDisposable
     }
     public void Retain(long now)
     {
-        lock(gate){long cutoff=now-RetentionDays*86400L;Execute("DELETE FROM operations WHERE time<@p0",cutoff);Execute("DELETE FROM metrics WHERE time<@p0",now-7*86400);Execute("DELETE FROM minute_metrics WHERE time<@p0",cutoff);Execute("DELETE FROM usage WHERE time<@p0",cutoff);Execute("DELETE FROM claude_costs WHERE time<@p0",cutoff);Execute("DELETE FROM token_intervals WHERE time<@p0",cutoff);Execute("DELETE FROM token_counter_state WHERE time<@p0",cutoff*1_000_000_000);Execute("DELETE FROM sessions WHERE last_seen<@p0",cutoff);Execute("DELETE FROM agent_spawns WHERE time<@p0",cutoff);Execute("DELETE FROM request_traces WHERE end_ms<@p0",cutoff*1000);Execute("DELETE FROM alerts WHERE time<@p0 AND active=0",cutoff);Execute("PRAGMA wal_checkpoint(PASSIVE)");}
+        lock(gate){long cutoff=now-RetentionDays*86400L;Execute("DELETE FROM operations WHERE time<@p0",cutoff);Execute("DELETE FROM metrics WHERE time<@p0",now-7*86400);Execute("DELETE FROM minute_metrics WHERE time<@p0",cutoff);Execute("DELETE FROM usage WHERE time<@p0",cutoff);Execute("DELETE FROM claude_costs WHERE time<@p0",cutoff);Execute("DELETE FROM token_intervals WHERE time<@p0",cutoff);Execute("DELETE FROM token_counter_state WHERE time<@p0",cutoff*1_000_000_000);Execute("DELETE FROM sessions WHERE last_seen<@p0",cutoff);Execute("DELETE FROM agent_spawns WHERE time<@p0",cutoff);Execute("DELETE FROM request_traces WHERE end_ms<@p0",cutoff*1000);Execute("DELETE FROM alerts WHERE time<@p0 AND active=0",cutoff);RetainLogs(now);Execute("PRAGMA wal_checkpoint(PASSIVE)");}
     }
     public void Dispose(){lock(gate)db.Dispose();}
 }

@@ -8,6 +8,10 @@ Start AIPULSE, open **Token**, and check each source's state and last observatio
 
 For a local diagnostic report, run the installed executable with `--usage-diagnostics --data-dir "YOUR DATA FOLDER"`. It writes `usage-diagnostics.json` locally with engine version, effective paths, latest records and query error codes. Keep that file private unless you review its host/path metadata.
 
+## Your own services
+
+Spans sent to `/v1/traces` appear under Agents and Investigate. Log lines sent to `/v1/logs` are discarded unless the service sets the resource attribute `aipulse.logs=store`. See [log search](../monitoring-releases.md#search-logs) for the settings and privacy limits.
+
 ## Ollama: choose one capture route
 
 For explicit client routing, leave Ollama at 11434 and point compatible clients to AIPULSE at 11435. OpenAI clients use `http://127.0.0.1:11435/v1`. This observes only routed calls. It does not rewrite every other client's configuration.

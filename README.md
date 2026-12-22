@@ -8,6 +8,10 @@ AI Pulse is a dark Windows and Ubuntu application for people running local AI. P
 
 ## Monitoring releases
 
+**5.0.0** adds the **Investigate** page. Click a spike on any graph to see which model was loaded, which agent was working, how many tokens it used, and the crashes, log lines and traces around it. Logs and traces are searchable across every paired host, and Command Center can ask the same questions. Upgrade dashboards, then the Hub, then Host Agents. [How to investigate a spike](docs/monitoring-releases.md#500--investigate-a-spike).
+
+![A GPU spike explained on the Investigate page](docs/images/v5/investigate-spike.png)
+
 **4.0.0** adds shared workload filters, linked zoom, operational events, collector diagnostics and configurable host alerts. Upgrade fleet dashboards and Hubs before sending events from 4.0 Agents. See [Monitoring guide](docs/monitoring-releases.md) for setup, scope and limitations.
 
 **2.0.0** adds linked crosshairs, drag zoom and event markers to desktop history graphs.
@@ -54,6 +58,7 @@ The SignPath Foundation application has been submitted; acceptance and signed do
 - **Measure Ollama requests.** The optional local gateway observes input/output/cache tokens, decode tokens per second, request duration, streaming completion and errors.
 - **Watch agent resources and sessions.** See local Codex, Claude and Ollama app CPU, summed working-set memory and child-process details. Import Codex/Claude Code token metadata without saving prompts or replies. App resources are shared across sessions.
 - **Inspect the Token page.** Separate on-prem Ollama and tool usage, with exact counts by source/model, input/output/cache/reasoning splits, selectable history and CSV export. Incomplete observations and coverage gaps are explicit.
+- **Investigate a spike.** Click a point on a graph, or pick a detected spike, to see the overlapping models, agents and tokens, memory by model, crashes, logs and traces for that moment. Search logs across hosts and save the result as a report.
 - **Review history.** Seven days of detailed readings and configurable 7–365-day summaries, usage records and CSV exports. The shipping default remains 90 days.
 - **Protect the data.** Verified, compressed SQLite snapshots with 3 daily + 4 weekly restore points within a 512 MiB default archive budget, configurable separately from monitoring-history retention. The newest backup is retained even if it alone exceeds the budget. Restore supports both compressed and legacy snapshots and preserves the previous database.
 - **Run labs and compare them.** Record a lab before and after a change, get a report with tokens, cache hits, latency, errors, VRAM swaps, GPU heat and cost, plus findings that say what to try next, then compare it with the previous run. Scripts can start and stop labs through a local API.
@@ -143,7 +148,8 @@ This table follows source revisions, including previews. [GitHub Releases](https
 
 | Version | What changed |
 |---|---|
-| [4.0.0](docs/monitoring-releases.md) | Workload and lab filters, linked zoom, collector watchdog with separate idle, disabled and stale states, incident history, lifecycle markers and duration-based alerts with recovery routing. Bounds session heartbeats to observation time on shared filesystems. Includes the intervening Command Center subscription integration and selectable Gemini, Claude and ChatGPT meters. |
+| [5.0.0](docs/monitoring-releases.md#500--investigate-a-spike) | Investigate page with spike detection, workload attribution, synchronized graphs and a saved report. Per-model and per-app memory and CPU history. Searchable logs with Ollama failures, Windows crash records and opt-in OTLP log lines. Traces and log search across hosts through the Hub. Read-only `investigate`, `search_logs`, `trace` and `hosts` tools for Command Center and AI agents. |
+| [4.0.0](docs/monitoring-releases.md#400--investigate-a-workload) | Workload and lab filters, linked zoom, collector watchdog with separate idle, disabled and stale states, incident history, lifecycle markers and duration-based alerts with recovery routing. Bounds session heartbeats to observation time on shared filesystems. Includes the intervening Command Center subscription integration and selectable Gemini, Claude and ChatGPT meters. |
 | 3.0.0 | Distributed OTLP trace views, read-only mobile monitoring and subscription meters in fleet mode. |
 | 2.0.0 | Shared graph cursors, drag zoom and alert and lab markers. |
 | 1.0.0 | Monitoring health, linked page ranges and navigation from Overview tiles. |

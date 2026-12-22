@@ -221,7 +221,7 @@ public sealed partial class MainWindow : Window
                 bool collapsed=localService.Settings.SidebarCollapsed;
                 var layout=new Grid{ColumnDefinitions=new ColumnDefinitions(collapsed?"60,*":"174,*")};var nav=new StackPanel{Spacing=6,Margin=new Thickness(8,14)};
                 var collapse=Btn(collapsed?"»":"«  Collapse menu");ToolTip.SetTip(collapse,collapsed?"Expand menu":"Collapse menu");Avalonia.Automation.AutomationProperties.SetName(collapse,collapsed?"Expand menu":"Collapse menu");collapse.Click+=(_,_)=>{localService.Settings.SidebarCollapsed=!collapsed;Paths.Save(localService.Settings);layoutPage=null;RenderBody();};nav.Children.Add(collapse);
-                foreach(var item in new[]{"Overview","Hardware","Sensors","Cluster","Models","Agents","Token","History","Alerts","Disk","Drive","Settings"})
+                foreach(var item in new[]{"Overview","Hardware","Sensors","Cluster","Models","Agents","Token","History","Investigate","Alerts","Disk","Drive","Settings"})
                 {
                     var contents=new StackPanel{Orientation=Orientation.Horizontal,Spacing=12};contents.Children.Add(NavIcon(item));if(!collapsed)contents.Children.Add(Text(item,13));
                     var b=new Button{Content=contents,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Left,Padding=new Thickness(12,12),Cursor=new Cursor(StandardCursorType.Hand),Background=Paint("#1c283b","#e4edf9")};
@@ -230,11 +230,11 @@ public sealed partial class MainWindow : Window
                 if(!collapsed){var host=Text((fleet!=null?SelectedHostLabel():"This PC")+"\n"+(fleet!=null?"Central dashboard":service.HostPlatform)+" · v"+typeof(MainWindow).Assembly.GetName().Version?.ToString(3),11,"#7f93af");host.Margin=new Thickness(12,26,0,0);nav.Children.Add(host);}
                 layout.Children.Add(new Border{Child=new ScrollViewer{Content=nav},BorderBrush=Line,BorderThickness=new Thickness(0,0,1,0)});
                 var main=new Grid{RowDefinitions=new RowDefinitions("Auto,*"),Margin=page=="Overview"?new Thickness(22,8,22,8):new Thickness(26,20)};
-                if(page is "Hardware" or "Sensors" or "Agents")
+                if(page is "Hardware" or "Sensors" or "Agents" or "Investigate")
                 {
-                    var search=new TextBox{Text=Query,PlaceholderText=page=="Agents"?"Search app, process, PID, model, session or status…":page=="Hardware"?"Search hardware, device or specification…":"Search device, sensor, unit, source or process…",Margin=new Thickness(0,0,0,16)};
+                    var search=new TextBox{Text=Query,PlaceholderText=page=="Investigate"?"Search logs by text, source, model, agent or trace ID…":page=="Agents"?"Search app, process, PID, model, session or status…":page=="Hardware"?"Search hardware, device or specification…":"Search device, sensor, unit, source or process…",Margin=new Thickness(0,0,0,16)};
                     var searchPage=page;
-                    Avalonia.Automation.AutomationProperties.SetName(search,"Search "+searchPage);search.TextChanged+=(_,_)=>{searches[searchPage]=search.Text??"";if(page!=searchPage)return;if(scroller!=null)scroller.Offset=default;RenderBody();};main.Children.Add(search);
+                    Avalonia.Automation.AutomationProperties.SetName(search,"Search "+searchPage);search.TextChanged+=(_,_)=>{searches[searchPage]=search.Text??"";if(page!=searchPage)return;if(searchPage=="Investigate"){ResetLogSearch();RenderBody();return;}if(scroller!=null)scroller.Offset=default;RenderBody();};main.Children.Add(search);
                 }
                 scroller=new ScrollViewer{HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};Grid.SetRow(scroller,1);main.Children.Add(scroller);Grid.SetColumn(main,1);layout.Children.Add(main);body.Content=layout;layoutPage=page;
             }
@@ -251,9 +251,9 @@ public sealed partial class MainWindow : Window
             {
                 "Overview"=>Overview(),"Hardware"=>HardwarePage(),"Sensors"=>SensorsPage(),"Cluster"=>ClusterPage(),
                 "Models"=>ModelsPage(),"Agents"=>AgentsPage(),"Token"=>TokenPage(),"History"=>HistoryPage(),
-                "Alerts"=>AlertsPage(),"Disk"=>DiskPage(),"Drive"=>DrivePage(),_=>SettingsPage()
+                "Alerts"=>AlertsPage(),"Investigate"=>InvestigatePage(),"Disk"=>DiskPage(),"Drive"=>DrivePage(),_=>SettingsPage()
             };
-            if(hostPage&&!fleetOverview&&!waitingForHost&&content is StackPanel pane&&page is "Overview" or "History" or "Agents" or "Models" or "Token")
+            if(hostPage&&!fleetOverview&&!waitingForHost&&content is StackPanel pane&&page is "Overview" or "History" or "Agents" or "Models" or "Token" or "Investigate")
                 pane.Children.Insert(0,ScopeBar());
             Reconciler.Show(scroller!,content);scroller!.Offset=offset;
             if(entering)Motion.Enter(scroller);
@@ -287,6 +287,7 @@ public sealed partial class MainWindow : Window
             "Token"=>"M10,1 L18,5 V15 L10,19 L2,15 V5 Z M6,7 H14 M10,7 V14",
             "Assistant"=>"M2,3 H18 V14 H10 L5,18 V14 H2 Z M6,7 H14 M6,10 H11",
             "History"=>"M3,6 A8,8 0 1 1 2,12 M3,1 V6 H8 M10,5 V10 L14,12",
+            "Investigate"=>"M8,2 A6,6 0 1 1 8,14 A6,6 0 1 1 8,2 M12.5,12.5 L18,18 M5,8 H7 L8.5,5.5 L9.5,10 L10.5,8 H11.5",
             "Alerts"=>"M10,2 L19,18 H1 Z M10,7 V12 M10,14 V16",
             "Disk"=>"M2,4 H18 V16 H2 Z M2,11 H18 M13,13.5 H15",
             "Drive"=>"M5,16 A4,4 0 0 1 5,8 A5,5 0 0 1 14.5,6.5 A4.5,4.5 0 0 1 15,16 Z",
