@@ -24,20 +24,21 @@ def main(exe: str) -> None:
         started, listed, info = call({"method": "initialize", "params": {"protocolVersion": "2025-06-18"}}, {"method": "tools/list"}, tool("cc_info"))
         assert started["serverInfo"]["name"] == "ai-pulse"
         tools = {t["name"]: t for t in listed["tools"]}
-        own = {"hosts", "investigate", "search_logs", "trace"}
+        own = {"hosts", "incidents", "investigate", "search_logs", "trace"}
         assert own <= tools.keys() and own == set(info["structuredContent"]["own_tools"])
         assert all(tools[n]["annotations"]["readOnlyHint"] for n in own)
         print("PASS: the investigation tools are listed as read-only")
 
         clock = time.strftime("%H:%M")
-        hosts, recent, moment, logs, trace, status = call(tool("hosts"), tool("investigate", minutes=5), tool("investigate", at=clock, minutes=5),
-            tool("search_logs", level="DEBUG"), tool("trace", trace_id="ab" * 16), tool("cc_status"))
+        hosts, recent, moment, logs, trace, status, incidents = call(tool("hosts"), tool("investigate", minutes=5), tool("investigate", at=clock, minutes=5),
+            tool("search_logs", level="DEBUG"), tool("trace", trace_id="ab" * 16), tool("cc_status"), tool("incidents", open_only=True))
+        assert incidents["structuredContent"]["open"] == 0 and incidents["structuredContent"]["incidents"] == []
         assert len(hosts["structuredContent"]["hosts"]) == 1
         found = recent["structuredContent"]
         assert any(m["metric"] == "CPU utilization" for m in found["metrics"]) and found["findings"], found
         assert not moment["isError"] and isinstance(logs["structuredContent"]["lines"], list) and trace["structuredContent"]["spans"] == []
         assert status["structuredContent"]["state"] in ("ok", "warn")
-        print("PASS: hosts, investigate, search_logs, trace and status answer from recorded history")
+        print("PASS: hosts, incidents, investigate, search_logs, trace and status answer from recorded history")
 
         for bad in (tool("investigate", minutes=1), tool("investigate", at="soon"), tool("search_logs", level="LOUD"), tool("trace", trace_id="x")):
             assert call(bad)[0]["isError"], bad

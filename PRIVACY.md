@@ -10,7 +10,7 @@ The optional loopback Ollama gateway forwards the request/response bytes needed 
 
 ## Monitoring events and optional notifications
 
-Version 4 records event labels, user-written notes, alert state transitions and worker status. Keep sensitive details out of marker text. The HTTPS webhook route sends the rule ID, host label, timestamp, metric, condition and observed value to the configured receiver only when selected. The JSONL route writes these fields under exports. Delete exported files separately. Configured Kubernetes monitoring queries Prometheus even when the Cluster tab is closed.
+Version 4 records event labels, user-written notes, alert state transitions and worker status. Keep sensitive details out of marker text. Notifications are sent only to channels you add and select in a rule: your mail server, Discord, Telegram or a webhook. A message contains the rule name, severity, host label, time, condition, observed value and up to six findings, which can name models, agents and programs. Those services have their own privacy policies. **Explain with AI** sends the incident, readings, model and agent names, events and stored log lines to AI Bridge on your computer, which can pass them to a hosted model. It runs only when you press it or turn on automatic explanations. The JSONL route writes incident fields under exports. Delete exported files separately. Configured Kubernetes monitoring queries Prometheus even when the Cluster tab is closed.
 
 ## Logs, crash records and investigations
 

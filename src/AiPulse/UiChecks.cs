@@ -29,6 +29,7 @@ public sealed partial class MainWindow
         }
         async Task Click(string name){ButtonNamed(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(200);for(int i=0;i<20&&localService.Settings.Compact&&Math.Abs(Height-CompactHeight())>0.1;i++)await Task.Delay(50);}
         async Task Shot(string name){await Task.Delay(250);UpdateLayout();using var bitmap=new RenderTargetBitmap(new PixelSize((int)Bounds.Width,(int)Bounds.Height),new Vector(96,96));bitmap.Render(this);bitmap.Save(Path.Combine(Paths.Root,name+".png"));}
+        async Task ShotOf(Window w,string name){await Task.Delay(250);w.UpdateLayout();using var bitmap=new RenderTargetBitmap(new PixelSize((int)w.Bounds.Width,(int)w.Bounds.Height),new Vector(96,96));bitmap.Render(w);bitmap.Save(Path.Combine(Paths.Root,name+".png"));}
         bool CompactQuotasFit()
         {
             var rings = this.GetVisualDescendants().OfType<QuotaRing>().ToArray();
@@ -403,18 +404,40 @@ public sealed partial class MainWindow
             await Click("Overview");this.GetVisualDescendants().OfType<TrendChart>().First().Inspect!(spikeAt+60);await Task.Delay(300);
             Check(page=="Investigate"&&await WaitFor(()=>investigation?.Focus!=null),"Clicking a chart point on Overview opens the investigation");
             openTrace="";InvestigateRange(0,0);await Click("Alerts");
-            EditRule(null);await Task.Delay(200);
-            var editor=OwnedWindows.Single(w=>w.Title?.StartsWith("Alert rule")==true);
-            var choices=editor.GetVisualDescendants().OfType<ComboBox>().ToArray();
-            choices[0].SelectedIndex=0;choices[1].SelectedIndex=0;choices[2].SelectedIndex=2;
-            foreach(var field in editor.GetVisualDescendants().OfType<TextBox>())field.Text="0";
-            editor.GetVisualDescendants().OfType<Button>().Single(b=>Equals(b.Content,"Save rule")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(200);nextOperations=0;CheckOperations();
-            var rule=localService.Settings.AlertRules.Single();
-            Check(Paths.Load().AlertRules.Single()==rule&&ruleStates[rule.Id].Active&&routeStatus.GetValueOrDefault(rule.Id)=="Delivered","Saved rule fires and routes a JSONL notification");
+            // 6.0: build a rule with AND and OR, fire it, and check the incident, channel, window and pop-up state.
+            Check(await WaitFor(()=>Alerting.OnHub==false),"Alert rules run in the app when there is no hub");
+            EditRule(null);await Task.Delay(300);
+            Window Dialog(string title)=>OwnedWindows.Single(w=>w.Title==title);
+            T Part<T>(Window w,string name) where T:Control=>w.GetVisualDescendants().OfType<T>().Single(c=>AutomationProperties.GetName(c)==name);
+            void Press(Window w,string label)=>w.GetVisualDescendants().OfType<Button>().Single(b=>Equals(b.Content,label)||AutomationProperties.GetName(b)==label).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var editor=Dialog("Alert rule");
+            Part<ComboBox>(editor,"Template").SelectedIndex=2;await Task.Delay(200);
+            Check(Part<TextBox>(editor,"Rule name").Text=="GPU busy and hot, or memory nearly full"&&editor.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text?.Contains(" AND ")==true&&t.Text.Contains(") OR ")),"A template fills groups joined by AND and OR and explains them");
+            await ShotOf(editor,"rule-builder");
+            Press(editor,"Add AND condition to group 2");await Task.Delay(150);Press(editor,"Remove group 2 condition 2");await Task.Delay(150);
+            Part<TextBox>(editor,"Threshold, group 2 condition 1").Text="x";Press(editor,"Save rule");await Task.Delay(150);
+            Check(OwnedWindows.Contains(editor)&&editor.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text?.StartsWith("Choose a metric and enter a number")==true),"The builder refuses an invalid threshold and keeps the draft");
+            Part<TextBox>(editor,"Threshold, group 2 condition 1").Text="0";Part<TextBox>(editor,"Seconds, group 2 condition 1").Text="0";
+            editor.GetVisualDescendants().OfType<CheckBox>().Single(c=>Equals(c.Content,"JSONL file")).IsChecked=true;
+            Press(editor,"Save rule");
+            Check(await WaitFor(()=>!OwnedWindows.Contains(editor)&&Alerting.View.Rules is [{Groups:[{Count:2},{Count:1}]}]),"The rule is saved with both groups");
+            Check(await WaitFor(()=>{nextOperations=0;CheckOperations();return Alerting.View.Incidents is [{End:0,NotifiedAt:>0}];}),"The OR group opens one incident and notifies");
             var alertFile=Directory.GetFiles(Path.Combine(Paths.Root,"exports"),"alerts-*.jsonl").Single();
-            Check(File.ReadAllLines(alertFile).Length==1,"Threshold sends exactly one alert");
-            localService.Settings.AlertRules.Clear();Paths.Save(localService.Settings);
+            await Task.Delay(300);Check(File.ReadAllLines(alertFile).Length==1,"One incident writes exactly one alert");
+            EditChannel(null);await Task.Delay(200);var channelEditor=Dialog("Notification channel");
+            Part<TextBox>(channelEditor,"Channel name").Text="Team";Part<TextBox>(channelEditor,"Discord webhook address").Text="https://example.com/not-discord";Press(channelEditor,"Save channel");await Task.Delay(150);
+            Check(OwnedWindows.Contains(channelEditor)&&Alerting.View.Channels.Count==0,"A channel with a wrong address is refused");channelEditor.Close();
+            EditWindow(null);await Task.Delay(200);var windowEditor=Dialog("Maintenance window");
+            Part<TextBox>(windowEditor,"Window name").Text="Nightly training";Part<ComboBox>(windowEditor,"Repeat").SelectedIndex=1;Press(windowEditor,"Save window");
+            Check(await WaitFor(()=>Alerting.View.Windows is [{Days:127,StartMinute:1320,Minutes:120}]),"A weekly maintenance window is saved");
+            // The picture shows an explained incident. The explanation is sample text.
+            await Alerting.Apply(new("explain",Alerting.View.Incidents[0].Id,Text:"The memory rise began when qwen3-coder:30b loaded, 40 seconds before the GPU spike, so the model load is the likely cause.\n1. Unload models you are not using.\n2. Lower the context length.",By:"sample"));
+            RenderBody();await Task.Delay(200);
+            Check(Shows("1 open incident")&&Shows("Likely cause · sample")&&Shows("Nightly training"),"The Alerts page shows the incident, its explanation and the window");
+            scroller!.Offset=default;Height=1500;await Task.Delay(300);await Shot("alerts-incident");
+            ThemeSwitch().IsChecked=true;await Task.Delay(500);await Shot("alerts-incident-light");ThemeSwitch().IsChecked=false;Height=820;await Task.Delay(300);
+            await Alerting.Apply(new("rule-delete",Alerting.View.Rules[0].Id));await Alerting.Apply(new("window-delete",Alerting.View.Windows[0].Id));
+            Check(Alerting.View.Incidents.All(i=>i.End>0),"Removing a rule closes its incident");RenderBody();
             EditScope();
             Check(await WaitFor(()=>OwnedWindows.Any(w=>w.Title?.StartsWith("Dashboard filters")==true)),"Scope editor opens");
             var filter=OwnedWindows.Single(w=>w.Title?.StartsWith("Dashboard filters")==true);

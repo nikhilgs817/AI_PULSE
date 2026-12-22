@@ -30,6 +30,8 @@ public static class AppInvestigation
         .AddTool("search_logs", "Search stored operational logs and crash records across every host, newest first. All words must match.",
             SearchLogs, Schema([], ("text", Text("Words to find in the message, source, model, agent or trace id.")), ("minutes", Whole("How far back. Default 1440.")),
                 ("level", Text("Minimum level: DEBUG, INFO, WARN, ERROR or FATAL. Default WARN.")), ("host", Text("Only this host, by name or id.")), ("limit", Whole("At most this many lines, up to 500. Default 100."))))
+        .AddTool("incidents", "Alert incidents, open ones first: rule, severity, host, what was happening, the likely cause if it was explained, and whether each notification went out. Also lists the rules and active maintenance windows.",
+            Incidents, Schema([], ("open_only", new() { ["type"] = "boolean", ["description"] = "Only incidents that are still open." }), ("limit", Whole("At most this many, up to 100. Default 20."))))
         .AddTool("trace", "One distributed trace with the spans every host recorded for it.", Trace, Schema(["trace_id"], ("trace_id", Text("32 hexadecimal characters."))));
 
     static FleetConnection? Fleet(AppSettings s) => s.FleetDashboard && s.FleetConnectionFile is { } file && File.Exists(file) ? FleetFiles.Read<FleetConnection>(file) : null;
@@ -144,6 +146,39 @@ public static class AppInvestigation
         return new { count = rows.Count, more = rows.Count >= limit, lines = rows.Select(r => Line(r.Host, r.Entry)) };
     }
 
+    static AlertingView Alerting(AppSettings s, int seconds = 20)
+    {
+        if (Fleet(s) is { } hub) return Hub<AlertingView>(hub, c => c.GetAsync("/fleet/v1/alerting"), seconds);
+        // Without a hub the desktop app owns these files; reading them changes nothing.
+        T Load<T>(string file, T empty) { file = Path.Combine(Paths.Root, file); return File.Exists(file) ? FleetFiles.Read<T>(file) : empty; }
+        try
+        {
+            var config = Load("alerting.json", new AlertingView([], [], [], [], [], false));
+            var incidents = Load("incidents.json", new List<AlertIncident>());
+            return config with { Incidents = incidents.OrderByDescending(i => i.End == 0).ThenByDescending(i => i.Start).Take(100).ToList(), States = [] };
+        }
+        catch (Exception e) when (e is IOException or JsonException or InvalidDataException) { throw new CcToolException("The alert files can't be read right now. Try again shortly."); }
+    }
+    static object Incidents(JsonObject a)
+    {
+        var view = Alerting(Paths.Load());
+        bool open = a["open_only"] is JsonValue v && v.TryGetValue<bool>(out var only) && only;
+        long now = J.Now;
+        return new
+        {
+            open = view.Incidents.Count(i => i.End == 0),
+            runs_in = view.Service ? "Hub service" : "AI Pulse desktop, while it is open",
+            incidents = view.Incidents.Where(i => !open || i.End == 0).Take(Number(a, "limit", 20, 1, 100)).Select(i => new
+            {
+                id = i.Id, severity = i.Severity, rule = i.Rule, host = i.Host, condition = i.Summary, started = Stamp(i.Start), ended = i.End == 0 ? null : Stamp(i.End),
+                evidence = i.Evidence, likely_cause = i.Explanation, explained_by = i.ExplainedBy, not_notified_because = i.Held,
+                notifications = i.Deliveries.Select(d => new { channel = d.Channel, kind = d.Kind, status = d.Status })
+            }),
+            rules = view.Rules.Select(r => new { name = r.Name, severity = r.Severity, on = r.Enabled, condition = AlertRules.Describe(r) }),
+            maintenance_now = view.Windows.Where(w => AlertRules.Covers(w, now)).Select(w => w.Name)
+        };
+    }
+
     static object Trace(JsonObject a)
     {
         string id = Arg(a, "trace_id").ToUpperInvariant();
@@ -165,7 +200,16 @@ public static class AppInvestigation
     /// <summary>Whether monitoring itself is working, and what broke in the last day. Never fails the status call.</summary>
     public static void Vitals(AppSettings s, List<(string, string, string)> vitals)
     {
-        if (Fleet(s) is not { } hub) return;
+        if (Fleet(s) is not { } hub)
+        {
+            try { Add(Alerting(s)); } catch (CcToolException) { }
+            return;
+        }
+        void Add(AlertingView view)
+        {
+            var open = view.Incidents.Where(i => i.End == 0).ToList();
+            vitals.Add(("Open incidents", open.Count == 0 ? "none" : $"{open.Count} · {open[0].Rule}", open.Count == 0 ? "ok" : "warn"));
+        }
         try
         {
             var hosts = HubHosts(hub, 4);
@@ -174,6 +218,7 @@ public static class AppInvestigation
             long now = J.Now;
             var errors = Hub<List<HostLog>>(hub, c => c.PostAsJsonAsync("/fleet/v1/logs", new LogQuery(now - 86400, now, Level: "FATAL", Limit: 100)), 4);
             vitals.Add(("Crashes, 24 h", errors.Count == 0 ? "none" : $"{errors.Count} · last {DateTimeOffset.FromUnixTimeSeconds(errors[0].Entry.Time).ToLocalTime():MMM d, h:mm tt}", errors.Count == 0 ? "ok" : "warn"));
+            Add(Alerting(s, 4));
         }
         catch (CcToolException e) { vitals.Add(("Monitoring hub", e.Message.StartsWith("The hub doesn't", StringComparison.Ordinal) ? "needs an update" : "not answering", "warn")); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidDataException) { vitals.Add(("Monitoring hub", "connection file unreadable", "warn")); }

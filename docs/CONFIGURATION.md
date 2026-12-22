@@ -91,6 +91,17 @@ Other alerts are built in:
 
 Alerts need a reading to persist before they fire. They never stop or unload a model.
 
+Your own rules, channels and maintenance windows are edited on the **Alerts** page, not in `settings.json`:
+
+| Item | Where |
+|---|---|
+| `alerting.json`, `incidents.json` | Data folder of the Hub, or of the desktop when there is no 6.0 Hub |
+| Channel secrets | Windows Credential Manager of the account that runs the rules, as `AIPulse:alert-channel:<id>`. On Linux, `alert-secrets.json`, readable only by that account |
+| AI Bridge token | Your Credential Manager, as `CommandCenter:aibridge:ai-pulse`. Command Center creates it |
+| `ExplainCriticalIncidents` | Explain new critical incidents automatically while the dashboard is open. Default off |
+
+`AIPULSE_ALERT_WEBHOOK` was used before 6.0. If an old rule needs it, 6.0 copies its address into a channel once. You can then remove the variable.
+
 ## Labs from scripts: local metrics and lab API
 
 Set **Settings → Local metrics and lab API port** (`MetricsPilotPort`), for example 18429, and restart AI Pulse. 0 turns it off.

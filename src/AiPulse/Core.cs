@@ -27,7 +27,10 @@ public sealed class AppSettings
     public AssistantSettings Assistant {get;set;}=new();
     public List<string> UsageRoots {get;set;}=[];
     public string? FleetConnectionFile {get;set;}
+    /// <summary>Rules saved before 6.0. They move into the alert engine at the next start.</summary>
     public List<AlertRule> AlertRules {get;set;}=[];
+    /// <summary>Send new critical incidents to AI Bridge for an explanation while the dashboard runs.</summary>
+    public bool ExplainCriticalIncidents {get;set;}
     public string SelectedHostId {get;set;}="";
     public bool FleetDashboard {get;set;}
     public bool Compact { get; set; } = true;

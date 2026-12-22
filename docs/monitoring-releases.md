@@ -1,5 +1,53 @@
 # Monitoring guide
 
+## 6.0.0 • Alerts that reach you
+
+![An open incident with its evidence, rules, channels and maintenance windows](images/v6/alerts-incident.png)
+
+The line under the incident count says where your rules run. With a 6.0 Hub they run in its service, so they work while AI Pulse is closed. With an older Hub, or without one, they run while AI Pulse is open or in the tray.
+
+### Build a rule
+
+![Rule builder with two groups](images/v6/rule-builder.png)
+
+1. Open **Alerts → Add rule**. Pick a template, or start with one condition.
+2. **+ AND condition** adds to a group: all of its conditions must hold. **+ OR group** adds an alternative: any one group is enough. The sentence below the groups reads the rule back to you.
+3. Each condition has its own duration. **is missing** means no reading arrived.
+4. Choose the severity and a host, or **Every host**. Each host gets its own incident.
+5. **Try on the last 24 hours** replays recorded minutes of the selected host. It uses minute averages, so shorter bursts can be missed. Host contact, crash counts and error counts can't be replayed.
+6. Choose how to be notified and save.
+
+| Setting | Meaning |
+|---|---|
+| Must be clear for | How long the problem must be gone before the incident ends. Stops short dips from ending and reopening it. |
+| Cooldown | The shortest time between two alerts of the same rule and host. If the problem is still there afterwards, you are told then. |
+| Notify when it recovers | Sent only if you were told about the problem. |
+
+Unknown readings neither start nor end an incident. If evaluation pauses for more than 20 seconds, for example during sleep, durations start again. The Hub waits a minute after its start before it calls a host missing.
+
+### Add a channel
+
+Open **Alerts → Add channel**, save it, then use **Send test**.
+
+| Channel | What you need |
+|---|---|
+| Email | Mail server, port (usually 587, STARTTLS), sender, recipients, and a user name and password if it asks for them. Gmail needs an app password. Port 465 is not supported. |
+| Discord | Channel settings → Integrations → Webhooks → Copy webhook URL |
+| Telegram | A bot token from @BotFather and your chat id. Send the bot one message first. |
+| Webhook | An HTTPS address that accepts JSON. Redirects are refused. |
+
+A failed message is tried up to five times over about 13 minutes. A refused address is not retried. Each channel sends at most 30 messages an hour; the rest wait. The incident shows the result for every channel. In-app messages appear only while AI Pulse is open. **JSONL file** writes to `exports` in the data folder of the program that runs the rules.
+
+A webhook receives `state` (`Firing` or `Recovered`), `severity`, `rule`, `host`, `title`, `summary`, `evidence`, `started_at`, `ended_at` and `incident`. Times are Unix seconds.
+
+### Plan maintenance
+
+**Add window** holds notifications for one host or all of them, once or on chosen weekdays. A weekly window may run past midnight. **Mute host 1 h** on an incident is the quick version. Incidents are still recorded. One that is still open when the window ends is reported then.
+
+### Find the cause
+
+Each incident lists what was happening in the 30 minutes before it, using the same evidence as **Investigate**. **Explain with AI** sends that evidence to [AI Bridge](https://github.com/nikhilgs817/ai-bridge) and saves the answer with the incident. Connect it once in Command Center: open AI Pulse and choose **Connect to AI Bridge**. An explanation is a suggestion. Check it against the evidence.
+
 ## 5.0.0 • Investigate a spike
 
 ![A GPU spike explained on the Investigate page](images/v5/investigate-spike.png)
@@ -56,8 +104,9 @@ AI Pulse adds four read-only tools to its Command Center connection. They ask th
 | `search_logs` | Matching log lines across hosts |
 | `trace` | One trace with every host's spans |
 | `hosts` | Monitored computers and their state |
+| `incidents` | Alert incidents, their evidence and likely cause, rules and active maintenance (6.0) |
 
-Command Center offers the same questions to Claude and other MCP clients as `monitoring_investigate`, `monitoring_logs`, `monitoring_trace` and `monitoring_hosts`. They only read, so Command Center does not ask for approval. This needs the Command Center version that lists them in its changelog. **Check** on AI Pulse's Control card shows hosts reporting and crashes in the last 24 hours.
+Command Center offers the same questions to Claude and other MCP clients as `monitoring_investigate`, `monitoring_logs`, `monitoring_trace`, `monitoring_hosts` and `monitoring_incidents`. They only read, so Command Center does not ask for approval. This needs Command Center 1.19 or later. **Check** on AI Pulse's Control card shows hosts reporting and crashes in the last 24 hours.
 
 ## 4.0.0 • Investigate a workload
 
@@ -81,6 +130,8 @@ Gold markers include observed model loads, unloads and evictions, changes of a l
 Use **Alerts → Mark event** to add a local deployment, crash, maintenance marker or note at the current time. Avoid secrets in labels. Instrumented services can export OTLP log events named `aipulse.crash`, `aipulse.agent.crashed`, `aipulse.deployment` or `aipulse.model.deployed` with an event timestamp, service name and optional model or agent attributes. The receiver keeps a short label. Cluster graphs use changes in deployment generation, container restart counters and reported CrashLoopBackOff states. A restart alone does not prove a crash. Events before collection began cannot be reconstructed.
 
 ### Configure a rule
+
+> Replaced in 6.0 by [the rule builder](#build-a-rule). Existing rules are kept.
 
 ![Collector health and rule controls](images/v4/alerts.png)
 

@@ -2,6 +2,22 @@
 
 Every release says why it exists, what changed and what it does not do. The table at the end of the [README](README.md#release-revision-history) is the short version. Dates are when the version reached the source. [GitHub Releases](https://github.com/nikhilgs817/AI_PULSE/releases) lists the published downloads.
 
+## 6.0.0 - 2026-12-22 - Alerts that reach you
+
+- **Why.** Custom alert rules ran only while the dashboard was open, watched one value each, and could reach you only through a pop-up, a file or one webhook set in an environment variable.
+- **Rules run in the Hub service.** They keep working when AI Pulse is closed. Without a Hub, the desktop app runs them, including in the tray.
+- **Visual rule builder.** Join conditions with AND and OR, each with its own duration. Choose a severity and one host or every host. Start from a template. **Try on the last 24 hours** counts how often the rule would have fired.
+- **More to watch.** Host contact, crashes in 5 minutes and error log lines in 5 minutes, beside every sensor.
+- **Channels.** Email, Discord, Telegram and webhook, with a test button, up to five attempts and a limit of 30 messages per channel and hour.
+- **Fewer repeats.** One incident per rule and host, a clear time that ignores short dips, and a cooldown between notifications. Maintenance windows, once or weekly, hold notifications. A problem that outlasts the cooldown or window is still reported.
+- **Incidents.** Each one records what was happening on the host. **Explain with AI** asks AI Bridge for the likely cause and next checks. It can run automatically for critical incidents and is off by default.
+- **Secrets.** Bot tokens, webhook addresses and mail passwords are kept in Windows Credential Manager, or in a file only the service account can read on Linux. They are never shown again.
+- **Command Center.** New read-only `incidents` tool, and an **Open incidents** reading after **Check**.
+- **Upgrade.** Existing rules are kept and move to the Hub once it runs 6.0. Upgrade dashboards, then the Hub. Host Agents from 5.0 work unchanged.
+- **Not done.** Nothing is stopped or changed for you. Email needs STARTTLS; port 465 is not supported. If the Hub computer is off, nobody is told. AI explanations need the dashboard open.
+
+[How to set up alerts](docs/monitoring-releases.md#600--alerts-that-reach-you)
+
 ## 5.0.0 - 2026-12-22 - Investigate a spike
 
 - **Why.** AI Pulse showed that the GPU was busy, but not what made it busy. You had to compare charts, sessions and log files by hand. The Hub and Host Agent could also stay silent for minutes after a restart.

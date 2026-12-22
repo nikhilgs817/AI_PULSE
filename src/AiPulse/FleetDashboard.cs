@@ -65,6 +65,26 @@ public sealed class FleetDashboard : IDisposable
         Ask(async(c,ct)=>await Read<List<HostLog>>(await c.PostAsJsonAsync("/fleet/v1/logs",query,ct),ct),()=>local.SearchLogs(query,cancellation).Select(e=>new HostLog(id,name,e)).ToList(),cancellation);
     internal Task<(List<HostSpan> Value,bool Cached)> Trace(string id,string name,Storage local,string trace,CancellationToken cancellation)=>
         Ask(async(c,ct)=>await Read<List<HostSpan>>(await c.GetAsync("/fleet/v1/trace/"+trace,ct),ct),()=>local.TraceSpans(trace,cancellation).Select(s=>new HostSpan(id,name,s)).ToList(),cancellation);
+    /// <summary>Null when the hub is older than 6.0 and has no alert engine.</summary>
+    internal async Task<AlertingView?> Alerting(CancellationToken ct)
+    {
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);timeout.CancelAfter(TimeSpan.FromSeconds(8));
+        using var response=await chartClient.GetAsync("/fleet/v1/alerting",timeout.Token).ConfigureAwait(false);
+        if(response.StatusCode==System.Net.HttpStatusCode.NotFound)return null;
+        response.EnsureSuccessStatusCode();return await response.Content.ReadFromJsonAsync<AlertingView>(timeout.Token).ConfigureAwait(false);
+    }
+    internal async Task<AlertingResult> ChangeAlerting(AlertingChange change,CancellationToken ct)
+    {
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);timeout.CancelAfter(TimeSpan.FromSeconds(45));
+        using var response=await chartClient.PostAsJsonAsync("/fleet/v1/alerting",change,timeout.Token).ConfigureAwait(false);
+        if(response.StatusCode==System.Net.HttpStatusCode.BadRequest)
+        {
+            using var doc=System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false));
+            throw new InvalidDataException(doc.RootElement.Str("error","The hub refused the change."));
+        }
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<AlertingResult>(timeout.Token).ConfigureAwait(false)??throw new HttpRequestException("Empty answer");
+    }
     string HostCacheFile=>Path.Combine(Paths.Root,"fleet-cache",J.Hash(connection.Url)[..16],"hosts.json");
     public MonitorService? SelectedMonitor {get{lock(gate)return monitors.GetValueOrDefault(SelectedHost);}}
     public void Start(){if(SelectedHost!="")EnsureMonitor(SelectedHost);task=Task.Run(Run);}

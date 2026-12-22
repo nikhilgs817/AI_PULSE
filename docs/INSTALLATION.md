@@ -6,11 +6,15 @@ This guide covers the 5.0.0 source version. Check the tag on [Releases](https://
 
 Take a verified backup, then update all dashboards, the Hub and each Host Agent, in that order. A 5.0 Host Agent sends log lines that an older Hub or dashboard rejects. A 5.0 dashboard works with an older Hub, but investigations then use only its local copy and cover one host.
 
+## Upgrading a fleet to 6.0
+
+Take a verified backup, then update all dashboards and the Hub. Host Agents from 5.0 need no change. Custom rules keep running in the dashboard until the Hub runs 6.0, then move there with their channels. The previous copy stays as `alerting.json.moved`.
+
 ## Upgrading a fleet to 4.0
 
 Keep the original pairing files and take a verified backup before upgrading. Update all dashboards first, then the Hub, then each Host Agent. The new operation event requires a 4.0 Hub and reader. A 3.x Hub can reject uploads containing it. Installing the desktop alone leaves the separate services untouched. Follow the [service upgrade instructions](CENTRAL-MONITORING.md#services-upgrades-and-removal) and reuse each existing configuration. Check **All hosts** for Live status and **Alerts** for collector heartbeats and recent incidents. Confirm the queue drains on each host. Existing records remain available. New event types start when their collectors upgrade.
 
-For standalone installations, update the desktop and keep the same data directory. Optional webhook delivery requires a configured environment variable. See the [4.0 guide](monitoring-releases.md).
+For standalone installations, update the desktop and keep the same data directory. See the [4.0 guide](monitoring-releases.md).
 
 ## Windows
 
