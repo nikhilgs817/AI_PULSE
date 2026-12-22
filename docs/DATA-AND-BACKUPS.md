@@ -15,6 +15,7 @@ Under that root, `data/pulse.db` contains history; `backups/` contains verified 
 - Raw hardware samples: 7 days.
 - Minute aggregates: configured retention, 7–365 days; default 90.
 - Requests, agent sessions and resolved alerts: same configured retention.
+- Dashboards: in `settings.json`, not in the database backup. Export them to keep a copy.
 - Incidents: the latest 500. Rules, channels and incidents are in `alerting.json` and `incidents.json` and are not part of the database backup. Copy them separately. Channel secrets must be entered again on a new computer.
 - Backup restore points: **3 daily + 4 weekly** by default, deduplicated where one archive serves both roles. The default archive budget is **512 MiB**. Settings lets you choose 1–14 daily points, 0–12 weekly points and 64–8192 MiB. Older points may be removed sooner to meet the budget. The newest verified backup is always retained, even when it alone is larger than the budget.
 

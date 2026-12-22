@@ -95,7 +95,8 @@ public static class FleetTests
                     viewer.DefaultRequestHeaders.Authorization=new("Bearer",await issue.Content.ReadAsStringAsync());
                     Check((await guest.GetStringAsync("/mobile")).Contains("Viewer key")&&(await guest.GetAsync("/mobile/data")).StatusCode==HttpStatusCode.Unauthorized,"Mobile shell contains no live readings without viewer credentials");
                     var mobile=await viewer.GetStringAsync("/mobile/data");
-                    Check(mobile.Contains("\"cpu\":25")&&!mobile.Contains("Readings")&&!mobile.Contains("fixture"),"Viewer receives live metrics without raw sensors");
+                    Check(mobile.Contains("\"cpu\":25")&&!mobile.Contains("Readings",StringComparison.OrdinalIgnoreCase)&&!mobile.Contains("fixture"),"Viewer receives live metrics without raw sensors");
+                    using(var parsed=System.Text.Json.JsonDocument.Parse(mobile)){var first=parsed.RootElement.GetProperty("hosts")[0];Check(parsed.RootElement.GetProperty("incidents").GetArrayLength()==0&&first.GetProperty("cpuTrend").GetArrayLength()==60&&first.TryGetProperty("gpuTemperature",out _)&&!first.TryGetProperty("id",out _),"Viewer data has incidents and one-hour trends but no host IDs");}
                     Check((await viewer.GetAsync("/fleet/v1/hosts")).StatusCode==HttpStatusCode.Unauthorized&&(await viewer.PostAsync("/fleet/v1/mobile/enable",null)).StatusCode==HttpStatusCode.Unauthorized,"Viewer cannot administer hosts or issue keys");
                     using var revokeMobile=await admin.PostAsync("/fleet/v1/mobile/revoke",null);
                     Check((await viewer.GetAsync("/mobile/data")).StatusCode==HttpStatusCode.Unauthorized,"Revocation blocks existing keys");

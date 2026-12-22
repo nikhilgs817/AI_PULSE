@@ -7,6 +7,7 @@ namespace AiPulse;
 public sealed partial class MainWindow
 {
     string scopeModel="",scopeAgent="";
+    bool EditingTiles=>page=="Dashboards"?editingDashboard:editingOverview;
     LabSessions.Lab? scopeLab;
     (long Start,long End)? focus;
     bool WorkloadFiltered=>scopeModel!=""||scopeAgent!="";

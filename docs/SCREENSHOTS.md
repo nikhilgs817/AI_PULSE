@@ -4,6 +4,12 @@
 
 These screenshots show the Windows desktop build and a mobile browser preview. Hardware values come from a test workstation. The examples use simulated hosts, models, account limits, token records, traffic, Drive content and cluster responses. The percentages and benchmark results are illustrative. Open any image at full size for details.
 
+## 7.0 dashboards
+
+![The AI workstation dashboard](images/v7/dashboard-workstation.png)
+
+[Light theme](images/v7/dashboard-workstation-light.png) · [Templates](images/v7/dashboard-templates.png) · [Editing](images/v7/dashboard-edit.png) · [Phone, dark](images/v7/mobile.png) · [Phone, light](images/v7/mobile-light.png) · [Usage instructions](monitoring-releases.md#700--dashboards-for-each-job)
+
 ## 6.0 alerts
 
 ![An open incident with its evidence](images/v6/alerts-incident.png)

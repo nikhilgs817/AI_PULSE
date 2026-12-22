@@ -363,6 +363,34 @@ public sealed partial class MainWindow
             await Click("Alerts");
             Check(this.GetVisualDescendants().OfType<Button>().Any(b=>Equals(b.Content,"+ Add rule")),"Custom rule editor available");
             await Shot("alerts");
+            // 7.0: templates, editing, reusable widgets, import, delete and undo.
+            await Click("Dashboards");
+            Check(DashboardFiles.Templates.All(t=>ButtonNamed("Template "+t.Name)!=null)&&ButtonNamed("Import dashboards")!=null,"The first visit offers every dashboard template and import");
+            await Shot("dashboard-templates");
+            var library=DashboardTiles(3600).Select(t=>t.Id).ToHashSet();
+            Check(DashboardFiles.Templates.SelectMany(t=>t.Widgets).All(w=>DashboardFiles.MetricId(w.Widget)!=""||library.Contains(w.Widget)),"Every template widget exists in the library");
+            foreach(var template in DashboardFiles.Templates){AddDashboard(DashboardFiles.Create(template,BoardNames));await Task.Delay(120);}
+            Check(Boards.Count==9&&!Shows("Unavailable widget"),"All templates open without a missing widget");
+            OpenDashboard(Boards[1].Id);await Task.Delay(300);
+            Check(Shows("Latest observed model requests")&&Shows("GPU memory"),"The Ollama dashboard shows its widgets");
+            var overviewBefore=localService.Settings.OverviewTileOrder.ToArray();
+            await Click("Edit layout");int before=ActiveBoard!.Widgets.Count;
+            await Click("Remove Models");Check(ActiveBoard!.Widgets.Count==before-1&&ActiveBoard.Widgets.All(w=>w.Widget!="models"),"A widget can be removed from a dashboard");
+            await Click("Undo");Check(ActiveBoard!.Widgets.Count==before&&ActiveBoard.Widgets.Any(w=>w.Widget=="models"),"Undo restores the removed widget");
+            await Click("Move GPU UTILIZATION earlier");Check(ActiveBoard!.Widgets.FindIndex(w=>w.Widget=="GPU UTILIZATION")==1,"Dashboard widgets can be reordered");
+            PutDashboard(ActiveBoard with{Widgets=[..ActiveBoard.Widgets,new("chart:cpu.load",2),new("metric:cpu.load")]});RenderBody();await Click("Done editing");
+            Check(Paths.Load().Dashboards[1].Widgets.Any(w=>w.Widget=="chart:cpu.load")&&localService.Settings.OverviewTileOrder.SequenceEqual(overviewBefore),"Dashboard edits are saved and leave Overview alone");
+            string exported=DashboardFiles.Export([ActiveBoard!],[]);
+            ImportDashboardText(exported);await Task.Delay(150);
+            Check(Boards.Count==10&&ActiveBoard!.Name=="Ollama inference (2)"&&Shows("Imported 1 dashboard."),"An exported dashboard imports as a new one");
+            ImportDashboardText("{}");await Task.Delay(100);Check(Boards.Count==10&&this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text?.StartsWith("Nothing was imported.")==true),"A wrong file changes nothing and says why");
+            DeleteDashboard(ActiveBoard!);await Task.Delay(100);Check(Boards.Count==9&&ButtonNamed("Undo delete dashboard")!=null,"Deleting a dashboard offers Undo");
+            await Click("Undo delete dashboard");Check(Boards.Count==10&&ActiveBoard!.Name=="Ollama inference (2)","Undo brings the dashboard back");DeleteDashboard(ActiveBoard!);
+            OpenDashboard(Boards[0].Id);Height=1250;await Task.Delay(900);await Shot("dashboard-workstation");
+            ThemeSwitch().IsChecked=true;await Task.Delay(500);await Shot("dashboard-workstation-light");ThemeSwitch().IsChecked=false;
+            OpenDashboard(Boards[4].Id);await Task.Delay(900);await Click("Edit layout");await Shot("dashboard-edit");await Click("Done editing");
+            for(int i=2;i<9;i++){OpenDashboard(Boards[i].Id);await Task.Delay(500);await Shot("dashboard-"+i);}
+            Boards.Clear();OpenDashboard("");Height=820;await Task.Delay(200);await Click("Alerts");
             // 5.0: a spike with one busy model, a load just before it, a crash, a log line and a linked trace.
             long spikeAt=J.Now/60*60-1500;
             for(int i=-20;i<=20;i++)

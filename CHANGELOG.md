@@ -2,6 +2,20 @@
 
 Every release says why it exists, what changed and what it does not do. The table at the end of the [README](README.md#release-revision-history) is the short version. Dates are when the version reached the source. [GitHub Releases](https://github.com/nikhilgs817/AI_PULSE/releases) lists the published downloads.
 
+## 7.0.0 - 2026-12-22 - Dashboards for each job
+
+- **Why.** There was one Overview for everything. Watching inference, agents, cost or a cluster meant rearranging it or moving between pages. The phone page showed five numbers and asked for a 64-character key.
+- **Named dashboards.** Keep up to 50, each with its own widgets, sizes and chart range. Overview keeps its own layout.
+- **Nine templates.** AI workstation, Ollama inference, vLLM inference, Kubernetes and K3s, GPU performance, Agent orchestration, Tokens and cost, Subscription usage, and Infrastructure health.
+- **Reusable widgets.** Everything on Overview, plus GPU memory, open incidents, vLLM servers, cluster summary, subscription usage, monitored computers, tokens by model, Claude Code cost and agent sessions. **Any reading** adds a value or graph for any sensor.
+- **Import and export.** One dashboard or all of them as JSON. A file holds layout only: no readings, computer names or credentials. Importing never replaces a dashboard you have.
+- **Phone view.** Open incidents, temperatures, GPU memory, loaded models, tokens today and one-hour graphs, in light and dark. A link signs the phone in. Reloading keeps you signed in until the tab closes.
+- **Upgrade.** Update dashboards, then the Hub. The new phone view needs a 7.0 Hub; everything else works with a 6.0 Hub. Host Agents from 5.0 work unchanged.
+- **Command Center.** No change is needed. Its AI Pulse tools read the same data as before.
+- **Not done.** Dashboards are stored on each desktop and do not sync. The phone view has a fixed layout and does not show your dashboards. Cluster and vLLM widgets need your own Prometheus or vLLM server.
+
+[How to use dashboards](docs/monitoring-releases.md#700--dashboards-for-each-job)
+
 ## 6.0.0 - 2026-12-22 - Alerts that reach you
 
 - **Why.** Custom alert rules ran only while the dashboard was open, watched one value each, and could reach you only through a pop-up, a file or one webhook set in an environment variable.

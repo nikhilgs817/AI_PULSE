@@ -136,7 +136,7 @@ public sealed partial class MainWindow
         if(localService.Settings.FleetConnectionFile!=null)
         {
             s.Children.Add(Text("Mobile dashboard · read-only access to all hosts",16,null,true));
-            var enable=Btn("Create 8-hour viewer key");
+            var enable=Btn("Create 8-hour phone link");
             var revoke=Btn("Revoke mobile access");
             async Task Mobile(bool create)
             {
@@ -152,13 +152,15 @@ public sealed partial class MainWindow
                         var close=Btn("Close");
                         var dialog=new Window{Title="AI Pulse · Mobile viewer",Width=490,SizeToContent=SizeToContent.Height,
                             WindowStartupLocation=WindowStartupLocation.CenterOwner,Content=new StackPanel{Margin=new Thickness(22),Spacing=12,Children={
-                                Text("Use a trusted HTTPS connection from your phone. This key replaces any prior key and expires after 8 hours or a hub restart.",13),
-                                new TextBox{Text=connection.Url.TrimEnd('/')+"/mobile",IsReadOnly=true},
-                                new TextBox{Text=key,IsReadOnly=true},close}}};
+                                Text("Send this link to your own phone and open it. Anyone with the link can read your monitoring until it expires, in 8 hours or when the hub restarts. A new link replaces the old one.",13),
+                                Label(new TextBox{Text=connection.Url.TrimEnd('/')+"/mobile#key="+key,IsReadOnly=true,TextWrapping=Avalonia.Media.TextWrapping.Wrap},"Phone link"),
+                                Text("The phone must reach this address. If it does not know the computer's name, use its IP address instead. The certificate is private, so the browser warns once.",12,"#8ba0bd"),
+                                Text("Or open the address and type the key",12,"#8ba0bd"),
+                                Label(new TextBox{Text=key,IsReadOnly=true},"Viewer key"),close}}};
                         close.Click+=(_,_)=>dialog.Close();
                         await dialog.ShowDialog(this);
                     }
-                    fleetNotice=create?"Viewer key created. Revoke it here when done.":"Mobile access revoked.";
+                    fleetNotice=create?"Phone link created. Revoke it here when done.":"Mobile access revoked.";
                 }
                 catch(Exception){fleetNotice="Could not change mobile access. Check the hub connection and version.";}
                 RenderBody();

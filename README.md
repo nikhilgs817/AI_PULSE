@@ -8,6 +8,10 @@ AI Pulse is a dark Windows and Ubuntu application for people running local AI. P
 
 ## Monitoring releases
 
+**7.0.0** adds named dashboards. Start from one of nine templates, add any reading, and share the layout as a JSON file. The phone view now shows incidents, temperatures, models and one-hour graphs. [How to use dashboards](docs/monitoring-releases.md#700--dashboards-for-each-job).
+
+![The AI workstation dashboard](docs/images/v7/dashboard-workstation.png)
+
 **6.0.0** adds alerts that keep working while AI Pulse is closed. Build rules with AND and OR, get them by email, Discord, Telegram or webhook, and see what was happening when each incident began. [How to set up alerts](docs/monitoring-releases.md#600--alerts-that-reach-you).
 
 ![An open incident with its evidence, rules, channels and maintenance windows](docs/images/v6/alerts-incident.png)
@@ -56,6 +60,7 @@ The SignPath Foundation application has been submitted; acceptance and signed do
 
 - **Keep only critical readings visible.** The standalone 560 × 142 horizontal and 260 × 256 vertical widgets have a loaded-model dropdown; fleet mode adds a 28-pixel host-selector row. Open it to see every model, host, state, memory and last observed decode rate; large lists scroll within a bounded panel.
 - **See activity at a glance.** Overview combines utilization, capacity, temperatures, model/session activity, daily token splits, app resources and monitoring health, with shared trend ranges.
+- **Build a dashboard for each job.** Nine templates, reusable widgets and JSON import and export.
 - **Hear about problems.** Rules run in the Hub service and notify you by email, Discord, Telegram, webhook or in the app, with maintenance windows and cooldowns.
 - **Watch Wi-Fi traffic.** Select an adapter and see actual download/upload Mbps, link speed and dated traffic graphs.
 - **Watch the machine.** GPU load and memory, CPU load, physical RAM, network transfer, disk capacity, process usage and exposed temperature/power/fan/clock sensors.
@@ -154,6 +159,7 @@ This table follows source revisions, including previews. [GitHub Releases](https
 
 | Version | What changed |
 |---|---|
+| [7.0.0](docs/monitoring-releases.md#700--dashboards-for-each-job) | Named dashboards with nine templates, reusable widgets, any reading as a value or graph, and JSON import and export. Phone view with incidents, temperatures, models, tokens and one-hour graphs. |
 | [6.0.0](docs/monitoring-releases.md#600--alerts-that-reach-you) | Alert engine in the Hub service. Visual rule builder with AND, OR, durations and severity. Email, Discord, Telegram and webhook channels with retries. Incidents with evidence, recovery, cooldowns and maintenance windows. Likely cause through AI Bridge. Read-only `incidents` tool for Command Center. |
 | [5.0.0](docs/monitoring-releases.md#500--investigate-a-spike) | Investigate page with spike detection, workload attribution, synchronized graphs and a saved report. Per-model and per-app memory and CPU history. Searchable logs with Ollama failures, Windows crash records and opt-in OTLP log lines. Traces and log search across hosts through the Hub. The Hub and Agent answer right after a restart: large histories are checked in the background, and the Hub is reached over IPv4 first. Read-only `investigate`, `search_logs`, `trace` and `hosts` tools for Command Center and AI agents. |
 | [4.0.0](docs/monitoring-releases.md#400--investigate-a-workload) | Workload and lab filters, linked zoom, collector watchdog with separate idle, disabled and stale states, incident history, lifecycle markers and duration-based alerts with recovery routing. Bounds session heartbeats to observation time on shared filesystems. Includes the intervening Command Center subscription integration and selectable Gemini, Claude and ChatGPT meters. |
