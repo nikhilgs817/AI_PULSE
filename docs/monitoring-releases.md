@@ -106,7 +106,7 @@ AI Pulse adds four read-only tools to its Command Center connection. They ask th
 | `hosts` | Monitored computers and their state |
 | `incidents` | Alert incidents, their evidence and likely cause, rules and active maintenance (6.0) |
 
-Command Center offers the same questions to Claude and other MCP clients as `monitoring_investigate`, `monitoring_logs`, `monitoring_trace`, `monitoring_hosts` and `monitoring_incidents`. They only read, so Command Center does not ask for approval. This needs Command Center 1.19 or later. **Check** on AI Pulse's Control card shows hosts reporting and crashes in the last 24 hours.
+Command Center offers the same questions to Claude and other MCP clients as `monitoring_investigate`, `monitoring_logs`, `monitoring_trace`, `monitoring_hosts` and `monitoring_incidents`. They only read, so Command Center does not ask for approval. This needs Command Center 1.20 or later. **Check** on AI Pulse's Control card shows hosts reporting and crashes in the last 24 hours.
 
 ## 4.0.0 • Investigate a workload
 
