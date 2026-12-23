@@ -1,25 +1,37 @@
 const host = 'com.aipulse.gemini';
 let busy = false;
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// Tabs this extension opened and has not closed yet. Session storage survives a
+// stopped worker but not a browser restart, so a stale ID never hits your own tab.
+async function opened() { return (await chrome.storage.session.get({tabs:[]})).tabs; }
+
+async function closeTab(id) {
+  for (let i=0; i<3; i++) {
+    try { await chrome.tabs.remove(id); break; }
+    catch (error) {
+      if (/No tab with id/i.test(error.message)) break;
+      if (i === 2) return; // still listed, so the next run tries again
+      await wait(500);
+    }
+  }
+  await chrome.storage.session.set({tabs:(await opened()).filter(tab => tab !== id)});
+}
+
 async function readPage(url, request) {
   let id;
-  let retain = false;
-  const preserve = info => { if (info.tabId === id) retain = true; };
   try {
-    const tab = await chrome.tabs.create({url,active:false});
-    id = tab.id;
-    chrome.tabs.onActivated.addListener(preserve);
-    for (let i=0; i<20 && !retain; i++) {
-      await new Promise(resolve => setTimeout(resolve,1000));
-      const data = await chrome.tabs.sendMessage(id,request).catch(()=>null);
+    id = (await chrome.tabs.create({url,active:false})).id;
+    await chrome.storage.session.set({tabs:[...await opened(), id]});
+    for (let i=0; i<20; i++) {
+      await wait(1000);
+      // A page that never answers must not stall the run before the tab is closed.
+      const data = await Promise.race([chrome.tabs.sendMessage(id,request).catch(()=>null), wait(2000).then(()=>null)]);
       if (data) return data;
     }
     return null;
   } finally {
-    chrome.tabs.onActivated.removeListener(preserve);
-    if (id !== undefined && !retain) {
-      const tab = await chrome.tabs.get(id).catch(() => null);
-      if (tab && !tab.active && !tab.pinned) await chrome.tabs.remove(id).catch(() => {});
-    }
+    if (id !== undefined) await closeTab(id);
   }
 }
 
@@ -27,6 +39,7 @@ async function check() {
   if (busy) return;
   busy = true;
   try {
+    for (const id of await opened()) await closeTab(id);
     const ready = await chrome.runtime.sendNativeMessage(host,{check:true});
     if (!ready.enabled) throw new Error('Disabled');
     if (!(await chrome.windows.getAll({windowTypes:['normal']})).length) return;

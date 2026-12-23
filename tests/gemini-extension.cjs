@@ -16,29 +16,32 @@ assert.equal(context.meters('Current usage only'),'');
 const us = 'Updated just now Current usage 0% used Resets at 9:39 PM Weekly limit Resets Dec 24 at 8:39 AM 1% used';
 assert.equal(context.meters(us), us.replace('Resets Dec 24 at 8:39 AM 1% used','1% used Resets Dec 24 at 8:39 AM'));
 assert.equal(context.meters(panel.replace('5% used','')),'');
-async function check(enabled, activate, data) {
+async function check(enabled, activate, data, {hang=false, leftover=[]} = {}) {
   const sent = [], removed = [];
-  let activated;
+  let stored = [...leftover];
   const chrome = {
     runtime:{onInstalled:event,onStartup:event,sendNativeMessage:async (_,m)=>{sent.push(m);return {enabled,ok:!!m.limits};}},
     action:{onClicked:event,setBadgeText(){},setTitle(){}},alarms:{onAlarm:event},
     windows:{getAll:async()=>[{}]},
+    storage:{session:{get:async()=>({tabs:stored}),set:async v=>{stored=v.tabs;}}},
     tabs:{
       create:async options=>{assert.equal(options.active,false);return {id:6};},
-      onActivated:{addListener(f){activated=f;},removeListener(){}},
-      sendMessage:async()=>{if(activate)activated({tabId:6});return data;},
-      get:async()=>({active:false}),remove:async id=>removed.push(id)
+      sendMessage:()=>hang?new Promise(()=>{}):Promise.resolve(data),
+      get:async()=>({active:activate}),remove:async id=>removed.push(id)
     }
   };
-  const worker={chrome,setTimeout:resolve=>resolve()};
+  // The 2 s reply timeout only fires when the page never answers.
+  const worker={chrome,setTimeout:(resolve,ms)=>ms===2000?setImmediate(resolve):resolve()};
   vm.runInNewContext(fs.readFileSync(root+'worker.js','utf8'),worker);
   await worker.check();
-  assert.deepEqual(removed,enabled&&!activate?[6]:[]);
+  assert.deepEqual(removed,[...leftover,...(enabled?[6]:[])]);
+  assert.deepEqual([...stored],[]);
   assert.equal(sent.length,enabled?2:1);
-  if(enabled)assert.equal(sent[1].limits,data);
+  if(enabled)assert.equal(sent[1].limits,hang?'':data);
 }
-Promise.all([check(true,false,panel),check(true,true,panel),check(false,false,panel),check(true,false,'')])
-  .then(()=>console.log('PASS Gemini extension identity, extraction, polling, missing data, disabled setting and tab ownership'));
+Promise.all([check(true,false,panel),check(true,true,panel),check(false,false,panel),check(true,false,''),
+  check(true,false,panel,{hang:true}),check(true,false,panel,{leftover:[3]})])
+  .then(()=>console.log('PASS Gemini extension identity, extraction, polling, missing data, disabled setting and tab cleanup'));
 
 vm.runInNewContext(fs.readFileSync(root+'claude.js','utf8'),context);
 const now=new Date(2026,11,20,20,12);
