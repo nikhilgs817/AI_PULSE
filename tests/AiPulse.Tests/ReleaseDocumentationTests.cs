@@ -9,7 +9,7 @@ public sealed class ReleaseDocumentationTests
     static readonly string Root=FindRoot();
     static string FindRoot()
     {
-        for(var d=new DirectoryInfo(AppContext.BaseDirectory);d!=null;d=d.Parent)if(File.Exists(Path.Combine(d.FullName,"installhub.json")))return d.FullName;
+        for(var d=new DirectoryInfo(AppContext.BaseDirectory);d!=null;d=d.Parent)if(File.Exists(Path.Combine(d.FullName,"commandcenter.json")))return d.FullName;
         throw new DirectoryNotFoundException("Repository root");
     }
     static string Read(string file)=>File.ReadAllText(Path.Combine(Root,file)).ReplaceLineEndings("\n");
