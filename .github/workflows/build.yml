@@ -255,6 +255,8 @@ jobs:
         run: |
           build/linux-x64/AiPulse --self-test --data-dir build/self-test
           cat build/self-test/self-test-results.txt
+      - name: Test the browser limits extension
+        run: node tests/gemini-extension.cjs
       - name: Run unit tests
         run: dotnet test tests/AiPulse.Tests/AiPulse.Tests.csproj -c Release --logger "console;verbosity=normal"
       - name: Verify multi-host transport and boot service

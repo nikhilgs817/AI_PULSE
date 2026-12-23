@@ -2,6 +2,10 @@
 
 Every release says why it exists, what changed and what it does not do. The table at the end of the [README](README.md#release-revision-history) is the short version. Dates are when the version reached the source. [GitHub Releases](https://github.com/nikhilgs817/AI_PULSE/releases) lists the published downloads.
 
+## Unreleased
+
+- **The limits extension closes every tab it opens.** Before, a tab stayed open if you looked at it, and one could be left behind when Chrome stopped the extension or a page never answered. Load the extension again in `chrome://extensions` to get this; it now also uses the storage permission, to remember which tabs are its own.
+
 ## 7.1.0 - 2026-12-22 - Hub backups you can use
 
 - **Why.** The Hub made backups, but there was no supported way back. Host Agents delete what they have delivered, so putting an older Hub history back would have left a silent gap. The backups also sat on the same drive as the history, and changing them meant editing a protected file.
