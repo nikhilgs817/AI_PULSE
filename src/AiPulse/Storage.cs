@@ -95,6 +95,8 @@ public sealed partial class Storage : IDisposable
     }
     void Execute(string sql,params object?[] values) {using var c=Command(sql,values);c.ExecuteNonQuery();}
     object? Scalar(string sql,params object?[] values) {using var c=Command(sql,values);return c.ExecuteScalar();}
+    /// <summary>For demo data that is deleted on closing: don't wait for the disk after every write.</summary>
+    internal void Throwaway(){lock(gate)Execute("PRAGMA synchronous=OFF");}
     public void Sample(long time,IEnumerable<Reading> readings)
     {
         var rows=readings.ToList();

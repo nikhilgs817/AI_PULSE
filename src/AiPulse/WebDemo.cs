@@ -29,7 +29,7 @@ internal sealed class DemoSource : WebSource
     readonly CancellationTokenSource stop=new();
     readonly long origin=J.Now;
     readonly AppSettings settings=new(){OllamaUrl="http://127.0.0.1:11434",DailyTokenBudget=6_000_000,DailyCostBudgetUsd=10,TemperatureWarning=90,VllmEndpoints=[]};
-    Task? loop;
+    Task? loop,older;
     internal override string Mode=>"demo";
     internal override AppSettings Settings=>settings;
     internal override string DefaultHost=>"workstation";
@@ -105,8 +105,15 @@ internal sealed class DemoSource : WebSource
     internal override Task<string> ChangeAlerting(AlertingChange change,CancellationToken ct)=>change.Op=="test"?Task.FromResult("Demo mode doesn't send messages. The channel is set up correctly."):alerts.Apply(change,ct);
     internal override void Start()
     {
-        foreach(var m in Machines)Seed(stores[m.Id]=new(Path.Combine(Paths.Root,"demo",m.Id,"pulse.db")),m);
+        foreach(var m in Machines){var db=stores[m.Id]=new(Path.Combine(Paths.Root,"demo",m.Id,"pulse.db"));db.Throwaway();}
+        Parallel.ForEach(Machines,m=>Seed(stores[m.Id],m));
         SeedAlerts();SeedLabs();
+        // The month before the last day fills in behind the open window, newest first.
+        older=Task.Run(()=>
+        {
+            try{for(long t=-1450;t>=-30*1440&&!stop.IsCancellationRequested;t-=10)foreach(var m in Machines)Sample(m,t);}
+            catch(Exception e){Paths.Log("demo-history",e);}
+        });
         loop=Task.Run(async()=>
         {
             while(!stop.IsCancellationRequested)
@@ -122,10 +129,11 @@ internal sealed class DemoSource : WebSource
             }
         });
     }
+    void Sample(Machine m,long minute){if(Off(m,minute))return;long at=origin+minute*60;stores[m.Id].Sample(at,[..Readings(m,at),..Storage.WorkloadReadings(Models(m,at),Apps(m,at))]);}
     void Seed(Storage db,Machine m)
     {
-        // One reading a minute for a day, then one every ten minutes for the month before it.
-        for(long t=-30*1440;t<0;t+=t<-1440?10:1)if(!Off(m,t)){long at=origin+t*60;db.Sample(at,[..Readings(m,at),..Storage.WorkloadReadings(Models(m,at),Apps(m,at))]);}
+        // One reading a minute for six hours, then one every two minutes for the rest of the day.
+        for(long t=-1440;t<0;t+=t<-360?2:1)Sample(m,t);
         if(m.Id!="workstation"){Seed(db,"Ollama",m.Id=="mini-server"?Small:Coder,"digest-writer",m,60_000,14);return;}
         Seed(db,"Claude Code","claude-sonnet-5-5","planner",m,1_840_000,60);Seed(db,"Claude Code","claude-haiku-5-5","docs-writer",m,120_000,20);Seed(db,"Codex","gpt-5.2-codex","reviewer",m,920_000,34);Seed(db,"Ollama",Coder,"planner",m,610_000,26);
         long now=origin;
@@ -193,5 +201,5 @@ internal sealed class DemoSource : WebSource
         }
         var d=Add(null,root,123);Add(d,"Backups",64);Add(d,"datasets",59,"Training data");return d;
     }
-    public override void Dispose(){stop.Cancel();try{loop?.Wait(4000);}catch(AggregateException){}alerts.Dispose();foreach(var s in stores.Values)s.Dispose();}
+    public override void Dispose(){stop.Cancel();try{Task.WaitAll([.. new[]{loop,older}.OfType<Task>()],4000);}catch(AggregateException){}alerts.Dispose();foreach(var s in stores.Values)s.Dispose();}
 }
