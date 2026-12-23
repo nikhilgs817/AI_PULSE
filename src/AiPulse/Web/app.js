@@ -1,0 +1,220 @@
+'use strict';
+// Puts the pages on the screen, keeps them up to date without losing focus or typed text, and carries out the buttons.
+/** Changes the old markup into the new one, piece by piece, so typing, focus, scrolling and running movements survive. */
+function morph(a, b) {
+  const old = [...a.childNodes], now = [...b.childNodes];
+  now.forEach((y, i) => {
+    const x = old[i]; if (!x) return a.append(y);
+    if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName || (x.id || '') !== (y.id || '')) return a.replaceChild(y, x);
+    if (x.nodeType !== 1) { if (x.data !== y.data) x.data = y.data; return; }
+    if (y.dataset.own || y.classList.contains('lens')) return;
+    for (const q of [...x.attributes]) if (!y.hasAttribute(q.name) && !(q.name === 'open' && x.nodeName === 'DETAILS')) x.removeAttribute(q.name);
+    for (const q of y.attributes) if (x.getAttribute(q.name) !== q.value) x.setAttribute(q.name, q.value);
+    morph(x, y);
+    if (x !== document.activeElement && y.dataset.bind) { if (y.type === 'checkbox') x.checked = y.checked; else if (x.value !== y.value) x.value = y.value; }
+  });
+  for (const x of old.slice(now.length)) x.remove();
+}
+const swap = (e, html) => { const t = document.createElement(e.nodeName); t.innerHTML = html; morph(e, t); };
+
+let shown = '', entered = 0, holding = null, ht;
+function draw(enter) {
+  if (holding) return; root.dataset.t = S.theme; root.dataset.p = S.pal; root.classList.toggle('stale', S.lost);
+  const foc = document.activeElement?.id, sel = document.activeElement?.selectionStart, html = shell();
+  if (enter) { entered = Date.now(); first = true; setTimeout(() => { first = false; id('page')?.classList.remove('enter'); }, 1300); }
+  if (enter || html !== shown) { if (enter && id('page')) id('page').innerHTML = ''; shown = html; swap(id('ui'), html); if (enter) $('main')?.scrollTo(0, 0); }
+  if (Date.now() - entered < 1200) id('page')?.classList.add('enter');
+  for (const x of $$('.pills')) { const l = x.querySelector('.lens'), c = x.querySelector('[aria-pressed=true]'); if (l) { l.style.opacity = c ? 1 : 0; if (c) { l.style.transform = `translateX(${c.offsetLeft}px)`; l.style.width = c.offsetWidth + 'px'; } } }
+  pop(); if (N?.v) { paint(); marks(); } refocus(foc, sel); watch(); small();
+}
+function refocus(f, sel) { const e = f && id(f); if (e && e !== document.activeElement) { e.focus({ preventScroll: true }); if (sel != null) try { e.setSelectionRange(sel, sel); } catch {} } }
+function shell() {
+  if (!N) return `<div class="shell"><main style="grid-column:1/-1"><div id="page" style="min-height:100%;display:grid">${S.lost || S.fault ? `<section class="pane"><div class="empty">${heart(false)}<h2>${S.lost ? 'AI Pulse is closed' : 'AI Pulse could not read your computer'}</h2><p>${esc(S.fault || 'Open it again from the folder where you unpacked it. This page comes back by itself.')}</p></div></section>` : skeleton()}</div></main></div>`;
+  if (S.compact && !pip) return `<div class="desk">${mini()}</div>`;
+  if (!N.v) return `<div class="shell"><main style="grid-column:1/-1"><div id="page" style="min-height:100%;display:grid"><section class="pane"><div class="empty">${heart(false)}<h2>No computer yet</h2><p>${esc(N.note)}</p></div></section></div></main></div>`;
+  const n = N.open.length, h = H(), hosts = [...(N.hosts.length > 1 ? [{ id: 'all', name: 'All' }] : []), ...N.hosts], cur = all() ? 'all' : one(), hosted = !['settings', 'automation'].includes(S.page);
+  const note = S.lost ? `${dot('bad', 'AI Pulse is closed')}<span class="grow">These are the last readings, from ${clock(N.now)}. Open AI Pulse again and this page comes back.</span>` : hosted && !all() && !N.fresh ? `${dot(h.state === 'live' ? 'warn' : 'off', h.state === 'live' ? 'No new readings' : h.name + ' is off')}<span class="grow">${N.at ? `Last seen ${ago(N.at).toLowerCase()}. ` : ''}You see what was recorded before.${N.note ? ' ' + esc(N.note) : ''}</span>` : N.note ? `${dot('warn', 'Good to know')}<span class="grow">${esc(N.note)}</span>` : '';
+  return `<div class="shell ${S.thin ? 'thin' : ''}"><header class="pane"><div class="brand">${heart(N.v.gpu > 50)}<span>AI Pulse</span></div>${N.mode === 'demo' ? '<span class="word demo">Demo data</span>' : N.locked ? '<span class="word demo">New look</span>' : ''}<select class="sel phone" id="hostsel" aria-label="Computer">${hosts.map(x => `<option value="${esc(x.id)}" ${x.id === cur ? 'selected' : ''}>${esc(x.id === 'all' ? 'All computers' : x.name)}</option>`).join('')}</select><canvas class="ecg" id="ecg" data-own="1" role="img" aria-label="Heartbeat of the GPU" title="The heartbeat runs faster and taller when the GPU works harder"></canvas><span class="live" id="ecgt" data-own="1"></span>${N.test?.running || N.lab ? `<button class="word" ${go('set', N.lab ? 'ag:labs' : 'ag:test')} data-page="agents">${EQ}${N.lab ? 'Recording a lab' : 'Test running'}</button>` : ''}<button class="ico" id="b-ask" aria-label="Ask Pulse" title="Ask Pulse" ${go('sheet', 'chat')}>${I.ask}</button><button class="ico" id="b-theme" aria-label="${S.theme === 'dark' ? 'Light' : 'Dark'} colours" title="Light or dark" ${go('theme')}>${S.theme === 'dark' ? I.sun : I.moon}</button><button class="ico cpt" id="b-small" aria-label="Small window" title="Small window that stays on top" ${go('compact')}>${I.small}</button></header>
+  <nav class="pane rail" aria-label="Pages"><ul>${NAV().map(([k, t]) => { const c = k === 'alerts' ? n : k === 'automation' ? N.waiting : 0; return `<li><button class="it ${S.page === k ? 'sel2' : ''}" id="n-${k}" title="${t}" ${S.page === k ? 'aria-current="page"' : ''} ${go('page', k)}>${I[k]}<span class="grow">${t}</span>${c ? `<span class="cnt" aria-label="${c} open">${c}</span>` : ''}</button></li>`; }).join('')}</ul>${hosts.length > 1 ? `<h2>Computers</h2><ul class="hosts">${hosts.map(x => { const c = N.open.some(i => i.hostId === x.id) ? 'bad' : x.id === 'all' ? 'off' : hostDot(x); return `<li><button class="it ${cur === x.id ? 'sel2' : ''}" id="hs-${esc(x.id)}" title="${esc(x.name)}" aria-pressed="${cur === x.id}" ${go('host', x.id)}><i class="st ${c}" ${x.id === 'all' ? 'style="border-radius:3px"' : ''}></i><span class="grow">${esc(x.name)}</span></button></li>`; }).join('')}</ul>` : ''}<span class="grow more"></span><button class="it fold more" id="fold" ${go('thin')} aria-label="${S.thin ? 'Open the menu' : 'Fold the menu'}">${I.fold}<span>Fold</span></button></nav>
+  <main tabindex="-1">${note ? `<div class="pane lost">${note}</div>` : ''}<div id="page" style="min-height:100%;display:grid">${P[S.page]()}</div></main></div>`;
+}
+let sheetShown = '';
+function pop() {
+  let h = '';
+  if (S.menu) h += `<div class="menu" role="menu" style="left:${S.menu.x}px;top:${S.menu.y}px;transform-origin:30px 0">${[['-1', 'Overview'], ...BOARDS().map((b, i) => [i, b.n])].map(([v, t]) => `<button role="menuitem" id="mb${v}" ${String(S.board ?? -1) === String(v) ? 'aria-current="true"' : ''} ${go('board', v)}>${esc(t)}</button>`).join('')}<button role="menuitem" id="mbn" ${go('newboard')}>+ New board</button><label role="menuitem" class="filepick" tabindex="0">Open a board file<input type="file" id="boardin" accept=".json,application/json"></label>${(ask('boards', 300).data?.old || []).filter(o => !BOARDS().some(b => b.n === o.name)).map((o, i) => `<button role="menuitem" id="mbo${i}" ${go('oldboard', o.name)}>Bring over “${esc(o.name)}”</button>`).join('')}</div>`;
+  if (S.sheet) { const [t, b] = SHEET[S.sheet](), wide = ['report', 'trace', 'rule'].includes(S.sheet); h += `<div class="sheet ${wide ? 'broad' : ''}" id="sheet-${S.sheet}" role="dialog" aria-label="${t}" ${S.sheet === 'chat' ? 'style="height:calc(100% - 28px)"' : ''}><div class="hd"><h2 class="cut">${t}</h2><button class="ico" id="shut" aria-label="Close" ${go('shut')}>${I.x}</button></div>${b}</div>`; }
+  if (S.toast) h += `<div class="toast" id="toast"><span>${esc(S.toast[0])}</span>${S.toast[1] ? `<button id="undo" ${go('undo')}>${S.toast[2] || 'Undo'}</button>` : ''}</div>`;
+  if (h !== sheetShown) { sheetShown = h; swap(id('pop'), h); }
+  if (S.sheetNew) { S.sheetNew = false; $('.sheet')?.classList.add('in'); }
+}
+let tt; const toast = (t, undo, word) => { S.toast = [t, undo, word]; id('say').textContent = t; clearTimeout(tt); tt = setTimeout(() => { S.toast = null; pop(); }, undo ? 7000 : 4500); pop(); };
+let opener = null; const open = s => { opener = document.activeElement?.id; S.sheet = s; S.sheetNew = true; draw(); (id('cq') || id('shut'))?.focus(); };
+let sizer, sized; function watch() { const l = id('lanes'); if (l === sized) return; sizer?.disconnect(); sized = l; if (!l) return; sizer = new ResizeObserver(() => { paint(); marks(); }); sizer.observe(l); }
+/** Asks the app to do something, says what came of it, and shows the reason when it can't. */
+async function doIt(name, body, done) { try { const r = await act(name, body); if (done !== false) toast(typeof done === 'string' ? done : r.text); draw(); return r; } catch (e) { toast(e.message); draw(); return null; } }
+
+// ---------- the small window that stays on top ----------
+let pip = null;
+function small() { if (!pip) return; const r = pip.document.body.firstElementChild; r.dataset.t = S.theme; r.dataset.p = S.pal; swap(r, N?.v ? mini() : ''); }
+async function compact() {
+  if (pip) return pip.close(); if (S.compact) { S.compact = false; return draw(true); }
+  if (!window.documentPictureInPicture) { S.compact = true; return draw(true); }
+  try {
+    pip = await documentPictureInPicture.requestWindow({ width: S.mv ? 300 : 620, height: S.mv ? 520 : 320 }); const d = pip.document; d.title = 'AI Pulse'; d.body.className = 'pip';
+    for (const f of ['app', 'pulse']) { const l = d.createElement('link'); l.rel = 'stylesheet'; l.href = location.origin + `/${f}.css`; d.head.append(l); }
+    const svg = $('body>svg').cloneNode(true), r = d.createElement('div'); r.className = 'app'; d.body.append(r, svg); d.addEventListener('click', press1); pip.addEventListener('pagehide', () => { pip = null; draw(); }); draw();
+  } catch { pip = null; S.compact = true; draw(true); }
+}
+
+// ---------- what the buttons do ----------
+const visit = pg => { const same = S.page === pg; S.page = pg; S.q = ''; S.sheet = null; S.edit = false; S.f = {}; S.models = null; S.tested = null; S.sched = null; if (!same) S.keep = {}; if (location.hash.slice(1) !== pg) location.hash = pg; draw(true); $('.rail [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); };
+const saveBoards = () => act('boards', { boards: S.boards }).catch(e => toast(e.message));
+const uid = () => crypto.randomUUID().replaceAll('-', ''), alertsNow = () => ask(`alerts?host=${enc(one())}`, 5).data;
+const change = (c, done) => doIt('alert', { change: c }, done);
+const report = async r => { if (r?.file) { S.report = r.file; open('report'); } };
+const fit = t => { const a = nowS() - t; return RANGES.find(r => r[0] >= S.range && a <= r[0])?.[0] || RANGES.find(r => a <= r[0])?.[0] || 2592000; };
+const local = t => { const d = new Date(t * 1000 - new Date().getTimezoneOffset() * 6e4); return d.toISOString().slice(0, 16); }, hhmm = m => `${String(m / 60 | 0).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`, mins = s => { const [h, m] = (s || '0:0').split(':').map(Number); return h * 60 + m; };
+const A = {
+  page: visit, again: u => { const c = known.get(u); if (c) c.at = 0; draw(); },
+  host: k => { S.host = k; save('host', k); S.at = null; S.focus = null; S.model = S.agent = S.src = ''; S.keep = {}; known.clear(); if (k === 'all' && !['overview', 'settings', 'automation', 'usage'].includes(S.page)) S.page = 'overview'; tick(); draw(true); },
+  set: (v, b) => { const i = v.indexOf(':'), k = v.slice(0, i), x = v.slice(i + 1); S[k] = k === 'range' ? +x : x; if (['range', 'period'].includes(k)) save(k, x); if (k === 'pal') save('palette', x); if (k === 'sto') S.path = []; if (['hw', 'ag'].includes(k)) S.q = ''; if (k === 'range' && S.focus && nowS() - S.focus.t > S.range) S.focus = null; S.at = null; if (b?.dataset.page) return visit(b.dataset.page); draw(); },
+  theme: () => { S.theme = S.theme === 'dark' ? 'light' : 'dark'; save('theme', S.theme); draw(); }, thin: () => { S.thin = !S.thin; save('thin', S.thin ? '1' : ''); draw(); }, compact, mv: () => { S.mv = !S.mv; save('tall', S.mv ? '1' : ''); try { pip?.resizeTo(S.mv ? 320 : 640, S.mv ? 560 : 360); } catch {} draw(); }, mo: () => { S.mo = !S.mo; draw(); },
+  sheet: open, shut: () => { S.sheet = null; draw(); id(opener)?.focus(); }, undo: () => { const u = S.toast?.[1]; S.toast = null; u?.(); draw(); },
+  // history
+  why: v => { const [t, h] = [+v.slice(0, v.indexOf(':')), v.slice(v.indexOf(':') + 1)]; if (h !== one()) { S.host = h; save('host', h); known.clear(); tick(); } S.range = fit(t); S.focus = { t: t, metric: '', start: t - 120, end: t + 120 }; visit('history'); },
+  spike: v => { const [t, metric, start, end] = JSON.parse(v); S.focus = S.focus?.t === t && S.page === 'history' ? null : { t, metric, start, end }; S.page === 'history' ? draw() : visit('history'); },
+  focus: () => { S.focus = null; draw(); }, copy: () => copyText(S.keep.at?.report || ''), copyreport: () => copyText(ask(`report?file=${enc(S.report)}`, 600).data?.text || ''),
+  savereport: async () => { const f = S.focus, e = Math.floor(nowS()); report(await doIt('save-report', { host: one(), from: f ? f.t - around() : e - S.range, to: f ? Math.min(e, f.t + around()) : e, focus: f?.t || 0 })); },
+  trace: v => { S.trace = v; open('trace'); }, sensor: v => { S.sensor = v; open('sensor'); }, report: v => { S.report = v; open('report'); }, runs: v => { S.job = v; open('runs'); },
+  // boards
+  menu: (v, b) => { const q = b.getBoundingClientRect(), o = root.getBoundingClientRect(); S.menu = S.menu ? null : { x: q.left - o.left, y: q.bottom - o.top + 6 }; pop(); $('.menu button')?.focus(); },
+  board: v => { S.menu = null; S.board = +v < 0 ? null : +v; S.edit = false; draw(true); }, newboard: () => { S.menu = null; S.boards.push({ n: 'My board', w: [['gpu', 2], ['tokens', 1]] }); S.board = S.boards.length - 1; S.edit = true; S.f = {}; saveBoards(); draw(true); }, edit: () => { S.edit = !S.edit; S.f = {}; draw(); },
+  oldboard: n => A.bring(ask('boards', 300).data.old.find(x => x.name === n)), bring: o => { const n = String(o.name || 'Board').slice(0, 60), w = []; let left = 0; for (const x of o.widgets) { const k = OLD[x.id] || (WID[x.id] && x.id) || (/^(metric|chart):/.test(x.id) ? 's:' + x.id.replace(/^\w+:/, '') : ''); if (!k) left++; else if (!w.some(q => q[0] === k)) w.push([k, x.width > 1 ? 2 : 1]); } S.boards.push({ n, w }); S.menu = null; S.board = S.boards.length - 1; saveBoards(); toast(left ? `Brought over. ${plural(left, 'widget')} has no match here yet` : 'Brought over'); draw(true); },
+  boardfile: () => { const b = S.boards[S.board], back = Object.fromEntries(Object.entries(OLD).map(([a, c]) => [c, a])), a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ format: 'aipulse-dashboards', version: 1, dashboards: [{ name: b.n, seconds: S.range, widgets: b.w.map(([k, x]) => ({ widget: k.startsWith('s:') ? 'chart:' + k.slice(2) : back[k] || k, width: x })) }] }, null, 2)], { type: 'application/json' })); a.download = b.n.replace(/[^\w -]/g, '') + '.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); toast('Saved in your downloads'); },
+  boarddel: v => { const [b] = S.boards.splice(+v, 1); S.board = null; S.edit = false; saveBoards(); toast(b.n + ' deleted', () => { S.boards.splice(+v, 0, b); saveBoards(); }); draw(true); },
+  wmove: v => { const [i, d] = v.split(':').map(Number), w = S.boards[S.board].w, j = i + d; if (j >= 0 && j < w.length) { [w[i], w[j]] = [w[j], w[i]]; saveBoards(); draw(); id((d < 0 ? 'wl' : 'wr') + j)?.focus(); } }, wwide: i => { const w = S.boards[S.board].w[i]; w[1] = w[1] > 1 ? 1 : 2; saveBoards(); draw(); },
+  wdel: i => { const w = S.boards[S.board].w, [x] = w.splice(+i, 1); saveBoards(); toast((WID[x[0]]?.[0] || sensorName(x[0].slice(2))[0]) + ' removed', () => { w.splice(+i, 0, x); saveBoards(); }); draw(); }, wadd: k => { S.boards[S.board].w.push([k, 1]); saveBoards(); draw(); },
+  mark: async () => { if (await doIt('mark', { host: one(), kind: S.f.mk || 'Note', text: S.f.mt || '' })) { S.f.mt = ''; A.shut(); } }, sensors: () => doIt('sensors'),
+  pair: async () => { const r = await doIt('pair', { name: S.f.pc || '' }); if (r) S.paired = r.file; draw(); }, phone: async () => { const r = await doIt('phone-link', {}, 'The link is ready'); if (r) S.phone = r.link; draw(); }, phonecopy: () => copyText(S.phone), phoneoff: async () => { if (await doIt('phone-revoke')) S.phone = ''; draw(); },
+  // models, agents, labs and tests
+  test: m => { S.ag = 'test'; visit('agents'); S.f.tm2 = m; draw(); }, sweep: () => doIt('sweep', { model: S.f.tm2 }, false), evals: () => doIt('evals', { model: S.f.tm2, suite: S.f.suite }, false), teststop: () => doIt('test-stop'),
+  labstart: async () => { if (await doIt('lab-start', { name: S.f.lab?.trim() || 'New lab' })) S.f.lab = ''; }, labstop: async () => report(await doIt('lab-stop', { host: one() })), labreport: async v => report(await doIt('lab-report', { host: one(), id: v })), labcompare: async () => report(await doIt('lab-compare', { host: one(), a: S.pick[0], b: S.pick[1] })),
+  // usage
+  src: k => { S.src = S.src === k ? '' : k; draw(); }, export: async v => { const r = await doIt('export', { host: one(), period: v }, false); if (r) toast(`Saved as ${r.file}`, () => A.folder('exports'), 'Open folder'); }, budget: () => { const s = {}; if (S.f.bt != null) s.dailyTokenBudget = S.f.bt; if (S.f.bc != null) s.dailyCostBudgetUsd = S.f.bc; doIt('monitor', { settings: s }, 'Saved'); }, claude: () => doIt('claude-connect'),
+  // alerts
+  mute: h => { const t = Math.floor(nowS()); change({ op: 'window', window: { id: uid(), name: 'Quiet for 1 hour', host: h, start: t, end: t + 3600, days: 0, startMinute: 0, minutes: 0, timeZone: '' } }, 'Quiet for 1 hour'); },
+  explain: async v => { S.explained = null; open('explain'); try { S.explained = await act('explain', { id: v, host: one() }); } catch (e) { S.explained = { text: e.message, by: '' }; } draw(); },
+  rule: i => { const r = alertsNow()?.rules.find(x => x.id === i); S.replay = ''; S.f.rule = r ? structuredClone(r) : { id: '', name: '', host: '', severity: 'Warning', enabled: true, groups: [[{ metric: S.focus?.metric || 'gpu.temperature', operator: 'Above', threshold: S.focus?.metric && S.focus.metric !== 'gpu.temperature' ? 90 : 85, seconds: 120 }]], notifyRecovery: true, clearSeconds: 60, cooldownSeconds: 900, inApp: true, jsonLines: false, channels: [] }; open('rule'); },
+  condadd: g => { S.f.rule.groups[g].push({ metric: 'gpu.load', operator: 'Above', threshold: 90, seconds: 120 }); draw(); }, groupadd: () => { S.f.rule.groups.push([{ metric: 'gpu.load', operator: 'Above', threshold: 90, seconds: 120 }]); draw(); }, conddel: v => { const [g, i] = v.split(':').map(Number), r = S.f.rule; r.groups[g].splice(i, 1); if (!r.groups[g].length) r.groups.splice(g, 1); draw(); },
+  replay: async () => { S.replay = 'Checking.'; draw(); try { S.replay = (await act('replay', { host: S.f.rule.host || one(), rule: { ...S.f.rule, id: S.f.rule.id || uid(), name: S.f.rule.name || 'Rule' } })).text; } catch (e) { S.replay = e.message; } draw(); },
+  rulesave: async () => { const r = S.f.rule; if (await change({ op: 'rule', rule: { ...r, id: r.id || uid(), name: r.name.trim() || 'My rule' } }, 'Rule saved')) A.shut(); }, ruledel: async v => { S.sheet = null; await change({ op: 'rule-delete', id: v }, 'Rule deleted'); }, ruleon: async i => { const r = alertsNow().rules.find(x => x.id === i); r.enabled = !r.enabled; draw(); flip('sw-' + i); await change({ op: 'rule', rule: r }, r.enabled ? 'On' : 'Off'); },
+  channel: i => { const c = alertsNow()?.channels.find(x => x.id === i); S.f.secret = ''; S.f.ch = c ? structuredClone(c) : { id: '', name: '', type: 'Discord', options: {} }; open('channel'); },
+  chansave: async () => { const c = S.f.ch, own = { Email: ['host', 'port', 'user', 'from', 'to'], Telegram: ['chat'] }[c.type] || [], options = Object.fromEntries(own.map(k => [k, String(c.options[k] ?? '')])); if (await change({ op: 'channel', channel: { id: c.id || uid(), name: c.name.trim() || c.type, type: c.type, options }, secret: S.f.secret || null }, 'Saved')) { S.f.secret = ''; A.shut(); } }, chantest: v => change({ op: 'test', id: v }), chandel: async v => { S.sheet = null; await change({ op: 'channel-delete', id: v }, 'Removed'); },
+  window: i => { const w = alertsNow()?.windows.find(x => x.id === i), t = Math.floor(nowS() / 3600) * 3600 + 3600; S.f.win = w ? { id: w.id, name: w.name, host: w.host, kind: w.days ? 'week' : 'once', days: w.days || 127, from: hhmm(w.startMinute), to: hhmm((w.startMinute + w.minutes) % 1440), a: local(w.start || t), b: local(w.end || t + 3600) } : { id: '', name: '', host: '', kind: 'week', days: 127, from: '22:00', to: '00:00', a: local(t), b: local(t + 3600) }; open('window'); }, winday: i => { S.f.win.days ^= 1 << i; draw(); },
+  winsave: async () => { const w = S.f.win, week = w.kind === 'week', a = mins(w.from), s = x => Math.floor(new Date(x) / 1000); if (await change({ op: 'window', window: { id: w.id || uid(), name: w.name.trim() || 'Quiet time', host: w.host, start: week ? 0 : s(w.a), end: week ? 0 : s(w.b), days: week ? w.days : 0, startMinute: week ? a : 0, minutes: week ? (mins(w.to) - a + 1440) % 1440 || 1440 : 0, timeZone: week ? alertsNow().zone : '' } }, 'Saved')) A.shut(); }, windel: async v => { S.sheet = null; await change({ op: 'window-delete', id: v }, 'Deleted'); },
+  // storage
+  scan: r => { S.scan = true; S.path = []; doIt('scan', { root: r }, false); }, scanfolder: () => { const r = S.f.dir?.trim(); if (!r) return toast('Enter the path of a folder first'); S.sto = r; S.f.dir = ''; A.scan(r); }, driveconnect: () => doIt('drive-connect'), scanstop: () => doIt('scan-stop'), into: n => { S.path.push(n); draw(true); }, up: i => { S.path.length = +i; draw(true); }, jump: v => { S.path = v.split('\n').slice(0, -1); draw(true); }, del: n => doIt('delete', { root: S.sto, path: [...S.path, n].join('\n') }),
+  // automation
+  jobon: k => { const j = ask('automation', 10).data.jobs.find(x => x.id === k); if (!j.approved) return A.approve(k); j.on = !j.on; draw(); flip('sw-' + k); doIt('job-set', { id: k, on: j.on }, j.on ? 'On' : 'Off'); }, approve: k => doIt('job-set', { id: k, approve: true, on: true }, 'Approved. It runs by itself from now on'),
+  run: async k => { S.busy = true; if (k === 'reset') { S.boards = null; S.f = {}; } await doIt('job-run', { id: k }, k === 'restart' ? 'Restarting. This page comes back by itself' : false); }, sched: k => { const j = k && ask('automation', 10).data.jobs.find(x => x.id === k); S.sched = S.sched === k ? null : k || null; if (j) { S.f.ev = j.schedule.every === 'week' ? 'week' + j.schedule.day : j.schedule.every; S.f.tm = hhmm(j.schedule.time); } draw(); },
+  schsave: k => { const e = S.f.ev; S.sched = null; doIt('job-set', { id: k, schedule: { every: e.startsWith('week') ? 'week' : e, day: +e.slice(4) || 0, time: mins(S.f.tm) }, ...(e === 'never' ? { on: false } : { on: true }) }, 'Schedule saved'); },
+  copyfolder: async () => { if (await doIt('hub', { copyFolder: S.f.copy ?? '' }, 'Saved')) S.f.copy = ''; }, reportdays: d => doIt('hub', { reportDays: +d }, false), restore: async f => { S.sheet = null; await doIt('restore', { file: f }); }, folder: w => doIt('open-folder', { which: w }, false),
+  // settings
+  ai: v => { S.f.ai.kind = v; S.tested = null; draw(); }, aisave: () => doIt('ai', { ai: S.f.ai }), aitest: async () => { S.tested = ['ok', 'Asking']; draw(); try { await act('ai', { ai: S.f.ai }); S.tested = ['ok', (await act('ai-test')).text]; } catch (e) { S.tested = ['bad', e.message]; } draw(); },
+  key: async () => { if (!S.f.key) return toast('Paste a key first'); await doIt('ai-key', { provider: S.f.ai.provider, key: S.f.key }); S.f.key = ''; draw(); }, keydel: () => doIt('ai-key', { provider: S.f.ai.provider, key: '' }), listmodels: async () => { const r = await doIt('ai-models', { provider: S.f.ai.provider }, false); if (r) S.models = r.models; draw(); },
+  setbool: async k => { const m = ask('settings', 15).data.monitor; m[k] = !m[k]; draw(); flip('sw-' + k); await doIt('monitor', { settings: { [k]: m[k] } }); }, setsave: () => { const m = ask('settings', 15).data.monitor, s = Object.fromEntries(['retentionDays', 'logRetentionDays', 'temperatureWarning', 'ollamaUrl'].filter(k => S.f.set[k] != null && S.f.set[k] !== m[k]).map(k => [k, S.f.set[k]])); if (!Object.keys(s).length) return toast('Nothing has changed'); doIt('monitor', { settings: s }); },
+  cluster: v => { S.prom = v === 'forget' ? '' : (S.f.prom || 'http://127.0.0.1:9090').trim(); if (v === 'forget') known.clear(); draw(); }, quit: async () => { await doIt('stop', {}, 'AI Pulse is closing'); lose(true); draw(); },
+  cmp: v => { const i = v.lastIndexOf(':'), k = v.slice(0, i), x = v.slice(i + 1); S.cmp[k] === x ? delete S.cmp[k] : S.cmp[k] = x; save('compare', JSON.stringify(S.cmp)); draw(); }, cmpcopy: () => copyText(ask(`compare?host=${enc(one())}`, 5).data.rows.map(r => `${r.label}: ${S.cmp[r.label] || 'not checked'} (${r.value})`).join('\n')),
+  q: ask1,
+};
+async function ask1(t) { if (S.asking) return; S.chat.push(['me', t]); S.asking = true; draw(); try { const r = await act('ask', { host: one(), question: t }); S.chat.push(['', r.text, r.by]); } catch (e) { S.chat.push(['', e.message]); } S.asking = false; draw(); id('cq')?.focus(); const c = $('.chat'); if (c) c.scrollTop = 1e6; }
+const copyText = t => navigator.clipboard.writeText(t).then(() => toast('Copied'), () => toast('The browser blocked copying'));
+const flip = i => { const e = id(i); if (e) { e.classList.add('flip'); setTimeout(() => e.classList.remove('flip'), 260); } };
+
+// ---------- the heartbeat: pace and height come from the GPU load ----------
+let beats = [], beatKey = '';
+const loadNow = () => !N?.v || S.lost ? null : all() ? Math.max(-1, ...(N.all || []).map(a => a.v.gpu ?? -1)) : N.fresh ? N.v.gpu ?? null : null;
+const wave = (x, a) => a * (.1 * Math.exp(-(((x + .13) / .028) ** 2)) - .16 * Math.exp(-(((x + .026) / .011) ** 2)) + Math.exp(-((x / .014) ** 2)) - .3 * Math.exp(-(((x - .03) / .013) ** 2)) + .2 * Math.exp(-(((x - .17) / .042) ** 2)));
+function pulse(ms) {
+  const c = id('ecg'); if (!c || !c.clientWidth) return; let L = loadNow(); if (L < 0) L = null;
+  const V = 130, W = c.clientWidth, h = c.clientHeight, d = Math.min(2, devicePixelRatio || 1), t = calm.matches ? 100 : ms / 1000, key = S.host + S.lost + calm.matches + (L === null), gap = L === null ? 0 : 60 / (38 + L * .62);
+  if (c.width !== Math.round(W * d)) { c.width = Math.round(W * d); c.height = Math.round(h * d); }
+  if (key !== beatKey || (beats.length && t - beats.at(-1)[0] > 4)) { beatKey = key; beats = []; if (L !== null) for (let x = t - W / V - 1; x < t + .2; x += gap) beats.push([x, .22 + L * .0078]); }
+  if (L !== null && !calm.matches && t + .2 - (beats.at(-1)?.[0] ?? 0) > gap) beats.push([t + .2, .22 + L * .0078]);
+  while (beats.length && beats[0][0] < t - W / V - 1) beats.shift();
+  const g = c.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, W, h);
+  g.strokeStyle = g.fillStyle = getComputedStyle(c).getPropertyValue('--pulse'); g.lineWidth = 2; g.lineJoin = 'round'; g.beginPath();
+  const X = W - 8, base = h * .68; let y = base, b = 0;
+  for (let x = 0; x <= X; x += 1) { const now = t - (X - x) / V; while (b < beats.length - 1 && beats[b + 1][0] - now < now - beats[b][0]) b++; y = base - (beats[b] ? wave(now - beats[b][0], beats[b][1]) : 0) * h * .6; x ? g.lineTo(x, y) : g.moveTo(x, y); }
+  g.stroke(); g.beginPath(); g.arc(X, y, 4, 0, 7); g.fill();
+  const e = id('ecgt'), v = L === null ? 'No reading' : `${all() ? 'Busiest GPU' : 'GPU'} ${Math.round(L)}%`; if (e.textContent !== v) e.textContent = v;
+}
+const loop = ms => { pulse(ms); if (!calm.matches) requestAnimationFrame(loop); }; requestAnimationFrame(loop);
+calm.addEventListener('change', () => requestAnimationFrame(loop)); setInterval(() => { if (calm.matches) pulse(0); }, 1000);
+
+// ---------- mouse, touch and keyboard ----------
+function press1(e) {
+  const b = e.target.closest('[data-go]');
+  if (S.menu && !e.target.closest('.menu') && b?.dataset.go !== 'menu') { S.menu = null; pop(); }
+  if (b) { if (!b.disabled) A[b.dataset.go](b.dataset.v, b); return; }
+  const pl = e.target.closest('.lanes .vl[data-k] .plot'); if (!pl) return;
+  const q = pl.getBoundingClientRect(), t = Math.round(nowS() - S.range * (1 - (e.clientX - q.left) / q.width)), s = spells().find(x => t >= x.start - S.range * .008 && t <= x.end + S.range * .008);
+  S.focus = s ? { t: s.peak, metric: s.metric, start: s.start, end: s.end } : { t, metric: '', start: t - S.range * .004, end: t + S.range * .004 }; S.page === 'history' ? draw() : visit('history');
+}
+document.addEventListener('click', press1);
+document.addEventListener('pointermove', e => {
+  if (holding && !holding.contains(document.elementFromPoint(e.clientX, e.clientY))) drop();
+  const l = e.target.closest?.('#lanes'), c = $('.cross');
+  if (c) { const q = l?.querySelector('.plot').getBoundingClientRect(), f = q && (e.clientX - q.left) / q.width; if (q && f >= 0 && f <= 1 && !e.target.closest('.ax')) { S.at = f; c.classList.add('on'); c.style.left = e.clientX - l.getBoundingClientRect().left + 'px'; paint(); } else if (S.at !== null) { S.at = null; c.classList.remove('on'); paint(); } }
+  if (e.pointerType === 'mouse' && !calm.matches) for (const b of $$('.btn.go')) { const q = b.getBoundingClientRect(), x = e.clientX - q.left - q.width / 2, y = e.clientY - q.top - q.height / 2, close = Math.abs(x) < q.width / 2 + 34 && Math.abs(y) < q.height / 2 + 34, k = (v, m) => Math.max(-6, Math.min(6, v * m)), t = close ? `${k(x, .12)}px ${k(y, .2)}px` : ''; if (b.style.translate !== t) b.style.translate = t; }
+});
+const point = e => { const b = e.target.closest?.('[data-c]'); if (b && id('cl')) id('cl').textContent = b.dataset.c; };
+document.addEventListener('pointerover', point); document.addEventListener('focusin', point);
+let typing;
+function typed(e) {
+  const t = e.target, b = t.dataset.bind; if (t.id === 'q') { S.q = t.value; clearTimeout(typing); typing = setTimeout(draw, 250); return; }
+  if (t.dataset.pick) { S.pick = t.checked ? [...S.pick.slice(-1), t.dataset.pick] : S.pick.filter(x => x !== t.dataset.pick); return draw(); }
+  if (t.dataset.chan) { const c = S.f.rule.channels; t.checked ? c.push(t.dataset.chan) : c.splice(c.indexOf(t.dataset.chan), 1); return; }
+  if (!b) return; const ks = b.split('.'), k = ks.pop(), o = ks.reduce((x, y) => x[y] ??= {}, S); o[k] = t.type === 'checkbox' ? t.checked : t.type === 'number' ? t.value === '' ? null : +t.value : t.dataset.num ? +t.value : t.value;
+  if (b === 'f.bn' && t.value.trim()) { S.boards[S.board].n = t.value.trim().slice(0, 60); clearTimeout(typing); typing = setTimeout(saveBoards, 500); }
+  if (b === 'f.addsensor' && t.value) { S.boards[S.board].w.push(['s:' + t.value, 1]); S.f.addsensor = ''; saveBoards(); t.blur(); }
+  if (b === 'f.ai.provider') { S.models = null; S.f.ai.model = ''; } if (t.nodeName === 'SELECT' || t.type === 'checkbox') draw();
+}
+document.addEventListener('input', typed);
+document.addEventListener('change', e => { if (e.target.id === 'hostsel') A.host(e.target.value); if (e.target.id === 'boardin') openBoards(e.target.files[0]); });
+/** A board file can come from anyone: only names and widget ids are taken from it, and nothing in it is run. */
+async function openBoards(f) {
+  try {
+    if (!f || f.size > 1e6) throw 0; const d = JSON.parse(await f.text()); if (d.format !== 'aipulse-dashboards' || !Array.isArray(d.dashboards)) throw 0; BOARDS();
+    for (const b of d.dashboards.slice(0, 20)) A.bring({ name: b.name, widgets: (b.widgets || []).slice(0, 64).map(w => ({ id: String(w.widget || '').slice(0, 500), width: w.width })) });
+  } catch { S.menu = null; pop(); toast('This is not an AI Pulse board file'); }
+}
+document.addEventListener('submit', e => { e.preventDefault(); const t = id('cq').value.trim(); if (t) { id('cq').value = ''; ask1(t); } });
+const drop = () => { if (!holding || holding.classList.contains('done')) return; clearTimeout(ht); holding.classList.remove('down'); holding = null; };
+const press = b => { if (holding) return; holding = b; b.classList.add('down'); ht = setTimeout(() => { b.classList.add('done'); b.querySelector('i span').textContent = b.dataset.done; setTimeout(() => { holding = null; b.classList.remove('down', 'done'); shown = sheetShown = ''; A[b.dataset.hold](b.dataset.v, b); }, 600); }, 1100); };
+document.addEventListener('pointerdown', e => { const b = e.target.closest('.hold'); if (b && !e.button) press(b); });
+for (const t of ['pointerup', 'pointercancel', 'blur']) addEventListener(t, drop);
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { if (S.menu) { S.menu = null; pop(); id('boards')?.focus(); } else if (S.sheet) A.shut(); }
+  const h = e.target.closest?.('.hold'); if (h && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); if (!e.repeat) press(h); }
+  if (S.menu && /^Arrow(Up|Down)$/.test(e.key)) { e.preventDefault(); const L = $$('.menu button'); L[(L.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : L.length - 1)) % L.length].focus(); }
+});
+document.addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') drop(); });
+document.addEventListener('contextmenu', e => { if (e.target.closest('.hold')) e.preventDefault(); });
+
+// ---------- start, and keep reading ----------
+const toldOf = new Set(); let clockwork;
+async function tick() {
+  clearTimeout(clockwork); const asked = S.host;
+  try {
+    const n = await read('now?host=' + enc(asked)); if (asked !== S.host) return tick();
+    const start = !N; N = n; S.fault = ''; lose(false); if (N.one && S.host !== 'all') S.host = N.one; if (S.host === 'all' && !['overview', 'settings', 'automation', 'usage'].includes(S.page)) S.page = 'overview'; sample(N);
+    for (const i of N.open || []) if (!toldOf.has(i.id)) { toldOf.add(i.id); if (!start) toast(`${i.rule} on ${i.host}`, () => A.why(i.start + ':' + i.hostId), 'See why'); }
+    document.title = (N.open?.length ? `(${N.open.length}) ` : '') + 'AI Pulse'; draw(start);
+  } catch (e) { e.closed ? lose(true) : S.fault = e.message; draw(); }
+  clockwork = setTimeout(tick, document.hidden && !pip ? 15000 : 2000);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
+const route = () => { const h = location.hash.slice(1); if (P[h] && h !== S.page) N ? visit(h) : S.page = h; }; addEventListener('hashchange', route);
+setInterval(() => { const r = id('rect'); if (r) { const s = (Date.now() - r.dataset.from) / 1000 | 0; r.textContent = `${s / 60 | 0}:${String(s % 60).padStart(2, '0')}`; } }, 1000);
+route(); draw(); tick();

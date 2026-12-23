@@ -1,0 +1,109 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Xunit;
+
+namespace AiPulse.Tests;
+
+/// <summary>The new interface: its schedule, its clean-up, and that it never changes the data of the AI Pulse it reads.</summary>
+public sealed class WebTests : IDisposable
+{
+    readonly string root=Path.Combine(Path.GetTempPath(),"aip-web-"+Guid.NewGuid().ToString("N"));
+    public WebTests()=>Directory.CreateDirectory(root);
+    public void Dispose(){Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();Directory.Delete(root,true);}
+    static DateTimeOffset At(int year,int month,int day,int hour,int minute=0){var t=new DateTime(year,month,day,hour,minute,0);return new(t,TimeZoneInfo.Local.GetUtcOffset(t));}
+
+    [Fact]
+    public void ScheduleFindsTheLastAndNextTime()
+    {
+        var now=At(2026,12,23,13,30); // a Wednesday
+        Assert.Equal(At(2026,12,23,2),new JobSchedule("day",0,120).Due(now));
+        Assert.Equal(At(2026,12,22,14),new JobSchedule("day",0,840).Due(now));
+        Assert.Equal(At(2026,12,20,3),new JobSchedule("week",0,180).Due(now));
+        Assert.Equal(At(2026,12,1,4),new JobSchedule("month",0,240).Due(now));
+        Assert.Equal(At(2026,11,1,4),new JobSchedule("month",0,240).Due(At(2026,12,1,3)));
+        Assert.Equal(At(2027,1,1,4),new JobSchedule("month",0,240).Next(now));
+        Assert.Null(new JobSchedule("never").Due(now));
+    }
+
+    [Fact]
+    public async Task AJobThatDeletesWaitsForApprovalAndIsCaughtUpOnce()
+    {
+        int runs=0;var job=new JobInfo("tidy","","Tidy","",new("day",0,0),_=>{runs++;return Task.FromResult("Worked");}){NeedsApproval=true};
+        using var hub=new JobHub(root,[job]);
+        Assert.Empty(hub.DueNow(DateTimeOffset.Now));Assert.Equal(1,hub.NeedsYou);
+        Assert.IsType<InvalidDataException>(Record.Exception(()=>{hub.Run("tidy");}));
+        hub.Set("tidy",null,null,true);
+        Assert.Single(hub.DueNow(DateTimeOffset.Now));
+        Assert.True((await hub.Run("tidy")).Ok);
+        Assert.Empty(hub.DueNow(DateTimeOffset.Now));Assert.Equal(1,runs);
+        using var again=new JobHub(root,[job]);Assert.Empty(again.DueNow(DateTimeOffset.Now)); // the history survives a restart
+    }
+
+    [Fact]
+    public void CleanUpHoldsForAWeekAndTouchesOnlyItsOwnFiles()
+    {
+        string exports=Path.Combine(root,"exports");Directory.CreateDirectory(exports);var now=DateTime.UtcNow;
+        void Old(string name,int days){string f=Path.Combine(exports,name);File.WriteAllText(f,"x");File.SetLastWriteTimeUtc(f,now.AddDays(-days));}
+        Old("lab-one.md",100);Old("lab-new.md",5);Old("my notes.md",400);Old("usage-pc.csv",91);
+        JobHub.CleanReports(exports,90,now);
+        Assert.Equal(["lab-new.md","my notes.md"],Directory.GetFiles(exports).Select(Path.GetFileName).Order());
+        Assert.Equal(2,Directory.GetFiles(Path.Combine(exports,"on-hold")).Length);
+        JobHub.CleanReports(exports,90,now.AddDays(6));Assert.Equal(2,Directory.GetFiles(Path.Combine(exports,"on-hold")).Length);
+        JobHub.CleanReports(exports,90,now.AddDays(8));Assert.Empty(Directory.GetFiles(Path.Combine(exports,"on-hold")));
+        Assert.True(File.Exists(Path.Combine(exports,"my notes.md")));
+    }
+
+    [Fact]
+    public async Task ReadsTheOtherAppsHistoryWithoutChangingIt()
+    {
+        string source=Path.Combine(root,"current"),own=Path.Combine(root,"new");Directory.CreateDirectory(Path.Combine(source,"data"));
+        File.WriteAllText(Path.Combine(source,"settings.json"),"""{"dailyTokenBudget":5000}""");
+        long now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();string database=Path.Combine(source,"data","pulse.db");
+        using(var store=new Storage(database))store.PutUsage(new("1","Ollama","demo-model","s",now-60,800,200,0,0,0,null,null,"ok"));
+        string Print(string f)=>Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(f)));
+        string before=Print(database),settings=Print(Path.Combine(source,"settings.json"));
+        Paths.Initialize(["--data-dir",own]);
+        using(var data=WebSource.Create(source,false))using(var api=new WebApi(data,source))
+        {
+            Assert.Equal("attached",data.Mode);
+            var app=WebMode.Build(api,0+Port());await app.StartAsync();
+            try
+            {
+                using var http=new HttpClient{BaseAddress=new(app.Urls.First())};
+                var usage=await http.GetFromJsonAsync<JsonElement>("/api/usage?period=24h");
+                Assert.Equal(1000,usage.GetProperty("total").GetInt64());Assert.Equal(5000,usage.GetProperty("budgetTokens").GetInt64());
+                // Rules, settings and restore belong to the other app until the switch.
+                foreach(var (action,body) in new[]{("monitor","""{"settings":{"retentionDays":7}}"""),("restore","""{"file":"x"}"""),("alert","""{"change":{"op":"rule-delete","id":"x"}}""")})
+                {
+                    using var ask=new HttpRequestMessage(HttpMethod.Post,"/api/do/"+action){Content=new StringContent(body,null,"application/json")};ask.Headers.Add("X-AI-Pulse","1");
+                    using var answer=await http.SendAsync(ask);Assert.Equal(HttpStatusCode.BadRequest,answer.StatusCode);Assert.Contains("after the switch",await answer.Content.ReadAsStringAsync());
+                }
+            }
+            finally{await app.StopAsync();await app.DisposeAsync();}
+        }
+        Assert.Equal(before,Print(database));Assert.Equal(settings,Print(Path.Combine(source,"settings.json")));
+    }
+
+    [Fact]
+    public async Task AnswersOnlyItsOwnPageOnThisComputer()
+    {
+        Paths.Initialize(["--data-dir",Path.Combine(root,"guard")]);
+        using var data=WebSource.Create(Path.Combine(root,"nothing"),false);using var api=new WebApi(data,Path.Combine(root,"nothing"));
+        var app=WebMode.Build(api,Port());await app.StartAsync();
+        try
+        {
+            var url=new Uri(app.Urls.First());Assert.True(url.IsLoopback);using var http=new HttpClient{BaseAddress=url};
+            async Task<HttpStatusCode> Send(HttpMethod method,string path,params (string,string)[] headers){using var m=new HttpRequestMessage(method,path);if(method==HttpMethod.Post)m.Content=new StringContent("{}",null,"application/json");foreach(var (k,v) in headers)m.Headers.TryAddWithoutValidation(k,v);using var r=await http.SendAsync(m);return r.StatusCode;}
+            Assert.Equal(HttpStatusCode.OK,await Send(HttpMethod.Get,"/"));
+            Assert.Equal(HttpStatusCode.Forbidden,await Send(HttpMethod.Get,"/",("Host","attacker.example")));
+            Assert.Equal(HttpStatusCode.Forbidden,await Send(HttpMethod.Get,"/api/now",("Origin","https://attacker.example")));
+            Assert.Equal(HttpStatusCode.Forbidden,await Send(HttpMethod.Post,"/api/do/stop"));
+            Assert.Equal(HttpStatusCode.BadRequest,await Send(HttpMethod.Get,"/api/report?file=..%2Fsettings.json"));
+            foreach(var file in new[]{"/pulse.js","/pages.js","/app.js","/app.css","/pulse.css","/icon.png"})Assert.Equal(HttpStatusCode.OK,await Send(HttpMethod.Get,file));
+        }
+        finally{await app.StopAsync();await app.DisposeAsync();}
+    }
+    static int Port(){using var l=new System.Net.Sockets.TcpListener(IPAddress.Loopback,0);l.Start();return ((IPEndPoint)l.LocalEndpoint).Port;}
+}

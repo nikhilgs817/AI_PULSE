@@ -6,6 +6,12 @@
 
 AI Pulse is a dark Windows and Ubuntu application for people running local AI. Pin it beside your work, see every loaded model, and expand it for sensors, token usage, history and backups.
 
+## Try the new look
+
+![A GPU that is too hot, traced to its cause, then the Automation Hub](docs/new-look/see-why.gif)
+
+A new interface runs beside the current window and reads the same history, so you can compare them before anything changes. It has demo data too. [Guide and comparison](docs/NEW-LOOK.md).
+
 ## Monitoring releases
 
 **7.0.0** adds named dashboards. Start from one of nine templates, add any reading, and share the layout as a JSON file. The phone view now shows incidents, temperatures, models and one-hour graphs. [How to use dashboards](docs/monitoring-releases.md#700--dashboards-for-each-job).

@@ -32,6 +32,8 @@ public sealed class MonitorService : IDisposable
     internal Func<IWindowsSensors> OpenWindowsSensors {get;init;}=WindowsSensorFactory.Create;
     readonly Dictionary<string,long> breaches=[];
     public bool IsRemote {get;}
+    /// <summary>False when the Automation Hub schedules clean-up and backups, so nothing runs twice.</summary>
+    internal bool OwnsMaintenance {get;init;}=true;
     public bool RemoteLive {get;private set;}
     public bool Fresh=>LastSample>0&&(IsRemote?RemoteLive&&Environment.TickCount64-remoteReceived<15000:Math.Abs(J.Now-LastSample)<=8);
     public HostSnapshot? RemoteSnapshot {get;private set;}
@@ -144,7 +146,7 @@ public sealed class MonitorService : IDisposable
                     CheckCoverage("discovery-"+J.Hash(endpoint.Key),"Ollama · "+endpoint.Key,endpoint.Value!="Connected");
                 CheckCoverage("hardware-sample","Hardware sampling",!Fresh);
             },initialDelay:20);
-            StartPoll("maintenance",3600,token=>{Store.Retain(J.Now);EnsureBackup();},initialDelay:5);
+            if(OwnsMaintenance)StartPoll("maintenance",3600,token=>{Store.Retain(J.Now);EnsureBackup();},initialDelay:5);
             if(Settings.MetricsPilotPort is >0 and <=65535)
                 workers.Add(Task.Run(()=>MetricsPilot.Run(this,Settings.MetricsPilotPort,ct)));
 
