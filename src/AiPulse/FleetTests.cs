@@ -6,6 +6,86 @@ namespace AiPulse;
 
 public static class FleetTests
 {
+    // A Host Agent's upload loop without its collectors: send, settle, answer a resend request, repeat until nothing is left.
+    static int Deliver(FleetHub hub,RegisteredHost host,Storage source,bool understandsResend=true)
+    {
+        int batches=0;
+        while(true)
+        {
+            var events=source.Events();
+            if(events.Count==0){if(understandsResend&&source.QueueResend())continue;return batches;}
+            var ack=hub.Ingest(host,new(host.InstallationId,events,true,understandsResend?source.AcceptedResend():null));
+            source.SettleUpload(ack);batches++;
+            if(understandsResend&&ack.Resend is {} resend)source.AcceptResend(resend);
+        }
+    }
+    static async Task RestoreChecks(FleetHub hub,string hubRoot,HttpClient admin,HttpClient guest,string root,long now,Action<bool,string> Check)
+    {
+        var enrolled=hub.Enroll(new(hub.Pair().Code,Guid.NewGuid().ToString("N"),"Restore / host","Private LAN"));var host=hub.AuthenticateHost(enrolled.Token)!;string id=host.Id;
+        using var source=new Storage(Path.Combine(root,"restore-source.db"),replication:true);
+        long before=now-4*3600,after=now-1800;before=before/60*60;after=after/60*60;
+        Usage Tokens(string name,long time,long input)=>new(name,"Ollama","m","s",time,input,1,0,0,0,null,null,"Completed");
+        source.Sample(before,[new("cpu.load","CPU","d","%",10,"fixture")]);source.PutUsage(Tokens("before-backup",before,100));
+        source.PutUsage(new("claude:session-line","Claude Code","claude","s",before,40,1,0,0,0,null,null,"Completed"));
+        source.Sample(before+10,[new("cpu.load","CPU","d","%",20,"fixture")]);Deliver(hub,host,source);
+
+        var policy=(await HubBackups.Save(admin,new(2,1,1024))).Policy;
+        Check(policy==new BackupPolicy(2,1,1024)&&FleetFiles.Read<HubConfig>(Path.Combine(hubRoot,"hub.json")).BackupPolicy==policy,"Hub backup settings can be changed without editing its protected file");
+        string refused="";try{await HubBackups.Save(admin,new(0,1,1024));}catch(InvalidDataException e){refused=e.Message;}
+        Check(refused.StartsWith("Choose 1 to 14")&&(await HubBackups.View(admin)).Policy==policy,"Invalid backup settings are explained and change nothing");
+        var view=await HubBackups.Run(admin);var listed=view.Hosts.Single(h=>h.Id==id);
+        Check(listed.Files.Count==1&&listed.LastBackup>=now-120&&listed.WaitingSince==null&&!view.Running,"Back up now runs in the Hub and is listed when it is done");
+        using(var a=await guest.GetAsync("/fleet/v1/backups"))using(var b=await guest.GetAsync($"/fleet/v1/backups/{id}/{listed.Files[0].Name}"))using(var c=await admin.GetAsync($"/fleet/v1/backups/{id}/..%2F..%2F..%2Fhub.json"))
+        using(var agent=FleetFiles.Client(new(){Url=admin.BaseAddress!.ToString(),CertificateSha256=FleetFiles.Read<FleetConnection>(Path.Combine(hubRoot,"dashboard-connection.json")).CertificateSha256,Token=enrolled.Token}))
+        using(var d=await agent.GetAsync($"/fleet/v1/backups/{id}/{listed.Files[0].Name}"))
+            Check(a.StatusCode==HttpStatusCode.Unauthorized&&b.StatusCode==HttpStatusCode.Unauthorized&&d.StatusCode==HttpStatusCode.Unauthorized&&c.StatusCode==HttpStatusCode.NotFound,"Only a dashboard can download backups, and only files on the Hub's list");
+        string second=Path.Combine(root,"second-copy");bool missing=false;try{await HubBackups.Copy(admin,second);}catch(DirectoryNotFoundException){missing=true;}
+        Check(missing&&!Directory.Exists(second),"A second copy never creates its folder, so an unplugged drive is reported");
+        Directory.CreateDirectory(second);int first=await HubBackups.Copy(admin,second),again=await HubBackups.Copy(admin,second);
+        string copied=Path.Combine(HubBackups.HostFolder(second,listed),listed.Files[0].Name);Storage.VerifyBackup(copied);
+        Check(first==view.Hosts.Sum(h=>h.Files.Count)&&again==0&&Path.GetFileName(Path.GetDirectoryName(copied)!)=="Restore---host-"+id[..8],"A second copy is verified, keeps host names safe as folders and copies each backup once");
+
+        // Everything from here is delivered, so the agent's queue no longer has it.
+        source.Sample(before+20,[new("cpu.load","CPU","d","%",60,"fixture")]);source.PutUsage(Tokens("after-backup",after,7));
+        source.PutClaudeUsage(new("","Claude Code","claude","s",before,40,1,0,0,0,null,null,"Completed"),"request-1","claude:session-line");
+        source.PutLog(new(after*1000,"ERROR","api","after backup"));source.Sample(after,[new("cpu.load","CPU","d","%",30,"fixture")]);
+        var many=Enumerable.Range(0,1500).Select(i=>Tokens("many-"+i,after,1));foreach(var u in many)source.PutUsage(u);
+        Deliver(hub,host,source);string installation=host.InstallationId;
+        string running="";try{using var held=new FileStream(Path.Combine(hubRoot,"service.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);HubRestore.Restore(hubRoot,id);}catch(InvalidOperationException e){running=e.Message;}
+        Check(running.StartsWith("The Hub is running"),"A restore is refused while the Hub service is running");
+
+        // The same Hub in a second folder stands in for a stopped service.
+        string stopped=Path.Combine(root,"stopped-hub");Directory.CreateDirectory(Path.Combine(stopped,"hosts",id,"backups"));
+        foreach(var name in new[]{"hub.json","hosts.json"})File.Copy(Path.Combine(hubRoot,name),Path.Combine(stopped,name));
+        long journal;using(var live=new Storage(Path.Combine(hubRoot,"hosts",id,"pulse.db"))){journal=live.JournalRange().Latest;File.Copy(live.Backup(Path.Combine(root,"live-copy")),Path.Combine(root,"live.db.gz"));}
+        File.Copy(Directory.GetFiles(Path.Combine(root,"live-copy"),"*.sha256").Single(),Path.Combine(root,"live.db.gz.sha256"));
+        Storage.MaterializeBackup(Path.Combine(root,"live.db.gz"),Path.Combine(stopped,"hosts",id,"pulse.db"));
+        string wrong="";var other=hub.Hosts().First(h=>h.Id!=id&&h.Status!="Revoked"&&h.Name!="same-name");
+        Directory.CreateDirectory(Path.Combine(stopped,"hosts",other.Id));
+        try{HubRestore.Restore(stopped,other.Id,copied);}catch(InvalidDataException e){wrong=e.Message;}
+        Check(wrong.StartsWith("This backup belongs to another computer")&&!File.Exists(Path.Combine(stopped,"hosts",other.Id,"pulse.db")),"One computer's backup cannot replace another's history");
+        var restored=HubRestore.Restore(stopped,"restore / HOST",copied);
+        Check(restored.HostId==id&&File.Exists(restored.Previous)&&restored.Since<=before,"A backup from the second copy is restored by computer name, and the replaced history is kept");
+        using(var again2=new FleetHub(stopped))
+        {
+            var back=again2.AuthenticateHost(enrolled.Token)!;Storage Central()=>new(Path.Combine(stopped,"hosts",id,"pulse.db"));
+            using(var store=Central())Check(store.Totals(0).Requests==2&&store.JournalRange().First>journal+1,"The restored history is the older one, and dashboards are told to load it again");
+            source.Sample(after+60,[new("cpu.load","CPU","d","%",50,"fixture")]);
+            Deliver(again2,back,source,understandsResend:false);
+            Check(again2.Backups().Hosts.Single(h=>h.Id==id).WaitingSince==restored.Since,"With an older Host Agent, the Hub keeps saying that history is missing");
+            source.Sample(after+61,[new("cpu.load","CPU","d","%",70,"fixture")]);
+            int batches=Deliver(again2,back,source);
+            using(var store=Central())
+            {
+                var total=store.Totals(0);var minute=store.History("cpu.load",before,before+59).Single();
+                Check(batches>1&&total.Requests==1503&&total.Input==100+40+7+1500,"The Host Agent sends everything since the backup again, without counting a request twice");
+                Check(minute.Average==30&&minute.Maximum==60&&store.History("cpu.load",after+60,after+119).Single().Average==60,"Minutes around the backup and after the restore have their exact averages");
+                Check(store.SearchLogs(new(0,now),default).Single().Message=="after backup"&&again2.Backups().Hosts.Single(h=>h.Id==id).WaitingSince==null,"Logs come back too, and the request is closed");
+            }
+            Check(Deliver(again2,back,source)==0,"A finished resend is not repeated");
+        }
+        await HubBackups.Save(admin,new());
+    }
     public static async Task<int> Run()
     {
         var lines=new List<string>();string root=Path.Combine(Paths.Root,"fleet-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
@@ -53,7 +133,7 @@ public static class FleetTests
                 sourceA.Sample(now+1,[new("cpu.load","CPU","same-device","%",35,"fixture")]);sourceA.PutUsage(new("offline-request","Ollama","same-model","same-session",now+1,20,4,0,0,0,null,null,"Completed"));
                 Check(hub.Hosts().Single(h=>h.Id==a.HostId).LastBackup==0&&hub.View(a.HostId,0,true)!.Host.BackupError==null,"A host without a central backup says so");
                 hub.Maintain();var backedUp=hub.Hosts().Single(h=>h.Id==a.HostId);
-                Check(backedUp.LastBackup>=now-60&&backedUp.BackupError==null&&Storage.NewestBackup(Path.Combine(hubRoot,"hosts",a.HostId,"backups")) is >0,"The hub backs up central history and reports when");
+                Check(backedUp.LastBackup>=now-60&&backedUp.BackupError==null&&backedUp.BackupCopies==1&&Storage.BackupSummary(Path.Combine(hubRoot,"hosts",a.HostId,"backups")).At>0,"The hub backs up central history and reports when");
                 var queued=sourceA.Events();Check(queued.Count==2&&sourceA.QueueInfo().Bytes>0,"Disconnected collection keeps both hardware and token observations on disk");
                 var restartPath=Path.Combine(root,"restart.db");using(var before=new Storage(restartPath,replication:true))before.PutUsage(new("survives","Ollama","m","s",now,7,1,0,0,0,null,null,"Completed"));
                 using(var after=new Storage(restartPath,replication:true))Check(after.Events().Count==1&&after.Totals(now-1).Input==7,"Agent restart preserves unacknowledged data and identity-independent record IDs");
@@ -200,6 +280,7 @@ public static class FleetTests
                     coldDashboard.Start();for(int i=0;i<150&&(coldDashboard.SelectedMonitor?.Store.Totals(now-1).Requests!=2226||coldDashboard.SelectedMonitor?.Store.SyncState("baseline-complete")!="yes");i++)await Task.Delay(100);
                     Check(coldDashboard.SelectedMonitor?.Store.Totals(now-1).Input==31&&coldDashboard.SelectedMonitor.Store.History("baseline.cpu",now/60*60,now+1).Single().Average==45,"A new dashboard obtains retained history after the old delivery journal has expired");
                 }
+                await RestoreChecks(hub,hubRoot,admin,guest,root,now,Check);
                 string agentRoot=Path.Combine(root,"real-agent");Directory.CreateDirectory(agentRoot);string realCode=hub.Pair().Code;
                 var realConfig=new HostAgentConfig{Name="Live collector test",PairingCode=realCode,Connection=new(){Url=connection.Url,CertificateSha256=connection.CertificateSha256}};
                 string realFile=Path.Combine(agentRoot,"agent.json");FleetFiles.Write(realFile,realConfig);

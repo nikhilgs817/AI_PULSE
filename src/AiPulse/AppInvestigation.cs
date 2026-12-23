@@ -36,6 +36,7 @@ public static class AppInvestigation
 
     static FleetConnection? Fleet(AppSettings s) => s.FleetDashboard && s.FleetConnectionFile is { } file && File.Exists(file) ? FleetFiles.Read<FleetConnection>(file) : null;
 
+    internal static FleetConnection? Connection(AppSettings s) => Fleet(s);
     internal static bool Central(AppSettings s) => Fleet(s) != null;
     /// <summary>How fresh the Hub's own backups are, by the host that is worst off.</summary>
     internal static (string Label, string Value, string State) BackupVital(IReadOnlyCollection<HostSummary> hosts, DateTimeOffset now)
@@ -46,7 +47,7 @@ public static class AppInvestigation
         long oldest = hosts.Min(h => h.LastBackup!.Value);
         if (oldest == 0) return (label, "none yet", "warn");
         var at = DateTimeOffset.FromUnixTimeSeconds(oldest);
-        return (label, $"{at.ToLocalTime():MMM d, h:mm tt}", now - at < TimeSpan.FromDays(2) ? "ok" : "warn");
+        return (label, $"{at.ToLocalTime():MMM d, h:mm tt}{(hosts.Min(h => h.BackupCopies) is { } n ? n == 1 ? " · 1 copy" : $" · {n} copies" : "")}", now - at < TimeSpan.FromDays(2) ? "ok" : "warn");
     }
     static T Hub<T>(FleetConnection connection, Func<HttpClient, Task<HttpResponseMessage>> send, int seconds = 20)
     {

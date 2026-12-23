@@ -91,7 +91,19 @@ public sealed partial class MainWindow
             page="Overview";fleet.SelectedHost="";ApplyWindowLayout();layoutPage=null;RenderBody();await Task.Delay(150);
             Check(this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="All hosts")&&this.GetVisualDescendants().OfType<Button>().Count(b=>b.Content?.ToString()?.StartsWith("Monitor ")==true)==2,"All hosts shows fleet status and a drill-down for each host");
             using(var bitmap=new RenderTargetBitmap(new PixelSize((int)Bounds.Width,(int)Bounds.Height),new Vector(96,96))){bitmap.Render(this);bitmap.Save(Path.Combine(Paths.Root,"fleet-all-hosts.png"));}
-            page="Settings";layoutPage=null;RenderBody();await Task.Delay(150);Check(this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="Central dashboard & Host Agents"),"Fleet setup provides hub, network profile, pairing and boot-agent installation controls");
+            string saved=Path.Combine(root,"ui-connection.json");FleetFiles.Write(saved,connection);localService.Settings.FleetConnectionFile=saved;hub.Maintain();page="Settings";layoutPage=null;RenderBody();
+            NumericUpDown? HubNumber(string name)=>this.GetVisualDescendants().OfType<NumericUpDown>().FirstOrDefault(c=>AutomationProperties.GetName(c)=="Hub "+name);
+            for(int i=0;i<100&&(HubNumber("daily copies")==null||hubBackupBusy);i++)await Task.Delay(100);
+            Check(HubNumber("daily copies")?.Value==3&&HubNumber("weekly copies")?.Value==4&&HubNumber("limit per computer · gb")?.Value==4&&this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text?.StartsWith("Ubuntu node · fixture · ")==true&&t.Text.Contains("1 copy")),"Settings shows the Hub's backups and their limits");
+            HubNumber("daily copies")!.Value=5;this.GetVisualDescendants().OfType<Button>().Single(b=>Equals(b.Content,"Save Hub backup settings")).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            for(int i=0;i<100&&(hubBackupBusy||hub.Backups().DailyCopies!=5);i++)await Task.Delay(100);Check(hub.Backups().DailyCopies==5&&hubBackupNotice=="Hub backup settings saved.","Saving changes the Hub");
+            string secondFolder=Path.Combine(Paths.Root,"second-copy");Directory.CreateDirectory(secondFolder);localService.Settings.HubCopyFolder=secondFolder;for(int i=0;i<100&&!fleet.Hosts.All(h=>h.LastBackup>0);i++)await Task.Delay(100);nextHubCopy=0;CheckHubCopy(J.Now);if(hubCopy!=null)await hubCopy;
+            Check(Directory.GetFiles(secondFolder,"*.db.gz",SearchOption.AllDirectories).Length==2&&localService.Settings.HubCopyError==null,"A new Hub backup is copied to the second folder by itself");
+            Check(this.GetVisualDescendants().OfType<Button>().Single(b=>Equals(b.Content,"Save and copy now")).IsEnabled,"The copy button is ready again when a copy is done");
+            nextHubCopy=0;hubCopy=null;CheckHubCopy(J.Now);Check(hubCopy==null,"A backup that was already copied is left alone");
+            await Task.Delay(200);var backupsTitle=this.GetVisualDescendants().OfType<TextBlock>().Single(t=>t.Text=="Hub backups");backupsTitle.BringIntoView(new Rect(0,0,10,620));await Task.Delay(300);
+            using(var bitmap=new RenderTargetBitmap(new PixelSize((int)Bounds.Width,(int)Bounds.Height),new Vector(96,96))){bitmap.Render(this);bitmap.Save(Path.Combine(Paths.Root,"hub-backups.png"));}
+            localService.Settings.HubCopyFolder=null;localService.Settings.LastHubCopy=null;localService.Settings.FleetConnectionFile=null;Check(this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text=="Central dashboard & Host Agents"),"Fleet setup provides hub, network profile, pairing and boot-agent installation controls");
         }
         finally{fleet?.Dispose();fleet=null;stop.Cancel();try{await task;}catch(OperationCanceledException){}localService.Settings.Compact=false;page="Overview";layoutPage=null;ApplyWindowLayout();RenderBody();}
     }

@@ -7,7 +7,7 @@ namespace AiPulse;
 
 public sealed record BackupPolicy(int DailyCopies=3,int WeeklyCopies=4,int BudgetMiB=512)
 {
-    public BackupPolicy Bounded()=>new(Math.Clamp(DailyCopies,1,14),Math.Clamp(WeeklyCopies,0,12),Math.Clamp(BudgetMiB,64,8192));
+    public BackupPolicy Bounded()=>new(Math.Clamp(DailyCopies,1,14),Math.Clamp(WeeklyCopies,0,12),Math.Clamp(BudgetMiB,64,65536));
 }
 public sealed record BackupEntry(string File,long Bytes,DateTime At);
 
@@ -65,14 +65,15 @@ public sealed partial class Storage
         try{using(var input=CheckedStream(file))Unpack(input,file,temp,CancellationToken.None);CheckDatabase(temp);File.Move(temp,target,false);}
         finally{CleanScratch(temp);}
     }
-    internal static void RestoreClosedDatabase(string backup,string database)
+    /// <summary>Returns where the replaced database was kept. prepare can change the verified copy before it takes its place.</summary>
+    internal static string? RestoreClosedDatabase(string backup,string database,Action<string>? prepare=null)
     {
         var staged=database+".restore-"+Guid.NewGuid().ToString("N");
         var quarantine=database+".before-restore-"+DateTime.UtcNow.ToString("yyyyMMddHHmmss")+"-"+Guid.NewGuid().ToString("N")[..8];
         var moved=new List<(string Original,string Saved)>();
         try
         {
-            MaterializeBackup(backup,staged);
+            MaterializeBackup(backup,staged);prepare?.Invoke(staged);
             if(File.Exists(database))
                 using(new FileStream(database,FileMode.Open,FileAccess.ReadWrite,FileShare.None)){}
             foreach(var suffix in new[]{"","-wal","-shm","-journal"})
@@ -81,7 +82,7 @@ public sealed partial class Storage
                 File.Move(database+suffix,quarantine+suffix);
                 moved.Add((database+suffix,quarantine+suffix));
             }
-            File.Move(staged,database);
+            File.Move(staged,database);return moved.Count>0?quarantine:null;
         }
         catch
         {
@@ -135,11 +136,14 @@ public sealed partial class Storage
         foreach(var entry in selected.DistinctBy(f=>f.File).OrderByDescending(f=>f.At))if(!keep.Contains(entry.File)&&size+entry.Bytes<=budget){keep.Add(entry.File);size+=entry.Bytes;}
         return keep; // The newest verified snapshot survives even if it alone exceeds the budget.
     }
+    internal static bool IsBackupName(string name)=>Regex.IsMatch(name,@"^pulse-\d{8}-\d{6}(?:-\d{3}-[a-f0-9]{8})?\.db(?:\.gz)?\z");
+    /// <summary>Finished backups, newest first.</summary>
+    internal static List<BackupEntry> BackupFiles(string folder)=>Directory.Exists(folder)?ManagedBackups(folder).OrderByDescending(f=>f.At).ToList():[];
     static List<BackupEntry> ManagedBackups(string folder)=>Directory.EnumerateFiles(folder,"pulse-*")
-        .Where(f=>Regex.IsMatch(Path.GetFileName(f),@"^pulse-\d{8}-\d{6}(?:-\d{3}-[a-f0-9]{8})?\.db(?:\.gz)?$")&&File.Exists(f+".sha256"))
+        .Where(f=>IsBackupName(Path.GetFileName(f))&&File.Exists(f+".sha256"))
         .Select(f=>new BackupEntry(f,new FileInfo(f).Length,File.GetLastWriteTimeUtc(f))).ToList();
-    /// <summary>When the newest finished backup in a folder was written, or 0.</summary>
-    public static long NewestBackup(string folder)=>Directory.Exists(folder)&&ManagedBackups(folder) is {Count:>0} files?new DateTimeOffset(files.Max(f=>f.At)).ToUnixTimeSeconds():0;
+    /// <summary>When the newest finished backup in a folder was written, or 0, and how many there are.</summary>
+    public static (long At,int Copies) BackupSummary(string folder)=>Directory.Exists(folder)&&ManagedBackups(folder) is {Count:>0} files?(new DateTimeOffset(files.Max(f=>f.At)).ToUnixTimeSeconds(),files.Count):(0,0);
     public static void PruneBackups(string folder,BackupPolicy policy)
     {
         var files=ManagedBackups(folder);var keep=SelectBackups(files,policy);

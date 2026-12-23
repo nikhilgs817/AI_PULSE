@@ -25,6 +25,11 @@ public sealed class HubConfig
     public string AdminHash {get;set;}="";
     public int RetentionDays {get;set;}=90;
     public string EnrollmentSecret {get;set;}=FleetFiles.Secret();
+    // Per host. Central history is larger than a desktop's, so its limit is too: at 512 MiB only the newest copy fitted.
+    public int BackupDailyCopies {get;set;}=3;
+    public int BackupWeeklyCopies {get;set;}=4;
+    public int BackupBudgetMiB {get;set;}=4096;
+    [System.Text.Json.Serialization.JsonIgnore] public BackupPolicy BackupPolicy=>new BackupPolicy(BackupDailyCopies,BackupWeeklyCopies,BackupBudgetMiB).Bounded();
 }
 public sealed class HostAgentConfig
 {
@@ -40,11 +45,11 @@ public sealed class HostAgentConfig
 public record Enrollment(string Code,string InstallationId,string Name,string NetworkType);
 public record EnrollmentResult(string HostId,string Token,string HubId);
 public record PairingTicket(string Code,long ExpiresAt);
-public record IngestBatch(string InstallationId,List<SyncEvent> Events,bool SupportsRejection=false);
-public record IngestAck(string HubId,List<long> Accepted,List<RejectedEvent>? Rejected=null);
+public record IngestBatch(string InstallationId,List<SyncEvent> Events,bool SupportsRejection=false,string? ResendId=null);
+public record IngestAck(string HubId,List<long> Accepted,List<RejectedEvent>? Rejected=null,ResendRequest? Resend=null);
 public record RejectedEvent(long Sequence,string Reason);
 /// <summary>LastBackup is when the Hub last backed up this host: 0 for not yet, null from a Hub before 7.0.1, which does not say.</summary>
-public record HostSummary(string Id,string Name,string Platform,string NetworkType,long ReceivedAt,long SampledAt,string Status,long QueueCount,long QueueBytes,long? LastBackup=null,string? BackupError=null);
+public record HostSummary(string Id,string Name,string Platform,string NetworkType,long ReceivedAt,long SampledAt,string Status,long QueueCount,long QueueBytes,long? LastBackup=null,string? BackupError=null,int? BackupCopies=null);
 public sealed record HostSnapshot
 {
     public List<MonitorService.CollectorStatus> Collectors {get;init;}=[];
