@@ -39,7 +39,7 @@ internal sealed partial class WebApi
                 return new{text,by};
             }
             case "job-run":
-                if(S("id")=="restart"){await jobs.Run("restart");_=Task.Delay(400,CancellationToken.None).ContinueWith(_=>Restart());return Said("Restarting");}
+                if(S("id")=="restart"){_=Task.Delay(400,CancellationToken.None).ContinueWith(_=>Restart());return Said("Restarting");}
                 _=jobs.Run(S("id"));return Said("Started");
             case "job-set":jobs.Set(S("id"),body.Get("on").ValueKind is JsonValueKind.True or JsonValueKind.False?body.Get("on").GetBoolean():null,body.Get("schedule").ValueKind==JsonValueKind.Object?body.Get("schedule").Deserialize<JobSchedule>(Web):null,body.Get("approve").ValueKind==JsonValueKind.True);return Said("Saved");
             case "hub":
@@ -50,15 +50,15 @@ internal sealed partial class WebApi
             {
                 MustOwn();var backup=Storage.BackupFiles(BackupFolder).FirstOrDefault(b=>Path.GetFileName(b.File)==S("file"))??throw new WebDataException("This backup is no longer there.");
                 await Task.Run(()=>Storage.VerifyBackup(backup.File),ct);
-                if(Demo)return Said("The backup was checked and is good. The demo keeps its own data.");
+                if(Demo){jobs.Record("restore",new(J.Now,true,"Checked. The demo keeps its own data",0));return Said("The backup was checked and is good. The demo keeps its own data.");}
                 // The database must be closed first, so a fresh start of this program puts the copy in place.
                 File.WriteAllText(Path.Combine(Paths.Root,"restore-next.txt"),backup.File);_=Task.Delay(400,CancellationToken.None).ContinueWith(_=>Restart());return Said("The backup is good. AI Pulse is restarting with it.");
             }
             case "scan":disk.Scan(S("root"));return Said("Looking");
             case "scan-stop":disk.Cancel();return Said("Stopped");
             case "delete":return Said(await disk.Delete(S("root"),S("path"),ct));
-            case "sweep":Test("sweep",S("model"),"");return Said("Started");
-            case "evals":Test("evals",S("model"),S("suite"));return Said("Started");
+            case "sweep":Choose("sweep",S("model"),"");_=jobs.Run("sweep");return Said("Started");
+            case "evals":Choose("evals",S("model"),S("suite"));_=jobs.Run("evals");return Said("Started");
             case "test-stop":testing?.Cancel();return Said("Stopped");
             case "lab-start":if(labs.All().Any(l=>l.EndMs==null))throw new WebDataException("A lab is already recording.");labs.Start(S("name").Length>120?S("name")[..120]:S("name"),DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());return Said("Recording");
             case "lab-stop":return new{text="Report saved",file=Path.GetFileName((await Task.Run(()=>labs.Stop(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),l=>LabReport(host,l)),ct))?.Report??"")};
@@ -183,37 +183,44 @@ internal sealed partial class WebApi
         foreach(var f in Directory.EnumerateFiles(folder,"*.json").OrderByDescending(File.GetLastWriteTimeUtc).Take(60))try{if(JsonSerializer.Deserialize<EvalRun>(File.ReadAllText(f),FleetFiles.Json) is {} run)runs.Add(run);}catch(Exception e)when(e is JsonException or IOException){}
         return runs.GroupBy(r=>(r.Suite,r.Model)).Select(g=>{var x=g.OrderByDescending(r=>r.Time).ToList();return (object)new{suite=g.Key.Suite,model=g.Key.Model,time=x[0].Time,passed=x[0].Passed,of=x[0].Answers.Count,seconds=x[0].MeanMs/1000,before=x.Count>1?(int?)x[1].Passed:null,wrong=x[0].Answers.Where(a=>!a.Passed).Select(a=>new{a.Id,a.Why})};}).ToList();
     }
-    void Test(string kind,string model,string suite)
+    /// <summary>Keeps what a test was last run with, so the Automation Hub can run it again with one press.</summary>
+    void Choose(string kind,string model,string suite)
     {
         if(test is {Running:true})throw new WebDataException("A test is already running.");
         if(model.Length is 0 or >300)throw new WebDataException("Choose a model.");
+        if(kind=="evals"&&!Evals.Suites().Contains(suite))throw new WebDataException("Choose a set of questions.");
+        if(kind=="sweep")choices.SweepModel=model;else{choices.EvalsModel=model;choices.EvalsSuite=suite;}Save();
+    }
+    /// <summary>Runs a test and gives back its result in one line. The Tests page follows the steps.</summary>
+    async Task<string> Test(string kind,string model,string suite,CancellationToken closing)
+    {
+        if(test is {Running:true})throw new WebDataException("A test is already running.");
+        if(model=="")throw new WebDataException("Choose a model on the Tests page once.");
         string url=LocalAssistant.Endpoint(data.Settings.OllamaUrl).ToString().TrimEnd('/');
-        testing=new();var ct=testing.Token;test=new(kind,model,true,"Starting",null,null,null,null);
+        testing=CancellationTokenSource.CreateLinkedTokenSource(closing);var ct=testing.Token;test=new(kind,model,true,"Starting",null,null,null,null);
         void Step(string text){if(test is {} t)test=t with{Progress=text};}
-        _=Task.Run(async()=>
+        try
         {
-            try
+            if(kind=="sweep")
             {
-                if(kind=="sweep")
-                {
-                    SweepResult result;
-                    if(Demo){var points=new List<SweepPoint>();foreach(var (n,rate,p95) in new[]{(1,62.0,1900.0),(2,118,2000),(4,201,2300),(8,209,5100)}){Step($"Testing {n} at once");await Task.Delay(700,ct);points.Add(new(n,8,0,p95*.8,p95,rate,rate/128));}result=new(model,DateTimeOffset.Now,points,LoadSweep.Knee(points));}
-                    else result=await LoadSweep.Run(local,url,model,LoadSweep.Levels,8,128,Step,ct);
-                    test=test! with{Running=false,Sweep=result,Progress=LoadSweep.Verdict(result),Report=Path.GetFileName(Write($"sweep-{Slug(model)}-{DateTime.Now:yyyyMMdd-HHmmss}.md",LoadSweep.Markdown(result)))};
-                }
-                else
-                {
-                    if(!Evals.Suites().Contains(suite))throw new WebDataException("Choose a set of questions.");
-                    var cases=Evals.Parse(File.ReadAllText(Path.Combine(Evals.Folder,suite+".jsonl")));EvalRun run;
-                    if(Demo){var answers=new List<EvalAnswer>();foreach(var c in cases){Step($"Question {answers.Count+1} of {cases.Count}");await Task.Delay(400,ct);answers.Add(new(c.Id,true,"","",21,940));}run=new(suite,model,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),answers);}
-                    else run=await Evals.Run(local,url,model,suite,cases,256,Step,ct);
-                    var before=Evals.Previous(run);Evals.Save(run);
-                    test=test! with{Running=false,Progress=$"{run.Passed} of {run.Answers.Count} right",Evals=new{run.Passed,of=run.Answers.Count,before=before?.Passed},Report=Path.GetFileName(Write($"evals-{Slug(suite)}-{Slug(model)}-{DateTime.Now:yyyyMMdd-HHmmss}.md",Evals.Markdown(run,before)))};
-                }
+                SweepResult result;
+                if(Demo){var points=new List<SweepPoint>();foreach(var (n,rate,p95) in new[]{(1,62.0,1900.0),(2,118,2000),(4,201,2300),(8,209,5100)}){Step($"Testing {n} at once");await Task.Delay(700,ct);points.Add(new(n,8,0,p95*.8,p95,rate,rate/128));}result=new(model,DateTimeOffset.Now,points,LoadSweep.Knee(points));}
+                else result=await LoadSweep.Run(local,url,model,LoadSweep.Levels,8,128,Step,ct);
+                test=test! with{Running=false,Sweep=result,Progress=LoadSweep.Verdict(result),Report=Path.GetFileName(Write($"sweep-{Slug(model)}-{DateTime.Now:yyyyMMdd-HHmmss}.md",LoadSweep.Markdown(result)))};
             }
-            catch(OperationCanceledException){test=test! with{Running=false,Error="Stopped"};}
-            catch(Exception e){Paths.Log("web-test",e);test=test! with{Running=false,Error=e is WebDataException or InvalidDataException?e.Message:"The test could not finish. Check that Ollama runs and has this model."};}
-        });
+            else
+            {
+                if(!Evals.Suites().Contains(suite))throw new WebDataException("Choose a set of questions.");
+                var cases=Evals.Parse(File.ReadAllText(Path.Combine(Evals.Folder,suite+".jsonl")));EvalRun run;
+                if(Demo){var answers=new List<EvalAnswer>();foreach(var c in cases){Step($"Question {answers.Count+1} of {cases.Count}");await Task.Delay(400,ct);answers.Add(new(c.Id,true,"","",21,940));}run=new(suite,model,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),answers);}
+                else run=await Evals.Run(local,url,model,suite,cases,256,Step,ct);
+                var before=Evals.Previous(run);Evals.Save(run);
+                test=test! with{Running=false,Progress=$"{run.Passed} of {run.Answers.Count} right",Evals=new{run.Passed,of=run.Answers.Count,before=before?.Passed},Report=Path.GetFileName(Write($"evals-{Slug(suite)}-{Slug(model)}-{DateTime.Now:yyyyMMdd-HHmmss}.md",Evals.Markdown(run,before)))};
+            }
+        return $"{model}: {test!.Progress.TrimEnd('.')}";
+        }
+        catch(OperationCanceledException){test=test! with{Running=false,Error="Stopped"};throw new WebDataException("Stopped");}
+        catch(Exception e){Paths.Log("web-test",e);test=test! with{Running=false,Error=e is WebDataException or InvalidDataException?e.Message:"The test could not finish. Check that Ollama runs and has this model."};throw new WebDataException(test.Error!);}
     }
     object Report(string file)
     {
@@ -231,8 +238,17 @@ internal sealed partial class WebApi
     // ---------- jobs ----------
     List<JobInfo> Jobs()
     {
-        const string safe="Looking after your data",tidy="Tidying up",self="The app itself";var never=new JobSchedule("never");var s=data.Settings;var list=new List<JobInfo>();
-        Task<string> Nothing(CancellationToken _)=>throw new WebDataException(data.Locked!);
+        const string always="Working all the time",safe="Looking after your data",tidy="Tidying up",self="The app itself",hand="You start these";var never=new JobSchedule("never");var s=data.Settings;var list=new List<JobInfo>();
+        Task<string> Nothing(CancellationToken _)=>throw new WebDataException(data.Locked??"Start this one with its button on the page.");
+        list.Add(new("readings",always,"Read the sensors",Owner?"Hardware, models, agents and logs, every few seconds. A reader that fails tries again by itself.":data.Mode=="hub"?"Done by the service on each computer.":"Done by your current AI Pulse, every two seconds.",never,Nothing){Always=true,Late=Owner?0:120,Parts=Readers,RunBy=()=>
+        {
+            var parts=Readers();var bad=parts.Where(p=>!p.Ok).ToList();long at=data.View(data.DefaultHost).Snapshot.SampledAt;
+            return parts.Count==0?null:new(at,bad.Count==0,bad.Count==0?parts.Count==1?"Working":$"All {parts.Count} are working":string.Join(", ",bad.Take(2).Select(p=>p.Name))+(bad.Count>2?$" and {bad.Count-2} more":"")+(bad.Count==1?" has stopped":" have stopped"),0);
+        },Runs=Owner?"restart":null,Button="Restart"});
+        list.Add(new("alert-rules",always,"Check the alert rules","Every rule is checked with each new reading. AI Pulse only tells you, it never stops a model.",never,Nothing){Always=true,RunBy=()=>
+        {
+            var view=data.View(data.DefaultHost);return new(view.Snapshot.SampledAt,view.Fresh,view.Fresh?"Working":"No new readings to check",0);
+        }});
         if(Owner)
         {
             list.Add(new("backup",safe,"Back up the history",$"Checks each copy. Keeps {s.BackupPolicy.DailyCopies} daily and {s.BackupPolicy.WeeklyCopies} weekly.",new("day",0,120),ct=>Task.Run(()=>
@@ -245,12 +261,13 @@ internal sealed partial class WebApi
         else
         {
             JobRun? Backed()=>data.Mode=="hub"?HubBackup():data.Settings.LastBackupError is {Length:>0} error?new(0,false,error,0):DateTimeOffset.TryParse(data.Settings.LastBackup,out var at)?new(at.ToUnixTimeSeconds(),true,"Worked",0):null;
-            list.Add(new("old-backup",safe,"Back up the history",data.Mode=="hub"?"Done by the hub for every computer.":$"Done by your current AI Pulse. Keeps {s.BackupPolicy.DailyCopies} daily and {s.BackupPolicy.WeeklyCopies} weekly.",new("day",0,0),Nothing){RunBy=Backed});
+            list.Add(new("old-backup",safe,"Back up the history",data.Mode=="hub"?"Done by the hub for every computer.":$"Done by your current AI Pulse every day while it is open. Copy now makes an extra copy here. Keeps {s.BackupPolicy.DailyCopies} daily and {s.BackupPolicy.WeeklyCopies} weekly.",new("day",0,0),Nothing){RunBy=Backed,Late=26*3600,Runs="backup",Button="Copy now"});
             list.Add(new("backup",safe,"Make an extra copy now","Copies this computer's history into the new app's own folder and checks it. It changes nothing in your current AI Pulse.",never,ct=>Task.Run(()=>
             {
                 string file=data.Read(data.DefaultHost,x=>x.Backup(BackupFolder,new BackupPolicy(1,0,512),ct));Storage.VerifyBackup(file);return "Worked, "+DiskScanner.Bytes(new FileInfo(file).Length);
             },ct)));
-            list.Add(new("old-clean",tidy,"Clean up old readings and log lines",$"Done by your current AI Pulse. Details after 7 days, summaries after {s.RetentionDays} days, log lines after {s.LogRetentionDays} days.",new("hour"),Nothing){RunBy=()=>null});
+            list.Add(new("old-clean",tidy,"Clean up old readings and log lines",$"Done by your current AI Pulse every hour while it is open. Details after 7 days, summaries after {s.RetentionDays} days, log lines after {s.LogRetentionDays} days.",new("hour"),Nothing){RunBy=Cleaned,Late=3*3600});
+            if(data.Mode=="hub"&&s.HubCopyFolder is {Length:>0})list.Add(new("hub-copy",safe,"Copy the hub's backups to a second folder","Done by your current AI Pulse while it is open.",new("day",0,0),Nothing){Late=26*3600,RunBy=()=>data.Settings.HubCopyError is {Length:>0} error?new(0,false,error,0):DateTimeOffset.TryParse(data.Settings.LastHubCopy,out var at)?new(at.ToUnixTimeSeconds(),true,"Worked",0):null});
         }
         list.Add(new("second",safe,"Copy backups to a second place","Protects you if the first drive fails. Set the folder below.",new("day",0,180),ct=>Task.Run(()=>
         {
@@ -263,7 +280,9 @@ internal sealed partial class WebApi
         list.Add(new("restore-test",safe,"Test that a copy can be put back","Opens the newest copy in a separate folder and reads it. Your history is not touched.",new("month",0,240),ct=>Task.Run<string>(()=>
         {
             var newest=Storage.BackupFiles(BackupFolder).FirstOrDefault();
-            if(newest==null)return Owner?"No copy yet, tested after the first backup":throw new WebDataException("There is no copy to test yet. Make an extra copy first.");
+            // On the first start both jobs are due at once, and the backup needs a moment.
+            for(int wait=0;newest==null&&Owner&&wait<120&&!ct.WaitHandle.WaitOne(1000);wait++)newest=Storage.BackupFiles(BackupFolder).FirstOrDefault();
+            if(newest==null)throw new WebDataException("There is no copy to test yet. Make an extra copy first.");
             string test=Path.Combine(Paths.Root,"restore-test");if(Directory.Exists(test))Directory.Delete(test,true);Directory.CreateDirectory(test);
             try
             {
@@ -274,13 +293,13 @@ internal sealed partial class WebApi
             }
             finally{Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();try{Directory.Delete(test,true);}catch(IOException){}}
         },ct)){OnByDefault=Owner,Button="Test now"});
-        list.Add(new("leftovers",tidy,"Clean up test answers and leftovers","Keeps the newest 20 answers of your question sets, alert files for 12 months and damaged settings for 30 days. Files wait 7 days on hold first.",new("week",0,190),ct=>Task.FromResult(JobHub.CleanLeftovers(Paths.Root,DateTime.UtcNow))){NeedsApproval=true});
+        list.Add(new("leftovers",tidy,"Clean up test answers and leftovers","Keeps the newest 20 answers of your question sets, alert files for 12 months and damaged settings for 30 days. Files wait 7 days on hold first.",new("week",0,190),ct=>Task.FromResult(JobHub.CleanLeftovers(Paths.Root,DateTime.UtcNow))){NeedsApproval=true,Preview=()=>JobHub.LookAtLeftovers(Paths.Root,DateTime.UtcNow)});
         list.Add(new("sizes",tidy,"Measure what AI Pulse itself uses","So you see early when something grows.",new("week",0,200),ct=>Task.Run(()=>
         {
             var parts=new DirectoryInfo(Paths.Root).EnumerateFileSystemInfos().Select(e=>(e.Name,Size:e is FileInfo f?f.Length:e is DirectoryInfo d?d.EnumerateFiles("*",SearchOption.AllDirectories).Sum(x=>x.Length):0)).OrderByDescending(x=>x.Size).ToList();
             return $"{DiskScanner.Bytes(parts.Sum(p=>p.Size))} in all, most in {parts.FirstOrDefault().Name}";
         },ct)){OnByDefault=true,Button="Measure"});
-        list.Add(new("reports",tidy,"Clean up old reports","Moves reports and exports older than the limit to a hold folder, and deletes them after 7 more days.",new("week",0,180),ct=>Task.FromResult(JobHub.CleanReports(Exports,choices.ReportDays,DateTime.UtcNow))){NeedsApproval=true});
+        list.Add(new("reports",tidy,"Clean up old reports","Moves reports and exports older than the limit to a hold folder, and deletes them after 7 more days.",new("week",0,180),ct=>Task.FromResult(JobHub.CleanReports(Exports,choices.ReportDays,DateTime.UtcNow))){NeedsApproval=true,Preview=()=>JobHub.LookAtReports(Exports,choices.ReportDays,DateTime.UtcNow)});
         list.Add(new("update",self,"Look for a new version","Asks GitHub for the newest release. It installs nothing. Command Center updates the app.",new("day",0,240),async ct=>
         {
             if(Demo)return $"Version {WebMode.Version} is the newest (demo)";
@@ -289,12 +308,38 @@ internal sealed partial class WebApi
             using var doc=JsonDocument.Parse(await answer.Content.ReadAsStringAsync(ct));string tag=doc.RootElement.Str("tag_name").TrimStart('v');
             return System.Version.TryParse(tag,out var newest)&&System.Version.TryParse(WebMode.Version,out var have)&&newest>have?$"Version {tag} is available":$"Version {WebMode.Version} is the newest";
         }){Button="Check"});
-        list.Add(new("restart",self,"Restart AI Pulse","This window reloads after a few seconds.",never,_=>Task.FromResult("Restarted")){Button="Restart"});
-        list.Add(new("reset",self,"Reset the new look","Forgets your boards, AI choice and folders on this page. Your history and your current AI Pulse stay as they are.",never,_=>
+        list.Add(new("sweep",hand,"Test how many requests a model can take",choices.SweepModel==""?"Sends more and more requests together. The GPU is busy for about a minute.":$"Runs again with {choices.SweepModel}. The GPU is busy for about a minute.",never,ct=>Test("sweep",choices.SweepModel,"",ct)){Opens=()=>choices.SweepModel==""?"tests":null});
+        list.Add(new("evals",hand,"Test if the answers stayed good",choices.EvalsModel==""?"Asks your own questions and compares the answers with the ones you expect.":$"Asks {choices.EvalsSuite} again with {choices.EvalsModel}.",never,ct=>Test("evals",choices.EvalsModel,choices.EvalsSuite,ct)){Opens=()=>choices.EvalsModel==""?"tests":null});
+        if(Owner)list.Add(new("restore",hand,"Put a copy back","You choose the copy. The current history is saved first, then AI Pulse restarts.",never,Nothing){Button="Choose",Opens=()=>"copies"});
+        list.Add(new("restart",hand,"Restart AI Pulse","This window reloads after a few seconds.",never,Nothing){Button="Restart"});
+        list.Add(new("reset",hand,"Reset the new look","Forgets your boards, AI choice and folders on this page. Your history and your current AI Pulse stay as they are.",never,_=>
         {
             choices.Ai=new();choices.Boards=null;choices.CopyFolder="";choices.ReportDays=90;choices.Prometheus="";Save();return Task.FromResult("Done");
         }){Hold=true,Button="Reset"});
         return list;
+    }
+    static readonly Dictionary<string,string> ReaderNames=new(StringComparer.Ordinal){["collector"]="Hardware",["windows-sensors"]="Windows sensors",["ollama-gateway"]="Ollama gateway",["otlp-receiver"]="Telemetry from tools",["relay-poll"]="Ollama relay",["model-discovery"]="Loaded models",["vllm-metrics"]="vLLM servers",["gpu-details"]="GPU details",
+        ["ollama-server-log"]="Ollama log",["agent-import"]="Agent sessions",["log-collector"]="Logs",["watchdog"]="Check on the readers",["maintenance"]="Upkeep"};
+    /// <summary>Every reader with its last reading. Another AI Pulse on this computer keeps its readers to itself, so its newest reading and its token sources are shown.</summary>
+    List<JobPart> Readers()
+    {
+        var view=data.View(data.DefaultHost);var s=view.Snapshot;
+        if(s.Collectors.Count>0)return s.Collectors.Select(c=>new JobPart(ReaderNames.GetValueOrDefault(c.Name,c.Name),c.LastCompleted,c.LastError==null&&J.Now<=c.NextAttempt+60,c.LastError==null?J.Now<=c.NextAttempt+60?"":"No answer":"Failed, tries again")).ToList();
+        var parts=new List<JobPart>{new("Hardware",s.SampledAt,view.Fresh&&data.Note=="",view.Fresh&&data.Note==""?"":"Your current AI Pulse is closed")};
+        try
+        {
+            foreach(var source in data.Read(data.DefaultHost,x=>x.SourceStates()))
+                if(MainWindow.Classify(source,J.Now) is var state&&state!=MainWindow.Health.Unavailable)parts.Add(new(source.Source,source.LastObserved,state!=MainWindow.Health.Broken&&(state!=MainWindow.Health.Stale||data.Note!=""),source.State));
+        }
+        catch(Microsoft.Data.Sqlite.SqliteException e){Paths.Log("web-readers",e);}
+        return parts;
+    }
+    /// <summary>The other AI Pulse writes no date when it cleans up. Its oldest detailed reading is seven days older than its last clean-up.</summary>
+    JobRun? Cleaned()
+    {
+        long oldest;try{oldest=data.Read(data.DefaultHost,x=>x.OldestDetail());}catch(Microsoft.Data.Sqlite.SqliteException){return null;}
+        if(oldest==0)return null;long at=oldest+7*86400;
+        return at>=J.Now?new(0,true,"Nothing is old enough yet",0):new(at,true,"Worked",0);
     }
     (long At,JobRun? Run) hubBackup;
     JobRun? HubBackup()

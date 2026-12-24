@@ -7,7 +7,7 @@ const port = process.argv[2] || 11462, out = process.argv[3] || path.join(__dirn
 const shots = [
   ['overview', 'overview', 'dark'], ['overview-light', 'overview', 'light'], ['hardware', 'hardware', 'dark'], ['models', 'models', 'dark'],
   ['agents', 'agents', 'dark'], ['usage', 'usage', 'light'], ['history', 'history', 'dark'], ['alerts', 'alerts', 'dark'],
-  ['storage', 'storage', 'light'], ['automation', 'automation', 'dark'], ['settings', 'settings', 'light'], ['old-and-new', 'compare', 'dark'],
+  ['storage', 'storage', 'light'], ['automation', 'automation', 'dark', { width: 1440, height: 1500 }], ['settings', 'settings', 'light'], ['old-and-new', 'compare', 'dark'],
   ['phone', 'overview', 'dark', { width: 390, height: 844 }]
 ];
 (async () => {

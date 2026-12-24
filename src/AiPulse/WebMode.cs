@@ -45,9 +45,11 @@ internal static class WebMode
                 return 0;
             }
             string next=Path.Combine(root,"restore-next.txt");
-            if(File.Exists(next)){string backup=File.ReadAllText(next);File.Delete(next);Storage.RestoreClosedDatabase(backup,Paths.Database);}
+            string? restored=null;
+            if(File.Exists(next)){string backup=File.ReadAllText(next);File.Delete(next);Storage.RestoreClosedDatabase(backup,Paths.Database);restored=Path.GetFileName(backup);}
             using var data=WebSource.Create(source,demo);using var api=new WebApi(data,source);
             data.Start();api.Start();
+            if(restored!=null)api.Came("restore","Put back "+restored);else if(args.Contains("--after"))api.Came("restart","Restarted");
             WebApplication? app=null;
             for(int tries=0;app==null;tries++)
             {

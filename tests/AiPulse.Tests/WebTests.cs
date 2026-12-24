@@ -42,6 +42,33 @@ public sealed class WebTests : IDisposable
     }
 
     [Fact]
+    public async Task SaysWhenAJobWasMissedAndKeepsTheLastGoodRun()
+    {
+        bool works=true;var late=DateTimeOffset.Now.AddHours(-3);
+        JobInfo[] jobs=[new("copy","","Copy","",new("day",0,(int)late.TimeOfDay.TotalMinutes),_=>works?Task.FromResult("Worked"):throw new WebDataException("No room")){OnByDefault=true},
+            new("other","","Other","",new("never"),_=>Task.FromResult("")){Late=3600,RunBy=()=>new(DateTimeOffset.Now.AddHours(-2).ToUnixTimeSeconds(),true,"Worked",0)}];
+        using var hub=new JobHub(root,jobs);
+        JsonElement Row(string id)=>JsonSerializer.SerializeToElement(hub.View(),new JsonSerializerOptions(JsonSerializerDefaults.Web)).EnumerateArray().First(j=>j.GetProperty("id").GetString()==id);
+        Assert.True(Row("copy").GetProperty("missed").GetBoolean());Assert.True(Row("other").GetProperty("missed").GetBoolean());Assert.Equal(2,hub.NeedsYou);
+        long good=(await hub.Run("copy")).At;Assert.False(Row("copy").GetProperty("missed").GetBoolean());Assert.True(Row("copy").GetProperty("next").GetInt64()>good);
+        works=false;for(int i=0;i<60;i++)await hub.Run("copy");
+        Assert.Equal(good,Row("copy").GetProperty("lastOk").GetInt64());Assert.False(Row("copy").GetProperty("recent")[0].GetProperty("ok").GetBoolean());
+    }
+
+    [Fact]
+    public void TheReviewListsExactlyWhatTheCleanUpTakes()
+    {
+        string exports=Path.Combine(root,"exports");Directory.CreateDirectory(Path.Combine(exports,"on-hold"));var now=DateTime.UtcNow;
+        void Old(string name,int days){string f=Path.Combine(exports,name);File.WriteAllText(f,"x");File.SetLastWriteTimeUtc(f,now.AddDays(-days));}
+        Old("lab-one.md",100);Old("lab-new.md",5);Old("my notes.md",400);Old(Path.Combine("on-hold","lab-gone.md"),8);
+        var look=JobHub.LookAtReports(exports,90,now);
+        Assert.Equal([("lab-gone.md",true),("lab-one.md",false)],look.Select(f=>(f.Name,f.Held)).Order());
+        Assert.Equal(4,Directory.GetFiles(exports,"*",SearchOption.AllDirectories).Length);
+        Assert.Equal("1 put on hold for 7 days, 1 deleted",JobHub.CleanReports(exports,90,now));
+        Assert.Empty(JobHub.LookAtReports(exports,90,now));
+    }
+
+    [Fact]
     public void CleanUpHoldsForAWeekAndTouchesOnlyItsOwnFiles()
     {
         string exports=Path.Combine(root,"exports");Directory.CreateDirectory(exports);var now=DateTime.UtcNow;

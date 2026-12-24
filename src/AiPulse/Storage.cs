@@ -311,6 +311,8 @@ public sealed partial class Storage : IDisposable
     {
         lock(gate){using var c=Command("SELECT * FROM alerts ORDER BY active DESC,time DESC LIMIT 100");using var r=c.ExecuteReader();var a=new List<AlertInfo>();while(r.Read())a.Add(new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetInt64(3),r.GetInt64(4)==1));return a;}
     }
+    /// <summary>The time of the oldest detailed reading, or 0 without readings.</summary>
+    internal long OldestDetail(){lock(gate)return Convert.ToInt64(Scalar("SELECT COALESCE(min(time),0) FROM metrics"));}
     public void Retain(long now)
     {
         lock(gate){long cutoff=now-RetentionDays*86400L;Execute("DELETE FROM operations WHERE time<@p0",cutoff);Execute("DELETE FROM metrics WHERE time<@p0",now-7*86400);Execute("DELETE FROM minute_metrics WHERE time<@p0",cutoff);Execute("DELETE FROM usage WHERE time<@p0",cutoff);Execute("DELETE FROM claude_costs WHERE time<@p0",cutoff);Execute("DELETE FROM token_intervals WHERE time<@p0",cutoff);Execute("DELETE FROM token_counter_state WHERE time<@p0",cutoff*1_000_000_000);Execute("DELETE FROM sessions WHERE last_seen<@p0",cutoff);Execute("DELETE FROM agent_spawns WHERE time<@p0",cutoff);Execute("DELETE FROM request_traces WHERE end_ms<@p0",cutoff*1000);Execute("DELETE FROM alerts WHERE time<@p0 AND active=0",cutoff);RetainLogs(now);Execute("PRAGMA wal_checkpoint(PASSIVE)");}

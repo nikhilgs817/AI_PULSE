@@ -92,6 +92,7 @@ internal sealed class DemoSource : WebSource
         var m=Machines.FirstOrDefault(x=>x.Id==host)??throw new InvalidDataException("Unknown computer");bool off=m.Id=="lab-node";long at=off?origin-124*60:J.Now;
         return new(Hosts.First(h=>h.Id==host),new HostSnapshot
         {
+            Collectors=[..new[]{"collector","windows-sensors","model-discovery","gpu-details","agent-import","log-collector"}.Select(c=>new MonitorService.CollectorStatus(c,at,at+8,null))],
             Name=m.Name,Platform=m.Platform,Cpu=m.Cpu,Gpu=m.Gpu,LogicalProcessors=m.Cores,SampledAt=at,Health="Demo data",AgentStatus="Demo data",GatewayStatus="Listening on 127.0.0.1:11435",ReadAgentUsage=true,LastBackup=settings.LastBackup,
             Readings=Readings(m,at),Models=off?[]:Models(m,at),Installed=m.Id=="workstation"?Files.Select(f=>new ModelInfo(m.Name,f.Name,"Installed",f.Size,null,f.Quant,f.Context,"d")).ToList():[new(m.Name,Small,"Installed",2.6,null,"Q4_K_M",131072,"d3")],
             AgentApps=off?[]:Apps(m,at),ProcessSampleTime=DateTime.UtcNow,Processes=off?[]:[..Apps(m,at).Select(a=>new ProcessInfo(a.Processes[0].Id,a.App,a.Cpu,a.MemoryMiB)),new(2210,"Browser",3.1,3690),new(811,"AI Pulse",.8,190)],

@@ -11,6 +11,9 @@ internal sealed class WebChoices
     public AiChoice Ai {get;set;}=new();
     public string CopyFolder {get;set;}="";
     public int ReportDays {get;set;}=90;
+    public string SweepModel {get;set;}="";
+    public string EvalsModel {get;set;}="";
+    public string EvalsSuite {get;set;}="";
     public string Prometheus {get;set;}="";
     public JsonElement? Boards {get;set;}
 }
@@ -42,6 +45,8 @@ internal sealed partial class WebApi : IDisposable
         quotas=new(Demo,()=>data.Settings.ReadAgentUsage);disk=new(Demo,data.Settings,sourceRoot);jobs=new(Paths.Root,Jobs());
     }
     internal void Start(){quotas.Start();jobs.Start();}
+    /// <summary>Writes down that this start finished a restart or put a copy back.</summary>
+    internal void Came(string job,string text)=>jobs.Record(job,new(J.Now,true,text,0));
     void Save(){lock(choices)FleetFiles.Write(choicesFile,choices);}
     async Task<object> Cached(string key,int seconds,Func<Task<object>> make)
     {
@@ -74,6 +79,7 @@ internal sealed partial class WebApi : IDisposable
             "usage"=>await Cached($"usage {host} {S("period","24h")} {S("source")} {S("model")}",8,()=>Task.Run(()=>UsagePage(host,S("period","24h"),S("source"),S("model")))),
             "alerts"=>await AlertsPage(one,ct),
             "storage"=>disk.View(S("root"),q["path"].FirstOrDefault()??""),
+            "automation-review"=>new{id=S("id",""),files=jobs.Preview(S("id",""))},
             "automation"=>new{jobs=jobs.View(),backups=Backups(),data.Mode,data.Locked,choices.CopyFolder,choices.ReportDays,exports=Exports,restore=Owner,waiting=jobs.NeedsYou,folder=BackupFolder},
             "settings"=>SettingsPage(),
             "compare"=>await Task.Run(()=>Compare(one),ct),

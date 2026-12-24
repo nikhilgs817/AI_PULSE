@@ -123,23 +123,29 @@ Hold **Delete** for one second. The folder goes to the Recycle Bin.
 
 ### Automation Hub
 
-Every job has a switch, a schedule, **Run now**, its last result and its history. Jobs run while the new look is open. A time that was missed is caught up once.
+Everything AI Pulse does is in one list: what runs all the time, what runs on a schedule and what you start yourself. Each row shows the last result, the last good run and the next run, with a button to run it again. A row turns red when a run failed or was missed. Jobs run while the new look is open, and a time that was missed is caught up once.
 
 ![Automation Hub](new-look/automation.jpg)
 
 | Job | When | Starts on |
 |---|---|---|
+| Read the sensors | All the time | Yes, **Show all** lists every reader |
+| Check the alert rules | All the time | Yes |
 | Back up the history | Every day | Yes |
 | Copy backups to a second place | Every day | No, choose a folder first |
 | Test that a copy can be put back | Every month | Yes |
 | Clean up old readings and log lines | Every hour | Yes |
-| Clean up test answers and leftovers | Every week | No, needs your approval once |
+| Clean up test answers and leftovers | Every week | No, press **Review** first |
 | Measure what AI Pulse itself uses | Every week | Yes |
-| Clean up old reports | Every week | No, needs your approval once |
+| Clean up old reports | Every week | No, press **Review** first |
 | Look for a new version | Every day | No |
+| Speed test, question test | When you press it | |
+| Put a copy back | When you press it, after the switch | |
 | Restart, reset | When you press it | |
 
-While the current AI Pulse runs, it does its own backup and clean-up. The new look shows those results and does not run them a second time. Files that a clean-up removes wait seven days in a hold folder first.
+**Review** lists the files a clean-up would take now and touches nothing. The rule stays off until you approve it there.
+
+While the current AI Pulse runs, it does its own backup and clean-up. The new look shows those results and does not run them a second time. When they were missed, the row says so. Files that a clean-up removes wait seven days in a hold folder first.
 
 ### Settings
 

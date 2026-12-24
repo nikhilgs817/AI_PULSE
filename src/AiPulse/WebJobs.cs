@@ -28,7 +28,11 @@ internal sealed class JobState
     public JobSchedule? Schedule {get;set;}
     public List<JobRun> Runs {get;set;}=[];
 }
-/// <summary>One thing AI Pulse can do by itself.</summary>
+/// <summary>One piece of a job that never stops, such as one of the readers.</summary>
+internal sealed record JobPart(string Name,long Last,bool Ok,string Text);
+/// <summary>A file a clean-up would take now. Held means it leaves the hold folder for good.</summary>
+internal sealed record JobFile(string Name,long Bytes,long At,bool Held);
+/// <summary>One thing AI Pulse can do, by itself or when a person asks.</summary>
 internal sealed record JobInfo(string Id,string Group,string Name,string About,JobSchedule Default,Func<CancellationToken,Task<string>> Work)
 {
     /// <summary>It deletes files, so the person approves the rule once before it may run by itself.</summary>
@@ -36,9 +40,21 @@ internal sealed record JobInfo(string Id,string Group,string Name,string About,J
     internal bool OnByDefault {get;init;}
     /// <summary>Destroys something that can't be brought back with one click. The page asks for a press and hold.</summary>
     internal bool Hold {get;init;}
-    /// <summary>The job belongs to the other AI Pulse for now. This is what is known about its last run.</summary>
+    /// <summary>The job belongs to the other AI Pulse for now. This is what is known about its last run. A time of 0 means the time is not known.</summary>
     internal Func<JobRun?>? RunBy {get;init;}
     internal string Button {get;init;}="Run now";
+    /// <summary>For a job of the other AI Pulse: after this many seconds without a run it was missed.</summary>
+    internal long Late {get;init;}
+    /// <summary>It works all the time and has no schedule.</summary>
+    internal bool Always {get;init;}
+    /// <summary>What a job that works all the time is made of.</summary>
+    internal Func<IReadOnlyList<JobPart>>? Parts {get;init;}
+    /// <summary>What a clean-up would take if it ran now. Nothing is touched.</summary>
+    internal Func<IReadOnlyList<JobFile>>? Preview {get;init;}
+    /// <summary>The button runs this other job.</summary>
+    internal string? Runs {get;init;}
+    /// <summary>The button opens this part of the page first, because the job needs a choice.</summary>
+    internal Func<string?>? Opens {get;init;}
 }
 
 /// <summary>
@@ -48,6 +64,8 @@ internal sealed record JobInfo(string Id,string Group,string Name,string About,J
 internal sealed class JobHub : IDisposable
 {
     const int KeptRuns=50;
+    /// <summary>A job is missed when its time passed this many seconds ago and it hasn't started.</summary>
+    internal const int Grace=900;
     readonly string file;
     readonly object gate=new();
     readonly Dictionary<string,JobState> states;
@@ -91,11 +109,27 @@ internal sealed class JobHub : IDisposable
                     if(e is not (WebDataException or OperationCanceledException))Paths.Log("job-"+id,e);
                     run=new(at,false,e switch{WebDataException=>e.Message,OperationCanceledException=>"Stopped before it finished",UnauthorizedAccessException=>"This account may not write there",IOException=>"A file or drive could not be used",_=>"Failed: "+e.GetType().Name},clock.Elapsed.TotalSeconds);
                 }
-                lock(gate){states[id].Runs.Add(run);if(states[id].Runs.Count>KeptRuns)states[id].Runs.RemoveRange(0,states[id].Runs.Count-KeptRuns);running.Remove(id);Save();}
+                lock(gate){running.Remove(id);Keep(id,run);}
                 return run;
             });
             work.RemoveAll(t=>t.IsCompleted);work.Add(task);return task;
         }
+    }
+    /// <summary>Adds a run that finished outside the hub, such as a restart, which ends the program that began it.</summary>
+    internal void Record(string id,JobRun run){lock(gate)Keep(id,run);}
+    void Keep(string id,JobRun run)
+    {
+        if(!states.TryGetValue(id,out var s))return;
+        // The last good run stays known, however many failures follow it.
+        s.Runs.Add(run);while(s.Runs.Count>KeptRuns)s.Runs.RemoveAt(s.Runs[0].Ok&&s.Runs.Count(r=>r.Ok)==1?1:0);
+        Save();
+    }
+    internal IReadOnlyList<JobFile> Preview(string id)=>(Jobs.FirstOrDefault(j=>j.Id==id)?.Preview??throw new InvalidDataException("This job takes no files."))();
+    /// <summary>True when the time of a job passed a while ago and it has not started since. A job that works all the time is judged by its last reading.</summary>
+    bool Missed(JobInfo j,JobState s,JobRun? other,DateTimeOffset now)
+    {
+        if(j.RunBy!=null)return j.Late>0&&other is {At:>0} o&&now.ToUnixTimeSeconds()-o.At>j.Late;
+        return s is {On:true,Approved:true}&&!running.Contains(j.Id)&&(s.Schedule??j.Default).Due(now) is {} due&&(now-due).TotalSeconds>=Grace&&due.ToUnixTimeSeconds()>(s.Runs.LastOrDefault()?.At??0);
     }
     internal void Set(string id,bool? on,JobSchedule? schedule,bool approve)
     {
@@ -116,11 +150,21 @@ internal sealed class JobHub : IDisposable
         lock(gate)return Jobs.Select(j=>
         {
             var s=states[j.Id];var schedule=s.Schedule??j.Default;var other=j.RunBy?.Invoke();var runs=j.RunBy==null?s.Runs.ToList():other==null?[]:[other];
-            return new{j.Id,j.Group,j.Name,j.About,j.Hold,j.Button,External=j.RunBy!=null,s.On,s.Approved,Schedule=schedule,Next=j.RunBy==null&&s.On&&s.Approved?schedule.Next(now)?.ToUnixTimeSeconds():null,Running=running.Contains(j.Id),Runs=runs.TakeLast(20).Reverse()};
+            var parts=j.Parts?.Invoke();
+            return new{j.Id,j.Group,j.Name,j.About,j.Hold,j.Button,External=j.RunBy!=null,j.Always,j.Runs,Opens=j.Opens?.Invoke(),Parts=parts,Review=j.Preview!=null,s.On,s.Approved,Schedule=schedule,Running=running.Contains(j.Runs??j.Id),
+                // The four fields Command Center reads from every app.
+                LastOk=runs.LastOrDefault(r=>r.Ok&&r.At>0)?.At,Next=j.RunBy==null&&s.On&&s.Approved?schedule.Next(now)?.ToUnixTimeSeconds():null,Missed=Missed(j,s,other,now),Recent=runs.TakeLast(20).Reverse()};
         }).ToList();
     }
-    /// <summary>Jobs that wait for the person: a rule to approve, or a last run that failed.</summary>
-    internal int NeedsYou{get{lock(gate)return Jobs.Count(j=>j.RunBy==null&&(j.NeedsApproval&&!states[j.Id].Approved||states[j.Id].Runs.LastOrDefault() is {Ok:false})||j.RunBy?.Invoke() is {Ok:false});}}
+    /// <summary>Jobs that wait for the person: a rule to approve, a last run that failed, or a run that was missed.</summary>
+    internal int NeedsYou
+    {
+        get
+        {
+            var now=DateTimeOffset.Now;
+            lock(gate)return Jobs.Count(j=>{var s=states[j.Id];var other=j.RunBy?.Invoke();return j.NeedsApproval&&!s.Approved||(j.RunBy==null?s.Runs.LastOrDefault():other) is {Ok:false}||Missed(j,s,other,now);});
+        }
+    }
     public void Dispose(){stop.Cancel();Task[] pending;lock(gate)pending=[..work];try{Task.WaitAll(pending,8000);}catch(AggregateException){}}
 
     /// <summary>
@@ -129,26 +173,44 @@ internal sealed class JobHub : IDisposable
     /// </summary>
     internal static string Tidy(string folder,Func<string,bool> ours,Func<IEnumerable<FileInfo>,IEnumerable<FileInfo>> old,DateTime utcNow)
     {
-        if(!Directory.Exists(folder))return "Nothing to clean up";
-        var held=new DirectoryInfo(Path.Combine(folder,"on-hold"));int moved=0,removed=0;
-        if(held.Exists)foreach(var f in held.GetFiles().Where(f=>ours(f.Name)&&f.LastWriteTimeUtc<utcNow.AddDays(-7))){f.Delete();removed++;}
-        foreach(var f in old(new DirectoryInfo(folder).GetFiles().Where(f=>ours(f.Name))).ToList())
+        var (hold,delete)=Plan(folder,ours,old,utcNow);string held=Path.Combine(folder,"on-hold");
+        foreach(var f in delete)f.Delete();
+        foreach(var f in hold)
         {
-            held.Create();string to=Path.Combine(held.FullName,f.Name);File.Move(f.FullName,to,true);
-            File.SetLastWriteTimeUtc(to,utcNow);moved++; // its date there is the day the hold began
+            Directory.CreateDirectory(held);string to=Path.Combine(held,f.Name);File.Move(f.FullName,to,true);
+            File.SetLastWriteTimeUtc(to,utcNow); // its date there is the day the hold began
         }
-        return moved+removed==0?"Nothing to clean up":$"{moved} put on hold for 7 days, {removed} deleted";
+        return hold.Count+delete.Count==0?"Nothing to clean up":$"{hold.Count} put on hold for 7 days, {delete.Count} deleted";
+    }
+    static (List<FileInfo> Hold,List<FileInfo> Delete) Plan(string folder,Func<string,bool> ours,Func<IEnumerable<FileInfo>,IEnumerable<FileInfo>> old,DateTime utcNow)
+    {
+        if(!Directory.Exists(folder))return ([],[]);
+        var held=new DirectoryInfo(Path.Combine(folder,"on-hold"));
+        return (old(new DirectoryInfo(folder).GetFiles().Where(f=>ours(f.Name))).ToList(),held.Exists?held.GetFiles().Where(f=>ours(f.Name)&&f.LastWriteTimeUtc<utcNow.AddDays(-7)).ToList():[]);
+    }
+    /// <summary>One set of files a clean-up looks after. The review and the clean-up use the same rule, so they can't disagree.</summary>
+    sealed record Rule(string What,string Folder,Func<string,bool> Ours,Func<IEnumerable<FileInfo>,IEnumerable<FileInfo>> Old)
+    {
+        internal string Run(DateTime now)=>Tidy(Folder,Ours,Old,now);
+        internal IEnumerable<JobFile> Look(DateTime now)
+        {
+            var (hold,delete)=Plan(Folder,Ours,Old,now);
+            return hold.Select(f=>(f,false)).Concat(delete.Select(f=>(f,true))).Select(x=>new JobFile(x.f.Name,x.f.Length,new DateTimeOffset(x.f.LastWriteTimeUtc,TimeSpan.Zero).ToUnixTimeSeconds(),x.Item2));
+        }
     }
     /// <summary>Reports and exports older than the limit, by the names AI Pulse gives them.</summary>
-    internal static string CleanReports(string exports,int days,DateTime utcNow)=>Tidy(exports,n=>(n.EndsWith(".md",StringComparison.Ordinal)||n.EndsWith(".csv",StringComparison.Ordinal))&&new[]{"lab-","compare-","usage-","sweep-","evals-","investigation-"}.Any(p=>n.StartsWith(p,StringComparison.Ordinal)),
-        files=>files.Where(f=>f.LastWriteTimeUtc<utcNow.AddDays(-days)),utcNow);
+    static Rule Reports(string exports,int days,DateTime utcNow)=>new("reports",exports,n=>(n.EndsWith(".md",StringComparison.Ordinal)||n.EndsWith(".csv",StringComparison.Ordinal))&&new[]{"lab-","compare-","usage-","sweep-","evals-","investigation-"}.Any(p=>n.StartsWith(p,StringComparison.Ordinal)),
+        files=>files.Where(f=>f.LastWriteTimeUtc<utcNow.AddDays(-days)));
     /// <summary>Saved answers of the question sets beyond the newest 20, alert files older than a year, and damaged settings older than a month.</summary>
-    internal static string CleanLeftovers(string root,DateTime utcNow)
-    {
-        string[] done=[Tidy(Path.Combine(root,"evals","results"),n=>n.EndsWith(".json",StringComparison.Ordinal)&&n.Contains("--",StringComparison.Ordinal),files=>files.OrderByDescending(f=>f.LastWriteTimeUtc).Skip(20),utcNow),
-            Tidy(Path.Combine(root,"exports"),n=>n.StartsWith("alerts-",StringComparison.Ordinal)&&n.EndsWith(".jsonl",StringComparison.Ordinal),files=>files.Where(f=>f.LastWriteTimeUtc<utcNow.AddMonths(-12)),utcNow),
-            Tidy(root,n=>n.StartsWith("settings.json.invalid-",StringComparison.Ordinal),files=>files.Where(f=>f.LastWriteTimeUtc<utcNow.AddDays(-30)),utcNow)];
-        string[] names=["test answers","alert files","damaged settings"];
-        return string.Join(". ",done.Zip(names).Where(x=>x.First!="Nothing to clean up").Select(x=>$"{x.Second}: {x.First}")) is {Length:>0} text?char.ToUpperInvariant(text[0])+text[1..]:"Nothing to clean up";
-    }
+    static Rule[] Leftovers(string root,DateTime utcNow)=>
+    [
+        new("test answers",Path.Combine(root,"evals","results"),n=>n.EndsWith(".json",StringComparison.Ordinal)&&n.Contains("--",StringComparison.Ordinal),files=>files.OrderByDescending(f=>f.LastWriteTimeUtc).Skip(20)),
+        new("alert files",Path.Combine(root,"exports"),n=>n.StartsWith("alerts-",StringComparison.Ordinal)&&n.EndsWith(".jsonl",StringComparison.Ordinal),files=>files.Where(f=>f.LastWriteTimeUtc<utcNow.AddMonths(-12))),
+        new("damaged settings",root,n=>n.StartsWith("settings.json.invalid-",StringComparison.Ordinal),files=>files.Where(f=>f.LastWriteTimeUtc<utcNow.AddDays(-30)))
+    ];
+    internal static string CleanReports(string exports,int days,DateTime utcNow)=>Reports(exports,days,utcNow).Run(utcNow);
+    internal static IReadOnlyList<JobFile> LookAtReports(string exports,int days,DateTime utcNow)=>Reports(exports,days,utcNow).Look(utcNow).ToList();
+    internal static IReadOnlyList<JobFile> LookAtLeftovers(string root,DateTime utcNow)=>Leftovers(root,utcNow).SelectMany(r=>r.Look(utcNow)).ToList();
+    internal static string CleanLeftovers(string root,DateTime utcNow)=>
+        string.Join(". ",Leftovers(root,utcNow).Select(r=>(r.What,Done:r.Run(utcNow))).Where(x=>x.Done!="Nothing to clean up").Select(x=>$"{x.What}: {x.Done}")) is {Length:>0} text?char.ToUpperInvariant(text[0])+text[1..]:"Nothing to clean up";
 }
