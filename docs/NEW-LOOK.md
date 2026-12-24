@@ -147,6 +147,8 @@ Everything AI Pulse does is in one list: what runs all the time, what runs on a 
 
 While the current AI Pulse runs, it does its own backup and clean-up. The new look shows those results and does not run them a second time. When they were missed, the row says so. Files that a clean-up removes wait seven days in a hold folder first.
 
+**In Command Center.** `AiPulse --mcp` lists the same jobs with their last good run, next run and missed runs, also while the new look is closed. A job can be started from there while the new look is open. Approving a clean-up and choosing a copy or a model stay on this page.
+
 ### Settings
 
 Choose no AI, a model on this computer, your own Anthropic, OpenAI or Gemini key, or AI Bridge. An AI is asked only when you press a button. Keys go to the credential store of your system.

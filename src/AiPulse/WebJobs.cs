@@ -85,6 +85,7 @@ internal sealed class JobHub : IDisposable
         while(!stop.IsCancellationRequested)
         {
             foreach(var job in DueNow(DateTimeOffset.Now))_=Run(job.Id);
+            Leave();
             try{await Task.Delay(20_000,stop.Token);}catch(OperationCanceledException){break;}
         }
     }));
@@ -143,7 +144,15 @@ internal sealed class JobHub : IDisposable
             Save();
         }
     }
-    void Save()=>FleetFiles.Write(file,states);
+    void Save(){FleetFiles.Write(file,states);listed=0;}
+    long listed;
+    /// <summary>Leaves the list for Command Center, which reads it while this program is closed.</summary>
+    void Leave()
+    {
+        if(J.Now-listed<300)return;
+        try{FleetFiles.Write(Path.Combine(Path.GetDirectoryName(file)!,HubControl.ListFile),JsonSerializer.SerializeToElement(View(),new JsonSerializerOptions(JsonSerializerDefaults.Web)));listed=J.Now;}
+        catch(Exception e)when(e is IOException or UnauthorizedAccessException){Paths.Log("automation-list",e);}
+    }
     internal object View()
     {
         var now=DateTimeOffset.Now;
@@ -165,7 +174,7 @@ internal sealed class JobHub : IDisposable
             lock(gate)return Jobs.Count(j=>{var s=states[j.Id];var other=j.RunBy?.Invoke();return j.NeedsApproval&&!s.Approved||(j.RunBy==null?s.Runs.LastOrDefault():other) is {Ok:false}||Missed(j,s,other,now);});
         }
     }
-    public void Dispose(){stop.Cancel();Task[] pending;lock(gate)pending=[..work];try{Task.WaitAll(pending,8000);}catch(AggregateException){}}
+    public void Dispose(){stop.Cancel();Task[] pending;lock(gate)pending=[..work];try{Task.WaitAll(pending,8000);}catch(AggregateException){}listed=0;Leave();}
 
     /// <summary>
     /// Moves files AI Pulse wrote itself into a hold folder and deletes what has been held for a week. Until then a person

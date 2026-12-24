@@ -114,6 +114,42 @@ public sealed class WebTests : IDisposable
     }
 
     [Fact]
+    public async Task CommandCenterSeesTheJobsWhileTheNewLookIsOpenAndClosed()
+    {
+        string current=Path.Combine(root,"current"),own=current+" new look";
+        JsonObjectOf Call(string name,object args)
+        {
+            Paths.Initialize(["--data-dir",current]);var w=new StringWriter();
+            AppControl.Build().ServeStdio(new StringReader(JsonSerializer.Serialize(new{jsonrpc="2.0",id=1,method="tools/call",@params=new{name,arguments=args}})+"\n"),w);
+            Paths.Initialize(["--data-dir",own]);return new(JsonDocument.Parse(w.ToString().Trim()).RootElement.GetProperty("result"));
+        }
+        Assert.DoesNotContain(Call("cc_jobs",new{}).Jobs(),j=>j.GetProperty("id").GetString()!.StartsWith("hub-"));
+        Paths.Initialize(["--data-dir",own]);
+        using(var data=WebSource.Create(Path.Combine(root,"nothing"),false))using(var api=new WebApi(data,Path.Combine(root,"nothing")))
+        {
+            int port=Port();var app=WebMode.Build(api,port);await app.StartAsync();File.WriteAllText(Path.Combine(own,"web.port"),port.ToString());
+            try
+            {
+                var clean=Call("cc_jobs",new{}).Job("hub-reports");
+                Assert.True(clean.GetProperty("needs_ok").GetBoolean());Assert.False(clean.GetProperty("by_hand").GetBoolean());
+                Assert.True(Call("cc_jobs",new{}).Job("hub-restart").GetProperty("by_hand").GetBoolean());
+            }
+            finally{await app.StopAsync();await app.DisposeAsync();}
+        }
+        // Closed: the list it left still answers. A time that passed since shows as missed.
+        string list=Path.Combine(own,HubControl.ListFile);Assert.Equal("Clean up old reports",Call("cc_jobs",new{}).Job("hub-reports").GetProperty("label").GetString());
+        File.WriteAllText(list,$$"""[{"id":"backup","name":"Back up","schedule":{"every":"day","day":0,"time":120},"approved":true,"next":{{DateTimeOffset.UtcNow.ToUnixTimeSeconds()-3600}},"lastOk":1700000000,"recent":[{"at":1700000000,"ok":true,"text":"Worked"}]}]""");
+        var missed=Call("cc_jobs",new{}).Job("hub-backup");
+        Assert.True(missed.GetProperty("missed").GetBoolean());Assert.Equal("Every day at 02:00",missed.GetProperty("schedule").GetString());Assert.Equal("Worked",missed.GetProperty("recent")[0].GetProperty("text").GetString());
+        Assert.Equal(1700000000,DateTimeOffset.Parse(missed.GetProperty("last_ok").GetString()!).ToUnixTimeSeconds());
+    }
+    sealed record JsonObjectOf(JsonElement Result)
+    {
+        internal List<JsonElement> Jobs()=>[..Result.GetProperty("structuredContent").GetProperty("jobs").EnumerateArray()];
+        internal JsonElement Job(string id)=>Jobs().Single(j=>j.GetProperty("id").GetString()==id);
+    }
+
+    [Fact]
     public async Task AnswersOnlyItsOwnPageOnThisComputer()
     {
         Paths.Initialize(["--data-dir",Path.Combine(root,"guard")]);

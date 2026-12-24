@@ -96,7 +96,8 @@ internal static class WebMode
             if(host!="127.0.0.1:"+port&&host!="localhost:"+port){context.Response.StatusCode=403;return;}
             bool post=HttpMethods.IsPost(context.Request.Method);string origin=context.Request.Headers.Origin.ToString();
             if(origin!=""&&origin!="http://"+host||post&&context.Request.Headers["X-AI-Pulse"]!="1"||context.Request.Headers["Sec-Fetch-Site"].ToString() is "cross-site" or "same-site"&&context.Request.Path!="/"){context.Response.StatusCode=403;return;}
-            if(context.Request.Path.StartsWithSegments("/api"))api.LastRequest=J.Now;
+            // Command Center only looks: that must not keep the program open after its window is closed.
+            if(context.Request.Path.StartsWithSegments("/api")&&!context.Request.Headers.ContainsKey("X-AI-Pulse-Reader"))api.LastRequest=J.Now;
             try{await next();}
             catch(OperationCanceledException)when(context.RequestAborted.IsCancellationRequested){}
             catch(Exception e)when(!context.Response.HasStarted)
