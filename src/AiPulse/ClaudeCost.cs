@@ -23,18 +23,18 @@ public sealed partial class Storage
             c.Id, c.Time, c.Model, c.Session, prompt, c.Cost);
     }
 
-    public double ClaudeCostSince(long since)
+    public double ClaudeCostSince(long since, long until = long.MaxValue)
     {
-        lock (gate) { using var c = Command("SELECT COALESCE(SUM(cost),0) FROM claude_costs WHERE time>=@p0", since); return Convert.ToDouble(c.ExecuteScalar()); }
+        lock (gate) { using var c = Command("SELECT COALESCE(SUM(cost),0) FROM claude_costs WHERE time>=@p0 AND time<=@p1", since, until); return Convert.ToDouble(c.ExecuteScalar()); }
     }
 
     /// <summary>Reported cost grouped by "prompt", "model" or "session", most expensive first.</summary>
-    public List<CostGroup> ClaudeCostBy(string key, long since, int limit = 10)
+    public List<CostGroup> ClaudeCostBy(string key, long since, int limit = 10, long until = long.MaxValue)
     {
         string column = key switch { "prompt" => "prompt", "model" => "model", "session" => "session", _ => throw new ArgumentException(key) };
         lock (gate)
         {
-            using var c = Command($"SELECT {column},COUNT(*),SUM(cost),MAX(time) FROM claude_costs WHERE time>=@p0 AND {column}<>'' GROUP BY {column} ORDER BY SUM(cost) DESC LIMIT @p1", since, limit);
+            using var c = Command($"SELECT {column},COUNT(*),SUM(cost),MAX(time) FROM claude_costs WHERE time>=@p0 AND time<=@p2 AND {column}<>'' GROUP BY {column} ORDER BY SUM(cost) DESC LIMIT @p1", since, limit, until);
             using var r = c.ExecuteReader();
             var list = new List<CostGroup>();
             while (r.Read()) list.Add(new(r.GetString(0), r.GetInt64(1), r.GetDouble(2), r.GetInt64(3)));

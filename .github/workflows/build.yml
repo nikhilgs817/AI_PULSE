@@ -59,6 +59,20 @@ jobs:
       - name: Run unit tests
         shell: pwsh
         run: dotnet test tests/AiPulse.Tests/AiPulse.Tests.csproj -c Release --logger "console;verbosity=normal"
+      - name: Start the new interface with demo data
+        shell: pwsh
+        run: |
+          Copy-Item ./build/win-x64/AiPulse.exe './build/win-x64/AI Pulse demo.exe'
+          $p=Start-Process './build/win-x64/AI Pulse demo.exe' -ArgumentList '--demo --no-window --port 11462' -WindowStyle Hidden -PassThru
+          $ok=$false;$clock=[Diagnostics.Stopwatch]::StartNew()
+          foreach($i in 1..30){try{$now=Invoke-RestMethod http://127.0.0.1:11462/api/now;$ok=$now.hosts.Count -ge 3;if($ok){break}}catch{};Start-Sleep 1}
+          if(!$ok){throw 'The new interface did not start'}
+          Write-Host "Ready after $([int]$clock.Elapsed.TotalSeconds) seconds"
+          foreach($page in 'hardware?host=workstation&tab=live','usage?period=24h','automation','alerts','settings'){Invoke-RestMethod "http://127.0.0.1:11462/api/$page" | Out-Null}
+          if((Invoke-WebRequest http://127.0.0.1:11462/ -UseBasicParsing).StatusCode -ne 200){throw 'No page'}
+          Stop-Process -Id $p.Id
+          $p.WaitForExit()
+          Remove-Item './build/win-x64/AI Pulse demo.exe'
       - name: Verify multi-host transport, offline buffering and access isolation
         shell: pwsh
         run: |
@@ -257,6 +271,8 @@ jobs:
           cat build/self-test/self-test-results.txt
       - name: Test the browser limits extension
         run: node tests/gemini-extension.cjs
+      - name: Check the scripts of the new interface
+        run: for f in src/AiPulse/Web/*.js; do node --check "$f"; done
       - name: Run unit tests
         run: dotnet test tests/AiPulse.Tests/AiPulse.Tests.csproj -c Release --logger "console;verbosity=normal"
       - name: Verify multi-host transport and boot service

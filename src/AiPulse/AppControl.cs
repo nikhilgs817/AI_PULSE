@@ -99,6 +99,16 @@ public static class AppControl
         return new CcStatus(bad ? "warn" : "ok", bad ? "The last backup failed: " + s.LastBackupError : $"AI Pulse {Version} is set up.", vitals);
     }
 
+    /// <summary>What the settings say about a daily job. They keep the last good time and the last error, not every run.</summary>
+    static JsonObject Did(string? good, string? error)
+    {
+        var known = new JsonObject();
+        if (!DateTimeOffset.TryParse(good, out var at)) return known;
+        known["last_ok"] = at.ToLocalTime().ToString("yyyy-MM-ddTHH:mm:sszzz", System.Globalization.CultureInfo.InvariantCulture);
+        if (error is not { Length: > 0 }) known["missed"] = DateTimeOffset.UtcNow - at > TimeSpan.FromHours(26);
+        return known;
+    }
+
     static object BackupNow(JsonObject _, Action<double, string> progress)
     {
         var settings = Paths.Load();
@@ -148,10 +158,10 @@ public static class AppControl
     static string Version => typeof(AppControl).Assembly.GetName().Version?.ToString(3) ?? "0";
 
     public static CcServer Build() =>
-        AppInvestigation.AddTools(new CcServer("ai-pulse", "AI Pulse", Version, Path.Combine(Paths.Root, "logs", "cc-runs.json"))
+        AppInvestigation.AddTools(new HubControl(HubControl.DefaultFolder).AddTo(new CcServer("ai-pulse", "AI Pulse", Version, Path.Combine(Paths.Root, "logs", "cc-runs.json"))
             .AddSettings(Groups, Read, Write)
-            .AddJob("backup_now", "Back up now", BackupNow, about: "Copies and checks AI Pulse's history now. With a central Hub, the Hub backs up every computer.")
-            .AddJob("copy_hub_backups", "Copy Hub backups to the second folder", CopyHubBackups, about: "Brings the second folder up to date with the Hub's backups.")
+            .AddJob("backup_now", "Back up now", BackupNow, about: "Copies and checks AI Pulse's history now. With a central Hub, the Hub backs up every computer.", schedule: "Every day", health: () => Did(Paths.Load().LastBackup, Paths.Load().LastBackupError))
+            .AddJob("copy_hub_backups", "Copy Hub backups to the second folder", CopyHubBackups, about: "Brings the second folder up to date with the Hub's backups.", schedule: "Every day", health: () => Did(Paths.Load().LastHubCopy, Paths.Load().HubCopyError))
             .AddLog("app", Path.Combine(Paths.Root, "logs", "app.log"))
-            .SetStatus(Status));
+            .SetStatus(Status)));
 }

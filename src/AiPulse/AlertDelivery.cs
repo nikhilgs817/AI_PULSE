@@ -21,6 +21,8 @@ public sealed class AlertSender : IDisposable
     readonly HttpClient http;
     readonly string telegram;
     readonly bool allowLoopback;
+    /// <summary>Demo mode: every message counts as sent and none leaves the computer.</summary>
+    internal bool Silent {get;init;}
     public AlertSender():this(null){}
     /// <summary>Tests pass a loopback Telegram address and may use plain HTTP on loopback. The app never does.</summary>
     internal AlertSender(string? testTelegram)
@@ -79,6 +81,7 @@ public sealed class AlertSender : IDisposable
     }
     public async Task<SendResult> Send(AlertChannel channel,string? secret,AlertMessage m,CancellationToken ct)
     {
+        if(Silent)return new(true,false,"");
         if(string.IsNullOrEmpty(secret)&&NeedsSecret(channel))return new(false,false,"Failed · the "+SecretLabel(channel.Type)+" is missing");
         try
         {
@@ -193,7 +196,7 @@ public static class AiBridge
         return text.Length<=24000?text.ToString():text.ToString(0,24000);
     }
     /// <summary>Returns the answer and the model that gave it. Throws InvalidOperationException with a readable reason.</summary>
-    internal static async Task<(string Text,string By)> Ask(string prompt,CancellationToken ct,string url="http://127.0.0.1:7070",string? token=null)
+    internal static async Task<(string Text,string By)> Ask(string prompt,CancellationToken ct,string url="http://127.0.0.1:7070",string? token=null,string? instructions=null,string task="incident-root-cause")
     {
         token??=OperatingSystem.IsWindows()?SystemSecrets.ReadCredential(TokenName):null;
         if(string.IsNullOrEmpty(token))throw new InvalidOperationException("AI Pulse has no AI Bridge token yet. In Command Center, open AI Pulse and choose Connect to AI Bridge.");
@@ -201,7 +204,7 @@ public static class AiBridge
         client.DefaultRequestHeaders.Authorization=new("Bearer",token);client.DefaultRequestHeaders.Add("X-Bridge-Client","ai-pulse");
         try
         {
-            var job=await Read(await client.PostAsJsonAsync("/v1/ask",new{prompt,system=Instructions,mode="async",timeout_s=180,provider="auto",fallback=true,task="incident-root-cause"},ct),ct);
+            var job=await Read(await client.PostAsJsonAsync("/v1/ask",new{prompt,system=instructions??Instructions,mode="async",timeout_s=180,provider="auto",fallback=true,task},ct),ct);
             string id=job.Str("id");long deadline=J.Now+240;
             while(job.Str("status") is "queued" or "running")
             {

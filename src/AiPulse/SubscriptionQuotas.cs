@@ -216,7 +216,7 @@ public sealed partial class MainWindow
         }
     }
 
-    static ProviderQuota ReadClaudeQuota(DateTimeOffset now)
+    internal static ProviderQuota ReadClaudeQuota(DateTimeOffset now)
     {
         try
         {
