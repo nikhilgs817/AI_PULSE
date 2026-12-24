@@ -155,7 +155,7 @@ public sealed partial class MainWindow
         return Card(s);
     }
 
-    static readonly (string Name,string Severity,AlertCondition[][] Groups)[] ruleTemplates=
+    internal static readonly (string Name,string Severity,AlertCondition[][] Groups)[] RuleTemplates=
     [
         ("GPU too hot","Critical",[[new("gpu.temperature","Above",90,120)]]),
         ("GPU busy and hot, or memory nearly full","Warning",[[new("gpu.load","Above",95,300),new("gpu.temperature","Above",85,60)],[new("ram.load","Above",95,60)]]),
@@ -231,8 +231,8 @@ public sealed partial class MainWindow
             Preview();
         }
         Build(start.Groups);
-        var template=Label(Choices(["Choose a template…",..ruleTemplates.Select(t=>t.Name)]),"Template");
-        template.SelectionChanged+=(_,_)=>{if(template.SelectedIndex<1)return;var t=ruleTemplates[template.SelectedIndex-1];name.Text=t.Name;severity.SelectedIndex=Array.IndexOf(AlertEngine.Severities,t.Severity);Build(t.Groups.Select(g=>g.ToList()).ToList());};
+        var template=Label(Choices(["Choose a template…",..RuleTemplates.Select(t=>t.Name)]),"Template");
+        template.SelectionChanged+=(_,_)=>{if(template.SelectedIndex<1)return;var t=RuleTemplates[template.SelectedIndex-1];name.Text=t.Name;severity.SelectedIndex=Array.IndexOf(AlertEngine.Severities,t.Severity);Build(t.Groups.Select(g=>g.ToList()).ToList());};
         var clear=Label(new TextBox{Text=start.ClearSeconds.ToString()},"Clear seconds");var cooldown=Label(new TextBox{Text=(start.CooldownSeconds/60.0).ToString("0.##",CultureInfo.CurrentCulture)},"Cooldown minutes");
         var recovery=new CheckBox{Content="Notify when it recovers",IsChecked=start.NotifyRecovery};var inApp=new CheckBox{Content="In-app message",IsChecked=start.InApp};var json=new CheckBox{Content="JSONL file",IsChecked=start.JsonLines};
         var channels=Alerting.View.Channels.Select(c=>(c.Id,Box:new CheckBox{Content=c.Name+" · "+c.Type,IsChecked=start.Channels.Contains(c.Id)})).ToList();

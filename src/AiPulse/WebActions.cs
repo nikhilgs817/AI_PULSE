@@ -48,14 +48,17 @@ internal sealed partial class WebApi
                 Save();return Said("Saved");
             case "restore":
             {
-                MustOwn();var backup=Storage.BackupFiles(BackupFolder).FirstOrDefault(b=>Path.GetFileName(b.File)==S("file"))??throw new WebDataException("This backup is no longer there.");
-                await Task.Run(()=>Storage.VerifyBackup(backup.File),ct);
+                MustOwn();string? chosen=S("path").Trim() is {Length:>0} other?(Demo?throw new WebDataException("The demo only knows its own copies."):Path.IsPathFullyQualified(other)&&File.Exists(other)?other:throw new WebDataException("This file was not found. Enter the whole path, for example D:\\Backups\\pulse.db.")):Storage.BackupFiles(BackupFolder).Select(b=>b.File).FirstOrDefault(f=>Path.GetFileName(f)==S("file"));
+                if(chosen==null)throw new WebDataException("This backup is no longer there.");
+                await Task.Run(()=>Storage.VerifyBackup(chosen),ct);
                 if(Demo){jobs.Record("restore",new(J.Now,true,"Checked. The demo keeps its own data",0));return Said("The backup was checked and is good. The demo keeps its own data.");}
                 // The database must be closed first, so a fresh start of this program puts the copy in place.
-                File.WriteAllText(Path.Combine(Paths.Root,"restore-next.txt"),backup.File);_=Task.Delay(400,CancellationToken.None).ContinueWith(_=>Restart());return Said("The backup is good. AI Pulse is restarting with it.");
+                File.WriteAllText(Path.Combine(Paths.Root,"restore-next.txt"),chosen);_=Task.Delay(400,CancellationToken.None).ContinueWith(_=>Restart());return Said("The backup is good. AI Pulse is restarting with it.");
             }
             case "scan":disk.Scan(S("root"));return Said("Looking");
             case "scan-stop":disk.Cancel();return Said("Stopped");
+            case "show-folder":disk.Show(S("root"),S("path"),OpenFolder,OpenPage);return Said("Opened");
+            case "drive-disconnect":MustOwn();await disk.Disconnect();return Said("Google Drive is disconnected");
             case "delete":return Said(await disk.Delete(S("root"),S("path"),ct));
             case "sweep":Choose("sweep",S("model"),"");_=jobs.Run("sweep");return Said("Started");
             case "evals":Choose("evals",S("model"),S("suite"));_=jobs.Run("evals");return Said("Started");
@@ -70,8 +73,8 @@ internal sealed partial class WebApi
             }
             case "export":
             {
-                var (since,_,_)=Period(S("period")=="" ?"30d":S("period"),data.Settings.RetentionDays);string file=Path.Combine(Exports,$"usage-{Slug(data.Name(host))}-{DateTime.Now:yyyyMMdd-HHmmss}.csv");
-                await Task.Run(()=>data.Read(host,s=>{s.ExportUsage(file,since);return 0;}),ct);return new{text="Saved",file=Path.GetFileName(file)};
+                var (since,until,_,_)=Period(S("period")=="" ?"30d":S("period"),data.Settings.RetentionDays);string file=Path.Combine(Exports,$"usage-{Slug(data.Name(host))}-{DateTime.Now:yyyyMMdd-HHmmss}.csv");
+                await Task.Run(()=>data.Read(host,s=>{s.ExportUsage(file,since,until);return 0;}),ct);return new{text="Saved",file=Path.GetFileName(file)};
             }
             case "save-report":
             {
@@ -364,6 +367,17 @@ internal sealed partial class WebApi
         start.ArgumentList.Add("--after");start.ArgumentList.Add(Environment.ProcessId.ToString());
         System.Diagnostics.Process.Start(start);StopRequested?.Invoke();
     }
+    /// <summary>One Ollama server per line, written as "Name | address".</summary>
+    internal static List<Endpoint> Servers(string text)
+    {
+        var list=new List<Endpoint>();
+        foreach(var line in text.Split('\n',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries))
+        {
+            var parts=line.Split('|',2,StringSplitOptions.TrimEntries);if(parts.Length!=2||parts[0]=="")throw new InvalidDataException("Write each server as Name | address, for example mini-server | http://192.0.2.10:11434.");
+            if(parts[0]=="This PC"||list.Any(e=>e.Name==parts[0]))throw new InvalidDataException("Give each server its own name.");list.Add(new(parts[0],Ollama.Validate(parts[1])));
+        }
+        return list;
+    }
     void Configure(JsonElement change)
     {
         var s=data.Settings;
@@ -379,6 +393,14 @@ internal sealed partial class WebApi
             case "temperatureWarning":s.TemperatureWarning=Math.Clamp(p.Value.GetDouble(),40,120);break;
             case "ollamaUrl":s.OllamaUrl=Ollama.Validate(p.Value.GetString()??"");break;
             case "startAtLogin":s.StartAtLogin=p.Value.GetBoolean();if(!Demo)Startup.Configure(s.StartAtLogin);break;
+            case "remoteEndpoints":s.RemoteEndpoints=Servers(p.Value.GetString()??"");break;
+            case "vllmEndpoints":s.VllmEndpoints=(p.Value.GetString()??"").Split('\n',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries).Select(Ollama.Validate).Distinct().ToList();break;
+            case "gatewayPort":s.GatewayPort=Math.Clamp(p.Value.GetInt32(),1024,65535);break;
+            case "backupDailyCopies":s.BackupDailyCopies=Math.Clamp(p.Value.GetInt32(),1,14);break;
+            case "backupWeeklyCopies":s.BackupWeeklyCopies=Math.Clamp(p.Value.GetInt32(),0,12);break;
+            case "backupBudgetMiB":s.BackupBudgetMiB=Math.Clamp(p.Value.GetInt32(),64,1_000_000);s.BackupBudgetMiB=s.BackupPolicy.BudgetMiB;break;
+            case "requestSensorsAtLaunch":s.RequestSensorsAtLaunch=p.Value.GetBoolean();break;
+            case "explainCriticalIncidents":s.ExplainCriticalIncidents=p.Value.GetBoolean();break;
             default:throw new InvalidDataException("Unknown setting");
         }
         if(!Demo)Paths.Save(s);cache.Clear();

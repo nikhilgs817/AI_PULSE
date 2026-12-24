@@ -1,10 +1,13 @@
-/* One quiet surface family, one accent, colour for data and state only. Two palettes to compare: AI Pulse's own (src/AiPulse/DashboardPalette.cs) and AI Bridge's. */
-.app{--go-ink:#fff;--del:#b3263f;--soft:13%}
-.app[data-t=dark]{--ground:#0b111c;--l1:#101928;--l2:#0d1523;--l3:#0f1725;--pane:rgba(18,28,43,.84);--hi:rgba(160,190,235,.05);--lo:rgba(0,0,0,.5);--well:#0d1522;--key:#1c283b;--float:rgba(23,34,52,.97);--text:#b3c8e2;--strong:#e9f0ff;--muted:#8ea3c0;--line:#26344a;--track:#33445e;--focus:#e9f0ff;--link:#e9f0ff;--ok:#59dfae;--warn:#e8b65f;--bad:#ff7187;--cpu:#8ea3c0;--gpu:#ad8bfa;--ink-fill:#8ea3c0;--pulse:#ad8bfa;--on:#7c55d6;--acc:#bba3ff;--go:#6a45c4}
-.app[data-t=light]{--ground:#edf2fa;--l1:#f8fafd;--l2:#e4ebf6;--l3:#f3f6fb;--pane:rgba(255,255,255,.84);--hi:rgba(255,255,255,.95);--lo:rgba(158,178,208,.42);--well:#e9f0f9;--key:#fff;--float:rgba(255,255,255,.97);--text:#435974;--strong:#14243a;--muted:#4f6580;--line:#ccd8e8;--track:#b4c4da;--focus:#14243a;--link:#14243a;--ok:#08694f;--warn:#865010;--bad:#ae263f;--cpu:#4f6580;--gpu:#623db3;--ink-fill:#4f6580;--pulse:#623db3;--on:#623db3;--acc:#623db3;--go:#623db3}
-.app[data-p=bridge]{--del:#b03329;--go:#d23f35}
-.app[data-p=bridge][data-t=dark]{--ground:#1c2129;--l1:#272d36;--l2:#242a33;--l3:#20262f;--pane:rgba(32,38,47,.82);--hi:rgba(255,255,255,.045);--lo:rgba(0,0,0,.55);--well:#191d24;--key:#2a313c;--float:rgba(38,45,55,.97);--text:#c9d2e0;--strong:#eef2f8;--muted:#98a3b5;--line:#333b47;--track:#3a434f;--focus:#eef2f8;--link:#eef2f8;--ok:#3cc48a;--warn:#e2b04a;--bad:#ff8b80;--cpu:#9aa7bd;--gpu:#9aa7bd;--ink-fill:#9aa7bd;--pulse:#ef6a5d;--on:#d9701d;--acc:#ff8b80}
-.app[data-p=bridge][data-t=light]{--ground:#e8ecf2;--l1:#f6f7fa;--l2:#dce1e9;--l3:#f1f3f7;--pane:rgba(237,240,245,.8);--hi:rgba(255,255,255,.95);--lo:rgba(163,177,198,.55);--well:#e1e6ee;--key:#f3f5f9;--float:rgba(243,245,249,.97);--text:#3d4b63;--strong:#2a3549;--muted:#56637a;--line:#cfd6e2;--track:#b9c2d0;--focus:#2a3549;--link:#2a3549;--ok:#0d6b44;--warn:#7a5200;--bad:#a62d24;--cpu:#4a5873;--gpu:#4a5873;--ink-fill:#4a5873;--pulse:#d23f35;--on:#ea7a1e;--acc:#a62d24}
+/* The colours. 60% is the page, 30% are cards, text and lines, 10% is the one accent: red. Data is grey, or a status colour when it shows one. */
+.app[data-t]{--go:#d23f35;--go-ink:#fff;--del:#d23f35;--pulse:#d23f35;--on:#d23f35;--soft:13%;--r:18px;--text:var(--strong);--focus:var(--strong);--link:var(--strong);--well:var(--ground);--key:var(--pane);--hi:transparent;--blur:none;--ink-fill:var(--gpu);--up:0 0 0 1px var(--line),0 1px 2px var(--shade);--up-s:var(--up);--down:inset 0 0 0 1px var(--line)}
+.app[data-t=light]{--ground:#f5f7fa;--pane:#fff;--line:#e2e8f0;--strong:#0f172a;--muted:#5f6f86;--track:#8290a5;--ok:#0d6b44;--warn:#7a5200;--bad:#a62d24;--acc:#b8352c;--gpu:#334155;--cpu:#7c8aa0;--float:rgba(255,255,255,.97);--shade:rgba(15,23,42,.05);--dim:rgba(15,23,42,.38)}
+.app[data-t=dark]{--ground:#0d1117;--pane:#161b22;--line:#30363d;--strong:#f0f6fc;--muted:#8b949e;--track:#59626d;--ok:#3cc48a;--warn:#e2b04a;--bad:#ff8b80;--acc:#ff8b80;--gpu:#c3ccd6;--cpu:#7d8590;--float:rgba(22,27,34,.97);--shade:rgba(0,0,0,.3);--dim:rgba(1,4,9,.62)}
+/* Quiet text is #64748b on a card. On the page itself it is a shade darker, so it stays readable. */
+.app[data-t=light] :is(.pane:not(header,.rail,.vit,.sum),.sheet,.menu){--muted:#64748b}
+.app[data-t=light] :is(.inc,.logv,.rep,.opt button,.chat p,.pills,.kv li,.word,.tl .gl){--muted:#5f6f86}
+.sky{display:none}
+/* What you only read lies on the page. A card is for what you act on or compare. */
+header.pane,.rail.pane,.vit.pane,.sum.pane{background:none;box-shadow:none;backdrop-filter:none}
 /* The strip above the app belongs to the preview, not to AI Pulse. */
 .app{display:flex;flex-direction:column}#ui{flex:1;min-height:0}
 .pvw{display:flex;align-items:center;justify-content:center;gap:8px 22px;padding:8px 14px 0;font-size:14px;color:var(--muted);flex:none}
@@ -168,7 +171,7 @@ header .live{display:flex;align-items:center;gap:8px;color:var(--muted);font-siz
 .mini .four b.hot{color:var(--bad)}
 .mini .four span{font-size:13.5px;color:var(--muted)}
 .mini .lm{display:grid;grid-template-columns:repeat(3,1fr);gap:8px 16px;border-top:1px solid var(--line);padding-top:11px}.mini.v .lm{grid-template-columns:1fr}
-.mini .lm div{display:grid;grid-template-columns:1fr auto;gap:4px;font-size:14px}.mini .lm b{color:var(--strong)}.mini .lm .bar{grid-column:1/-1;height:7px}
+.mini .lm>div{display:grid;grid-template-columns:1fr auto;gap:4px;font-size:14px}.mini .lm b{color:var(--strong)}.mini .lm .bar{grid-column:1/-1;height:7px}
 .mini .mo{border-top:1px solid var(--line);padding-top:6px}
 .mini .mo button{display:flex;width:100%;align-items:center;gap:8px;min-height:40px;font-weight:600;color:var(--strong)}
 .mini .mo button svg{width:15px;height:15px;margin-left:auto}.mini .mo li{display:flex;justify-content:space-between;gap:12px;padding:5px 0;font-size:14.5px}
@@ -270,7 +273,7 @@ header .live{display:flex;align-items:center;gap:8px;color:var(--muted);font-siz
 .tl>div{display:grid;grid-template-columns:110px minmax(0,1fr);gap:14px;align-items:center}
 .tl b{color:var(--strong);font-weight:600;overflow:hidden;text-overflow:ellipsis}
 .tl .gl{position:relative;height:26px;border-radius:7px;background:var(--well)}
-.tl .gl i{position:absolute;top:0;bottom:0;border-radius:7px;background:var(--cpu)}.tl .gl i.now{background:var(--pulse)}
+.tl .gl i{position:absolute;top:0;bottom:0;border-radius:7px;background:var(--cpu)}.tl .gl i.now{background:var(--gpu)}
 .enter .tl i{animation:fill .8s var(--ease) backwards;transform-origin:0 50%}
 @container main (min-width:1700px){.bar{height:16px}.meter,.fd,.t td{font-size:17px}}
 @container app (max-width:760px){
@@ -290,7 +293,7 @@ header .live{display:flex;align-items:center;gap:8px;color:var(--muted);font-siz
 .eq i{animation:none;transform:scaleY(.55)}.eq i:nth-child(2){transform:none}.eq i:nth-child(4){transform:scaleY(.75)}
 @container app (min-width:761px){header .beat.on,header .beat.on .t{animation:none}header .brand:hover .beat{animation:hb 1.05s 2}}
 @container app (max-width:760px){.ecg{display:none}}
-.colm i{background:var(--cpu)}.colm button:last-child i,.colm button:hover i,.colm button:focus-visible i{background:var(--pulse);filter:none}
+.colm i{background:var(--cpu)}.colm button:last-child i,.colm button:hover i,.colm button:focus-visible i{background:var(--gpu);filter:none}
 /* Additions of the real app: every piece below the preview did not need. */
 html,body{height:100%;margin:0}
 .cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;max-width:100%;vertical-align:bottom}.facts b.cut{display:block}
@@ -317,3 +320,74 @@ html,body{height:100%;margin:0}
 .box>.scroll>table.t{height:auto}.sum .sub{flex-basis:100%}
 .filepick{display:flex;align-items:center;min-height:44px;padding:0 12px;border-radius:11px;cursor:pointer;font-weight:600}.filepick:hover{background:var(--well)}.filepick input{position:absolute;opacity:0;width:1px;height:1px}.filepick:focus-within{outline:2px solid var(--focus)}
 .jb .sch>*,.jb .res>.sub{display:block}.jb .sch>.sub,.jb .sch>.lnk+.lnk{margin-top:4px}
+/* ---------- the red pill ---------- */
+.lens,.pills .lens{background:var(--go);box-shadow:none;transition:transform .24s var(--ease),width .24s var(--ease),height .24s var(--ease)}
+.pills button{min-height:44px;transition:color .2s}
+.pills [aria-pressed=true],.pills [aria-pressed=true]:hover{color:var(--go-ink)}
+.pills svg{width:13px;height:13px;margin-left:7px;vertical-align:-1px}
+.two3 [aria-pressed=true]{background:var(--go)}
+.nav1{position:relative}.nav1 .lens{position:absolute;left:0;top:0;bottom:auto;border-radius:13px}
+.rail .it{position:relative}
+.rail .it.sel2,.app .rail .it.sel2:hover{background:none;box-shadow:none;color:var(--go-ink)}
+.rail .hosts .it.sel2,.app .rail .hosts .it.sel2:hover{background:var(--key);box-shadow:var(--up-s);color:var(--strong)}
+.rail .it:hover{background:var(--line)}
+.rail .it.sel2 .cnt{background:var(--go-ink);color:var(--go)}
+.rail .nav1 li:has(#n-history),.rail .nav1 li:has(#n-automation){margin-top:12px}
+.btn[aria-pressed=true]{box-shadow:inset 0 0 0 1.5px var(--go)}
+.ico{border-radius:13px}.btn.sm{min-height:44px}.wedit .ico,.mini .ico{width:44px;height:44px}
+.sheet,.menu,.toast{box-shadow:0 0 0 1px var(--line),0 24px 60px rgba(0,8,30,.3)}
+textarea.txt{resize:vertical;font:inherit;line-height:1.45}
+/* ---------- how much is left ---------- */
+.lim .two small{display:block;margin-top:5px;font-size:13px;color:var(--muted)}
+.w .lim{align-content:center}.w .lim .two{grid-template-columns:1fr}
+.mini .lm>div{grid-template-columns:auto minmax(30px,1fr) auto;gap:6px 9px;align-items:center;align-content:start}
+.mini .lm strong{grid-column:1/-1;color:var(--strong)}.mini .lm .bar{grid-column:auto;height:7px}.mini .lm small{grid-column:1/-1;margin-top:-4px;color:var(--muted);font-size:13px}.mini .lm small:empty{display:none}
+.mini .mo button{min-height:44px}
+/* ---------- a time of your own ---------- */
+.when-menu{width:320px;max-width:calc(100% - 20px);max-height:none;padding:16px;display:grid;gap:12px}
+.when-menu .btn{display:inline-flex;width:auto;text-align:center}.when-menu .shelf .btn{flex:1}.when-menu .lab{font-weight:600}
+.when-menu .btn.go,.when-menu .btn.go:hover{background:var(--go);color:var(--go-ink);justify-content:center}
+/* ---------- how it feels: success, focus, icons, edges ---------- */
+.btn.going,.btn.did{position:relative;color:transparent!important;pointer-events:none}
+.btn.going::before{content:"";position:absolute;left:14%;right:14%;top:calc(50% - 4px);height:8px;border-radius:9px;background:var(--line)}
+.btn.going::after{content:"";position:absolute;left:14%;right:14%;top:calc(50% - 4px);height:8px;border-radius:9px;background:var(--strong);transform-origin:0 50%;animation:toward 1.6s cubic-bezier(.1,.7,.3,1) both}
+.btn.go.going::before{background:rgba(255,255,255,.35)}.btn.go.going::after{background:var(--go-ink)}
+@keyframes toward{from{transform:scaleX(.06)}to{transform:scaleX(.92)}}
+.btn.did{animation:felt .32s var(--ease)}
+.btn.did::before{content:"";position:absolute;left:calc(50% - 12px);top:calc(50% - 12px);width:24px;height:24px;background:var(--ok);-webkit-mask:var(--tick) center/24px no-repeat;mask:var(--tick) center/24px no-repeat;animation:drawn .28s var(--ease) both}
+.btn.go.did::before{background:var(--go-ink)}
+.app{--tick:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.500l4.500 4.500L19 7.500' fill='none' stroke='%23000' stroke-width='2.800' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+@keyframes drawn{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+.btn.did::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:0 0 0 2px var(--ok);opacity:0;animation:ringout .7s ease-out .08s}
+@keyframes felt{0%{transform:scale(.94)}55%{transform:scale(1.05)}}
+@keyframes ringout{from{opacity:.9;transform:none}to{opacity:0;transform:scale(1.14,1.45)}}
+.toast .tk{position:relative;display:grid;place-items:center;flex:none;width:26px;height:26px;border-radius:50%;background:#168a5a;color:#fff;animation:felt .32s var(--ease)}
+.toast .tk svg{width:17px;height:17px}.toast .tk path{stroke-dasharray:24;animation:ck .3s var(--ease) .1s both}
+.toast .tk::after{content:"";position:absolute;inset:0;border-radius:50%;box-shadow:0 0 0 2px #168a5a;opacity:0;animation:tkout .7s ease-out .1s}
+@keyframes tkout{from{opacity:.9;transform:none}to{opacity:0;transform:scale(1.9)}}
+.toast .st.bad{background:var(--go)}
+.swap{display:grid;place-items:center}.swap>i{grid-area:1/1;display:grid;transition:opacity .22s,transform .24s var(--ease),filter .22s}
+.swap>i:not(.on){opacity:0;transform:scale(.4);filter:blur(5px)}
+.veil.under{z-index:4;background:var(--dim);animation:dims .18s ease-out}@keyframes dims{from{opacity:0}}
+::view-transition-group(grow){animation-duration:.32s;animation-timing-function:cubic-bezier(.22,1,.36,1)}
+::view-transition-old(grow),::view-transition-new(grow){height:100%;width:100%;object-fit:cover;object-position:left top;animation-duration:.2s;overflow:clip}
+::view-transition-old(root),::view-transition-new(root){animation-duration:.16s}
+main,.sheet{overscroll-behavior:contain}
+.app[data-pull=main] main,.app[data-pull=sheet] .sheet{translate:0 var(--pull,0);transition:translate .08s linear}
+.app.back[data-pull=main] main,.app.back[data-pull=sheet] .sheet{transition:translate .5s cubic-bezier(.3,1.5,.5,1)}
+.tilt :is(.w,.inc,.jb,.fd,.opt button){transform:perspective(900px) rotateX(var(--lean,0deg));transition:transform .12s linear}
+.tilt.rest :is(.w,.inc,.jb,.fd,.opt button){transform:perspective(900px) rotateX(0);transition:transform .45s var(--ease)}
+/* A page is uncovered the first time it is opened, and content takes the place of its loading shapes the same way. */
+@keyframes show{from{-webkit-mask:linear-gradient(#000 45%,transparent 55%) 0 100%/100% 230%;mask:linear-gradient(#000 45%,transparent 55%) 0 100%/100% 230%}to{-webkit-mask:linear-gradient(#000 45%,transparent 55%) 0 0/100% 230%;mask:linear-gradient(#000 45%,transparent 55%) 0 0/100% 230%}}
+.enter>*{animation:none}.enter .pane>:not(.lanes){animation:show .5s var(--ease) backwards}
+.hand .pane>:not(.lanes){animation:show .42s var(--ease) backwards}
+.load .sk{width:max-content;max-width:100%}.load p.sk{min-height:18px}
+.find{margin-block:0}.t .heart{margin:-8px 0}.t td:has(.heart){width:52px;padding-right:4px}
+@media(prefers-reduced-motion:reduce){::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}.btn.going::after{transform:scaleX(.6)}}
+.cells{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:0 28px}.cells li:first-child{border-top:1px solid var(--line)}
+.mini .hd .word:first-of-type{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mini.v .hd{flex-wrap:wrap}.mini.v .hd>span.word{order:9}
+/* The main reading of a page lies on the page itself. Cards are for the rest and for what you act on. */
+.pane.flat,.w2>.box:has(>.meters2:first-child,>.fds),.w2>.box:has(>.empty){background:none;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+.app[data-t=light] .pane.flat,.app[data-t=light] .w2>.box:has(>.meters2:first-child,>.fds),.app[data-t=light] .w2>.box:has(>.empty){--muted:#5f6f86}
+@container main (max-width:560px){.pills button{padding-inline:9px;font-size:14px;min-width:44px}.pills svg{margin-left:4px}.jb:has(>span:empty:first-child){grid-template-columns:minmax(0,1fr)}.jb:has(>span:empty:first-child)>*{grid-column:1!important}.jb>span:empty:first-child{display:none}}
+.w2>.box>.fds{align-content:start}

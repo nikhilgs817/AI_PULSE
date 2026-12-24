@@ -150,6 +150,24 @@ public sealed class WebTests : IDisposable
     }
 
     [Fact]
+    public void ATimeOfYourOwnHasAStartAndAnEnd()
+    {
+        long day=86400,to=J.Now/day*day,from=to-9*day;
+        var (since,until,step,unit)=WebApi.Period($"custom:{from}:{to}",90);
+        Assert.Equal(from,since);Assert.Equal(to,until);Assert.Equal("day",unit);Assert.True(step>0);
+        Assert.Equal("hour",WebApi.Period($"custom:{to-day}:{to}",90).Unit);
+        foreach(var wrong in new[]{$"custom:{to}:{from}","custom:a:b","custom:1"})Assert.ThrowsAny<Exception>(()=>WebApi.Period(wrong,90));
+    }
+
+    [Fact]
+    public void ServersAreReadOnePerLineAndOnlyAsWebAddresses()
+    {
+        var list=WebApi.Servers("box | http://192.0.2.10:11434\n\nother | https://ollama.example.com");
+        Assert.Equal(2,list.Count);Assert.Contains("192.0.2.10",list[0].Url);
+        Assert.ThrowsAny<Exception>(()=>WebApi.Servers("box | file:///etc/passwd"));
+    }
+
+    [Fact]
     public async Task AnswersOnlyItsOwnPageOnThisComputer()
     {
         Paths.Initialize(["--data-dir",Path.Combine(root,"guard")]);

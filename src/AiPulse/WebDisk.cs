@@ -10,6 +10,7 @@ internal sealed class WebDisk(bool demo,AppSettings settings,string sourceRoot) 
     DiskScanProgress? progress;
     string scanning="",failed="";
     int listed;
+    List<DriveItem> items=[];
     DriveQuota? quota;
     const string Google="google";
     DriveAccount Account=>new(settings.DriveClientId,settings.DriveClientSecret,Path.Combine(settings.DriveClientId!=""&&File.Exists(Path.Combine(sourceRoot,"drive-token.bin"))?sourceRoot:Paths.Root,"drive-token.bin"));
@@ -39,7 +40,7 @@ internal sealed class WebDisk(bool demo,AppSettings settings,string sourceRoot) 
             }
             var google=Account;
             return new{root,path,drives=drives.Select(d=>new{root=d.Root,size=d.Size,free=d.Free}),folder=root!=Google&&!drives.Any(d=>d.Root==root)?root:null,scanning,files=progress?.FilesSeen,bytes=progress?.BytesSeen,listed,failed,tree,canDelete=demo||root==Google||RecycleBin.Supported,
-                google=new{configured=demo||DriveAccount.Configured(settings.DriveClientId),connected=!demo&&google.Connected,limit=quota?.Limit,used=quota?.Usage,trash=quota?.UsageInTrash}};
+                google=new{configured=demo||DriveAccount.Configured(settings.DriveClientId),connected=!demo&&google.Connected,limit=quota?.Limit,used=quota?.Usage,trash=quota?.UsageInTrash,files=DriveTree.LargestFiles(items,15).Select(f=>new{f.Id,f.Name,size=f.Bytes,changed=new DateTimeOffset(f.Modified.ToUniversalTime()).ToUnixTimeSeconds()})}};
         }
     }
     static string PathOf(DiskNode n){var parts=new List<string>();for(var x=n;x.Parent!=null;x=x.Parent)parts.Insert(0,x.Name);return string.Join('\n',parts);}
@@ -58,7 +59,7 @@ internal sealed class WebDisk(bool demo,AppSettings settings,string sourceRoot) 
             try
             {
                 DiskNode tree;
-                if(root==Google){var account=Account;quota=await account.Quota(ct);tree=DriveTree.Build(await account.ListAll(n=>listed=n,ct),await account.RootId(ct));}
+                if(root==Google){var account=Account;quota=await account.Quota(ct);var all=await account.ListAll(n=>listed=n,ct);tree=DriveTree.Build(all,await account.RootId(ct));lock(gate)items=all;}
                 else if(demo){await Task.Delay(900,ct);tree=DemoSource.Drive(root);}
                 else tree=DiskScanner.Scan(root,ct,progress);
                 lock(gate)trees[root]=(tree,DateTime.UtcNow,clock.Elapsed.TotalSeconds);
@@ -70,6 +71,15 @@ internal sealed class WebDisk(bool demo,AppSettings settings,string sourceRoot) 
     }
     /// <summary>Opens Google's own sign-in page. AI Pulse gets a token for this one app, never the password.</summary>
     internal Task Connect(Action<string> open,CancellationToken ct)=>demo?throw new WebDataException("Google Drive isn't part of the demo."):Account.Connect(open,ct);
+    /// <summary>Shows a scanned folder in the file manager, or a Drive folder or file in Google Drive.</summary>
+    internal void Show(string root,string path,Action<string> folder,Action<string> page)
+    {
+        if(demo)throw new WebDataException("The demo has no real folders to open.");
+        if(root==Google&&path.StartsWith("file:",StringComparison.Ordinal)){string id=path[5..];lock(gate)if(!items.Any(i=>i.Id==id))throw new WebDataException("This file is no longer in the list.");page("https://drive.google.com/file/d/"+Uri.EscapeDataString(id)+"/view");return;}
+        DiskNode node;lock(gate){if(!trees.TryGetValue(root,out var known))throw new WebDataException("Look at the drive first.");node=Find(known.Tree,path);}
+        if(root==Google)page(node.RemoteId==null||path==""?"https://drive.google.com/drive/my-drive":"https://drive.google.com/drive/folders/"+Uri.EscapeDataString(node.RemoteId));else folder(node.FullPath);
+    }
+    internal async Task Disconnect(){if(demo)throw new WebDataException("Google Drive isn't part of the demo.");await Account.Disconnect();lock(gate){trees.Remove(Google);items=[];quota=null;}}
     internal void Cancel(){lock(gate)scan?.Cancel();}
     /// <summary>Moves one folder to the Recycle Bin or the Drive trash. The page calls this only after a press and hold.</summary>
     internal async Task<string> Delete(string root,string path,CancellationToken ct)

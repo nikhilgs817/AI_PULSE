@@ -8,7 +8,9 @@ const shots = [
   ['overview', 'overview', 'dark'], ['overview-light', 'overview', 'light'], ['hardware', 'hardware', 'dark'], ['models', 'models', 'dark'],
   ['agents', 'agents', 'dark'], ['usage', 'usage', 'light'], ['history', 'history', 'dark'], ['alerts', 'alerts', 'dark'],
   ['storage', 'storage', 'light'], ['automation', 'automation', 'dark', { width: 1440, height: 1500 }], ['settings', 'settings', 'light'], ['old-and-new', 'compare', 'dark'],
-  ['phone', 'overview', 'dark', { width: 390, height: 844 }]
+  ['phone', 'overview', 'dark', { width: 390, height: 844 }],
+  ['custom-time', 'overview', 'light', null, page => page.click('#range-custom')],
+  ['small-window', 'overview', 'light', { width: 660, height: 460 }, page => page.evaluate(() => { S.compact = true; draw(true); })]
 ];
 (async () => {
   fs.mkdirSync(out, { recursive: true });
@@ -17,7 +19,7 @@ const shots = [
     const page = await browser.newPage({ viewport, deviceScaleFactor: scale, colorScheme: theme });
     await page.goto(`http://127.0.0.1:${port}/`);
     await page.waitForTimeout(1500);
-    await page.evaluate(t => { document.documentElement.dataset.theme = t; }, theme);
+    await page.evaluate(t => { S.theme = t; draw(true); }, theme);
     return page;
   };
   const queue = [...shots];
@@ -26,6 +28,7 @@ const shots = [
       const page = await open(s[2], s[3] || { width: 1440, height: 900 }, 2);
       await page.evaluate(p => visit(p), s[1]);
       await page.waitForTimeout(1800);
+      if (s[4]) { await s[4](page); await page.waitForTimeout(700); }
       await page.screenshot({ path: path.join(out, s[0] + '.jpg'), type: 'jpeg', quality: 82 });
       await page.close();
     }

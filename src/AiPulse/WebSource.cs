@@ -308,7 +308,7 @@ internal sealed class OwnSource : WebSource
     internal override SensorBridge Sensors=>monitor.SensorBridge;
     internal override void Start()
     {
-        monitor.Start();
+        monitor.Start();if(OperatingSystem.IsWindows()&&Settings.RequestSensorsAtLaunch)monitor.SensorBridge.Enable();
         loop=Task.Run(async()=>
         {
             while(!stop.IsCancellationRequested)

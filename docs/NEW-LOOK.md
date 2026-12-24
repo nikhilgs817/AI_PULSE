@@ -75,6 +75,11 @@ Live numbers such as GPU load change every second or two, so the two windows can
 - Downloading a model for the assistant from Ollama.
 - Shrinking backups that already exist.
 - The icon beside the clock and its menu.
+- Hub backup settings and its second copy.
+- Choosing the Wi-Fi adapter, extra folders for agent usage, the backup folder, and the Prometheus address of a cluster.
+- Repairing the exact token counts of Ollama.
+- Searching the log of all computers at once.
+- Moving, hiding and sizing single graphs in History. Boards in the new look have widgets in one or two columns, not free sizes.
 
 These have to move, or stay in a small installed helper, before the current window can go.
 
@@ -82,14 +87,24 @@ These have to move, or stay in a small installed helper, before the current wind
 
 ### Overview
 
-One timeline for the GPU, temperature, memory, CPU and loaded models. What needs you is on the right.
+One timeline for the GPU, temperature, memory, CPU and loaded models. What needs you is on the right, with the 5-hour and weekly limits of Claude, ChatGPT and Gemini and when each one resets.
 
 ![Overview, dark](new-look/overview.jpg)
 ![Overview, light](new-look/overview-light.jpg)
 
+Press **Custom** beside the times for 15 minutes, 7 or 30 days, or a time of your own. Leave **To** empty to follow the time until now.
+
+![A time of your own](new-look/custom-time.jpg)
+
+The small window, top right, shows the main readings and both limits of each service.
+
+![The small window](new-look/small-window.jpg)
+
 Open the menu beside the title to make a board of your own, start from a template, or load a board file.
 
 ### Hardware
+
+In **Sensors**, press the heart to keep a sensor at the top of the list.
 
 ![Hardware](new-look/hardware.jpg)
 
@@ -102,6 +117,8 @@ Open the menu beside the title to make a board of your own, start from a templat
 ![Agents](new-look/agents.jpg)
 
 ### Usage
+
+Choose 24 hours, 7 days, 30 days, all, or **Custom** with a first and a last day. **Save as CSV** uses the same time.
 
 ![Usage](new-look/usage.jpg)
 
@@ -117,7 +134,7 @@ Click any moment to see which model, agent and app were busy.
 
 ### Storage
 
-Hold **Delete** for one second. The folder goes to the Recycle Bin.
+**Show** opens a folder in your file manager. Hold **Delete** for one second. The folder goes to the Recycle Bin.
 
 ![Storage](new-look/storage.jpg)
 
@@ -151,7 +168,7 @@ While the current AI Pulse runs, it does its own backup and clean-up. The new lo
 
 ### Settings
 
-Choose no AI, a model on this computer, your own Anthropic, OpenAI or Gemini key, or AI Bridge. An AI is asked only when you press a button. Keys go to the credential store of your system.
+Choose no AI, a model on this computer, your own Anthropic, OpenAI or Gemini key, or AI Bridge. An AI is asked only when you press a button, unless you switch on the next option. You can also let it explain each new critical alert by itself; that is off until you switch it on. Keys go to the credential store of your system.
 
 ![Settings](new-look/settings.jpg)
 
@@ -168,8 +185,8 @@ flowchart LR
   N -->|own files| O[("Boards, reports,<br/>jobs, AI choice")]
   N --> W["Window on this computer"]
   N -.->|only when you press a button| AI["The AI you chose"]
-  classDef keep fill:#dfe7f3,stroke:#4d6484,color:#10192b
-  classDef neu fill:#e6dcfa,stroke:#6a42c1,color:#24124f
+  classDef keep fill:#e2e8f0,stroke:#64748b,color:#0f172a
+  classDef neu fill:#fbe4e2,stroke:#d23f35,color:#4a1410
   class A,D keep
   class N,O,W neu
 ```
