@@ -182,7 +182,7 @@ public sealed class WebTests : IDisposable
             Assert.Equal(HttpStatusCode.Forbidden,await Send(HttpMethod.Get,"/api/now",("Origin","https://attacker.example")));
             Assert.Equal(HttpStatusCode.Forbidden,await Send(HttpMethod.Post,"/api/do/stop"));
             Assert.Equal(HttpStatusCode.BadRequest,await Send(HttpMethod.Get,"/api/report?file=..%2Fsettings.json"));
-            foreach(var file in new[]{"/pulse.js","/pages.js","/app.js","/app.css","/pulse.css","/icon.png"})Assert.Equal(HttpStatusCode.OK,await Send(HttpMethod.Get,file));
+            foreach(var file in new[]{"/pulse.js","/charts.js","/pages.js","/app.js","/app.css","/wordmark.png","/icon.png"})Assert.Equal(HttpStatusCode.OK,await Send(HttpMethod.Get,file));
         }
         finally{await app.StopAsync();await app.DisposeAsync();}
     }

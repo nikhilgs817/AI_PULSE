@@ -106,7 +106,7 @@ internal static class WebMode
                 context.Response.StatusCode=known?400:500;await context.Response.WriteAsJsonAsync(new{error=known?e.Message:e is InvalidOperationException?e.Message:"This could not be read just now."},Json);
             }
         });
-        foreach(var (path,file,type) in new[]{("/","index.html","text/html; charset=utf-8"),("/app.css","app.css","text/css; charset=utf-8"),("/pulse.css","pulse.css","text/css; charset=utf-8"),("/pulse.js","pulse.js","text/javascript; charset=utf-8"),("/pages.js","pages.js","text/javascript; charset=utf-8"),("/app.js","app.js","text/javascript; charset=utf-8"),("/red-hat-display.woff2","red-hat-display.woff2","font/woff2"),("/red-hat-text.woff2","red-hat-text.woff2","font/woff2"),("/fonts-license.txt","FONTS-LICENSE.txt","text/plain; charset=utf-8"),("/icon.png","pulse.png","image/png")})
+        foreach(var (path,file,type) in new[]{("/","index.html","text/html; charset=utf-8"),("/app.css","app.css","text/css; charset=utf-8"),("/wordmark.png","wordmark.png","image/png"),("/charts.js","charts.js","text/javascript; charset=utf-8"),("/pulse.js","pulse.js","text/javascript; charset=utf-8"),("/pages.js","pages.js","text/javascript; charset=utf-8"),("/app.js","app.js","text/javascript; charset=utf-8"),("/icon.png","pulse.png","image/png")})
         {
             var bytes=Asset(file);app.MapGet(path,()=>Results.Bytes(bytes,type));
         }
