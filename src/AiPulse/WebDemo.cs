@@ -48,12 +48,31 @@ internal sealed class DemoSource : WebSource
         });
         alerts=new(Paths.Root,new MemorySecrets(),new AlertSender(null){Silent=true});
     }
+    /// <summary>An invented Kubernetes cluster in the shape of a Prometheus answer, so the Cluster page can be seen without one.</summary>
+    internal static object Cluster(int seconds)
+    {
+        long now=J.Now;object Row(string key,double value,params (string,string)[] labels)=>new{key,labels=labels.ToDictionary(l=>l.Item1,l=>l.Item2),value=Math.Round(value,2)};
+        List<object> nodes=[],pods=[],gpus=[];(string Name,double Cpu,double Memory)[] list=[("gpu-node-1",32,128),("gpu-node-2",32,128),("cpu-node-1",16,64),("cpu-node-2",16,64)];
+        for(int i=0;i<list.Length;i++){var n=list[i];var l=("node",n.Name);double live=Smooth(now/60.0+i*40,i);nodes.Add(Row("ready",i==3?0:1,l));nodes.Add(Row("cpu",n.Cpu*(.22+live*.5),l));nodes.Add(Row("cpu_capacity",n.Cpu,l));nodes.Add(Row("memory",n.Memory*(.35+Noise(i,3)*.5),l));nodes.Add(Row("memory_capacity",n.Memory,l));if(i<2){gpus.Add(Row("nvidia_load",40+live*55,("Hostname",n.Name),("gpu","0")));gpus.Add(Row("nvidia_temp",55+live*24,("Hostname",n.Name),("gpu","0")));gpus.Add(Row("nvidia_memory",14+i*5,("Hostname",n.Name),("gpu","0")));}}
+        (string Space,string App,int Count)[] apps=[("inference","vllm-chat",3),("inference","embedder",2),("agents","planner",4),("agents","tool-runner",5),("data","vector-db",3),("data","postgres",1),("monitoring","prometheus",2),("monitoring","collector",4),("web","gateway",3),("web","portal",2)];int k=0;
+        foreach(var a in apps)for(int i=0;i<a.Count;i++,k++){var l=new[]{("namespace",a.Space),("pod",$"{a.App}-{i}"),("container",a.App)};bool bad=k==11;pods.Add(Row("ready",bad?0:1,l));if(bad)pods.Add(Row("crash",1,l));pods.Add(Row("restarts",bad?17:Math.Floor(Noise(k,5)*2.2),l));pods.Add(Row("cpu",bad?0:.05+Noise(k,6)*1.9,l));pods.Add(Row("memory",bad?0:.2+Noise(k,7)*5,l));}
+        int step=Math.Max(60,seconds/360);
+        return new{url="",connected=true,demo=true,names=ClusterMetrics.Node.Concat(ClusterMetrics.Workload).Concat(ClusterMetrics.Gpu).DistinctBy(m=>m.Key).ToDictionary(m=>m.Key,m=>new{m.Label,m.Unit}),groups=new[]{new{Name="Nodes",Error=(string?)null,rows=nodes},new{Name="Pods and containers",Error=(string?)null,rows=pods},new{Name="GPU devices",Error=(string?)null,rows=gpus}},
+            history=Enumerable.Range(0,seconds/step).Select(i=>now-seconds+(long)i*step).Select(t=>new[]{(double)t,Math.Round(28+Smooth(t/900.0,2)*22+Smooth(t/180.0,4)*4,2)})};
+    }
     double Minute(long time)=>(time-origin)/60.0;
     static bool Off(Machine m,double minute)=>m.Id=="lab-node"&&minute>-124;
     static double Noise(double n,int seed){double x=Math.Sin(n*127.1+seed*311.7)*43758.5453;return x-Math.Floor(x);}
     static double Smooth(double t,int seed){double a=Math.Floor(t),f=t-a,u=f*f*(3-2*f);return Noise(a,seed)*(1-u)+Noise(a+1,seed)*u;}
-    static double Heat(Machine m,double t){double v=0;foreach(var (a,b,p) in m.Busy)if(t>a)v=Math.Max(v,p*(1-Math.Exp(-(t-a)/1.2))*(t>b?Math.Exp(-(t-b)/1.4):1));return v;}
-    static double Held(Machine m,double t){double v=0;foreach(var (a,b,_) in m.Busy)if(t>a-.7&&t<b+5)v=Math.Max(v,Math.Min(1,(t-a+.7)/.8));return v;}
+    /// <summary>When the graphics card was busy: the listed times of the last day, and a few invented ones on each day before.</summary>
+    static IEnumerable<(double From,double To,double Load)> Busy(Machine m,double t)
+    {
+        if(t>=-1440){foreach(var b in m.Busy)yield return b;yield break;}
+        int day=(int)Math.Floor(t/1440),seed=m.Name.Length;
+        for(int i=0;i<4;i++){double a=day*1440+i*300+Noise(day*4+i,seed)*180;if(Noise(day*4+i,seed+2)>.3)yield return(a,a+30+Noise(day*4+i,seed+1)*100,55+Noise(day*4+i,seed+3)*33);}
+    }
+    static double Heat(Machine m,double t){double v=0;foreach(var (a,b,p) in Busy(m,t))if(t>a)v=Math.Max(v,p*(1-Math.Exp(-(t-a)/1.2))*(t>b?Math.Exp(-(t-b)/1.4):1));return v;}
+    static double Held(Machine m,double t){double v=0;foreach(var (a,b,_) in Busy(m,t))if(t>a-.7&&t<b+5)v=Math.Max(v,Math.Min(1,(t-a+.7)/.8));return v;}
     internal List<Reading> Readings(Machine m,long time)
     {
         double t=Minute(time),n=Smooth(t*.9+5000,m.Name.Length),heat=Heat(m,t),warm=0,big=m.Id=="workstation"?18.6:m.Id=="mini-server"?.9:5.2;
