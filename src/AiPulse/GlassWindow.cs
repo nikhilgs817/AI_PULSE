@@ -8,20 +8,18 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using SkiaSharp;
 using Path=Avalonia.Controls.Shapes.Path;
 
 namespace AiPulse;
 
-/// <summary>How the glass window was left: how see-through, its form, its colours and its place on the screen.</summary>
+/// <summary>How the glass window was left: how see-through, its form, light or dark, and its place on the screen.</summary>
 internal sealed class GlassChoice
 {
-    /// <summary>0 is frosted, 100 is clear glass.</summary>
-    public int See {get;set;}=60;
+    /// <summary>As in Command Center: 100 is solid, 28 is the clearest.</summary>
+    public int Opacity {get;set;}=77;
     public bool Tall {get;set;}
-    /// <summary>"auto" follows what is behind the glass, as a phone does. Else "light" or "dark".</summary>
-    public string Text {get;set;}="auto";
-    /// <summary>Windows can't show the glass effect and let screenshots see the window. Without the effect it is plain clear glass.</summary>
-    public bool InPictures {get;set;}
+    public bool Light {get;set;}
     public int? X {get;set;}
     public int? Y {get;set;}
 }
@@ -71,22 +69,22 @@ internal sealed class GlassWindow : Window
 {
     readonly Func<Task<JsonElement>> read;readonly GlassChoice choice;readonly Action keep;readonly Action back;
     readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromSeconds(2)};
-    readonly GlassPane pane=new(){Radius=Corner};
-    readonly Border face=new(){CornerRadius=new(Corner),BorderThickness=new(1.5),Padding=new(14,9)};
+    readonly GlassPane pane=new();readonly List<(Border Card,bool Alarm)> cards=[];readonly DropShadowEffect[] edges=[new(){BlurRadius=3,OffsetX=0,OffsetY=0},new(){BlurRadius=7,OffsetX=0,OffsetY=0}];
+    readonly Border face=new(){Padding=new(7)};
     readonly Grid whole=new();
-    ScreenBehind? behind;Backdrop? last;GlassFacts? facts;Task? going;bool light,settings,list;
-    internal const double Corner=22;
+    GlassFacts? facts;Task? going;bool settings,list;bool light=>choice.Light;
+    internal const double Corner=20,CardCorner=14;
 
     internal GlassWindow(Func<Task<JsonElement>> read,GlassChoice choice,Action keep,Action back)
     {
-        this.read=read;this.choice=choice;this.keep=keep;this.back=back;light=choice.Text=="light";
+        this.read=read;this.choice=choice;this.keep=keep;this.back=back;
         Title="AI Pulse compact";WindowDecorations=WindowDecorations.None;CanResize=false;Topmost=true;ShowInTaskbar=false;ShowActivated=false;SizeToContent=SizeToContent.WidthAndHeight;
         Background=Brushes.Transparent;TransparencyLevelHint=[WindowTransparencyLevel.Transparent];FontFamily=new("Segoe UI Variable Text, Segoe UI, Inter, sans-serif");WindowStartupLocation=WindowStartupLocation.Manual;
-        whole.Children.Add(pane);whole.Children.Add(face);Content=whole;Colours();Draw();
+        whole.Children.Add(pane);whole.Children.Add(face);Content=whole;Colours();Draw();LayoutUpdated+=(_,_)=>Look();
         PointerPressed+=(_,e)=>{if(e.GetCurrentPoint(this).Properties.IsLeftButtonPressed){held=true;BeginMoveDrag(e);}};
         KeyDown+=(_,e)=>{if(e.Key==Key.Escape){e.Handled=true;if(settings||list){settings=list=false;Draw();}else back();}};
-        SizeChanged+=(_,_)=>{Stay();Look();};PositionChanged+=(_,e)=>{if(!placed)return;if(held&&!own){choice.X=e.Point.X;choice.Y=e.Point.Y;}Look();};
-        Opened+=(_,_)=>{if(rehearsing)return;Place();See();timer.Start();_=Read();};Closed+=(_,_)=>{timer.Stop();behind?.Dispose();last?.Drop();last=null;keep();};timer.Tick+=(_,_)=>_=Read();
+        SizeChanged+=(_,_)=>Stay();PositionChanged+=(_,e)=>{if(!placed)return;if(held&&!own){choice.X=e.Point.X;choice.Y=e.Point.Y;}};
+        Opened+=(_,_)=>{if(rehearsing)return;Place();timer.Start();_=Read();};Closed+=(_,_)=>{timer.Stop();keep();};timer.Tick+=(_,_)=>_=Read();
     }
 
     internal bool Knows=>facts!=null;
@@ -123,30 +121,20 @@ internal sealed class GlassWindow : Window
     internal async Task Settle(){UpdateLayout();for(int i=0;i<2;i++){var next=new TaskCompletionSource();RequestAnimationFrame(_=>next.TrySetResult());await Task.WhenAny(next.Task,Task.Delay(40));}Stay();}
 
     // ---------- the glass ----------
-    internal GlassLook Now=>GlassLook.At(choice.See,light);
-    internal Backdrop? Behind=>last;
-    /// <summary>Starts or stops looking at what is behind the window. Without a look it is plain clear glass.</summary>
-    void See()
+    internal GlassLook Now=>new(choice.Opacity,light);
+    internal IReadOnlyList<GlassCard> Cards=>pane.Cards;
+    void Look()
     {
-        bool look=!choice.InPictures&&ScreenBehind.LeaveOut(this,true);
-        if(look)behind??=new(next=>Dispatcher.UIThread.Post(()=>Shows(next)));
-        else{ScreenBehind.LeaveOut(this,false);behind?.Dispose();behind=null;last?.Drop();last=null;}
-        Look();
+        pane.Set(Now,cards.Where(c=>c.Card.IsVisible).Select(c=>new GlassCard(new(c.Card.TranslatePoint(default,whole)??default,c.Card.Bounds.Size),c.Alarm?SKColor.Parse(light?"#aa3435":"#f28681"):null)).ToList());
+        // The text itself doesn't fade. When the window is very clear it gets a soft edge, so it stays readable over something busy.
+        double need=Math.Clamp((.72-Now.Solid)/.3,0,1);foreach(var e in edges)if(e.Opacity!=need||e.Color!=(light?Colors.White:Colors.Black)){e.Opacity=need;e.Color=light?Colors.White:Colors.Black;}
     }
-    internal void Shows(Backdrop next)
-    {
-        if(choice.InPictures||!IsVisible){next.Drop();return;}
-        last?.Drop();last=next;
-        // The text turns dark over a light window and light over a dark one, with some room between so it doesn't flicker.
-        if(choice.Text=="auto"){bool turn=light?next.Light<.42:next.Light>.55;if(turn){light=!light;Colours();Draw();}}
-        pane.Set(last,Now,Position,RenderScaling);
-    }
-    void Look(){behind?.Look(Here,Now.Blur,RenderScaling);pane.Set(last,Now,Position,RenderScaling);}
+    Border Card(Control content,bool alarm=false){var card=new Border{Child=content,Padding=choice.Tall?new(10,7):new(11,6)};cards.Add((card,alarm));return card;}
 
     // ---------- how it looks ----------
     IBrush Of(string dark,string bright)=>Brush.Parse(light?bright:dark);
-    IBrush Ink=>Of("#ffffff","#0b1626");IBrush Quiet=>Of("#d5dfec","#2a3a52");IBrush Track=>Of("#38ffffff","#26304660");
-    IBrush Good=>Of("#7df0c3","#045c43");IBrush Warn=>Of("#ffd08a","#6e3d05");IBrush Bad=>Of("#ff9dac","#a3142f");
+    IBrush Ink=>Of("#f6f6f4","#1a2024");IBrush Quiet=>Of("#c3c9cc","#4a5255");IBrush Track=>Of("#38ffffff","#2632384a");IBrush Accent=>Of("#aca5ff","#5144b7");
+    IBrush Good=>Of("#79c89f","#196345");IBrush Warn=>Of("#e6b165","#87500a");IBrush Bad=>Of("#f28681","#aa3435");
     IBrush Used(double? v,double warn,double bad)=>v>=bad?Bad:v>=warn?Warn:Good;
     IBrush Left(double v)=>v<20?Bad:v<40?Warn:Good;
     void Colours()=>RequestedThemeVariant=light?Avalonia.Styling.ThemeVariant.Light:Avalonia.Styling.ThemeVariant.Dark;
@@ -210,18 +198,18 @@ internal sealed class GlassWindow : Window
     void Draw()
     {
         var f=facts;string N(double? v,string form="0.0")=>v is double d&&f!.Fresh?d.ToString(form,CultureInfo.InvariantCulture):"–";
-        var all=new StackPanel{Spacing=choice.Tall?7:5,Width=choice.Tall?184:430};
+        cards.Clear();var all=new StackPanel{Spacing=6,Width=choice.Tall?204:452};
         var buttons=new StackPanel{Orientation=Orientation.Horizontal,Spacing=1,VerticalAlignment=VerticalAlignment.Center,Children={
             Icon("How the glass looks","M1,4 H8 M12,4 H14 M1,11 H3 M7,11 H14 M10,2 A2,2 0 1 1 9.99,2 Z M5,9 A2,2 0 1 1 4.99,9 Z",()=>{settings=!settings;Draw();},settings),
             Icon("Back to the dashboard","M9,1.5 H13.5 V6 M13.5,1.5 L8.8,6.2 M6,13.5 H1.5 V9 M1.5,13.5 L6.2,8.8",back)}};
-        if(f==null)all.Children.Add(Spread([T("Reading your computer",12,Quiet),buttons]));
+        if(f==null)all.Children.Add(Card(Spread([T("Reading your computer",12,Quiet),buttons])));
         else
         {
             double big=choice.Tall?13:15;
             Control[] top=[Fact("GPU",N(f.Gpu,"0")+(f.Gpu!=null&&f.Fresh?"%":""),f.Fresh?Used(f.Gpu,75,90):Quiet,big,choice.Tall),Fact("VRAM",N(f.Vram)+(f.Vram!=null&&f.VramMax is double max&&f.Fresh?$"/{max:0}":""),Ink,big,choice.Tall),
                 Fact("RAM free",N(f.RamFree),Ink,big,choice.Tall),Fact(f.Heat==null?"Heat":choice.Tall?f.Hottest:f.Hottest+" heat",N(f.Heat,"0")+(f.Heat!=null&&f.Fresh?"°":""),f.Fresh&&f.Heat!=null?Used(f.Heat,f.HeatLimit-7,f.HeatLimit):Quiet,big,choice.Tall)];
-            if(choice.Tall){all.Children.Add(Spread([top[0],top[3],buttons]));all.Children.Add(Even([top[1]],1,0,0));all.Children.Add(top[2]);}else all.Children.Add(Spread([..top,buttons]));
-            if(f.Problem!=null)all.Children.Add(T("■ "+f.Problem,12,Bad,true));
+            all.Children.Add(Card(choice.Tall?new StackPanel{Spacing=3,Children={Spread([top[0],top[3],buttons]),top[1],top[2]}}:Spread([..top,buttons])));
+            if(f.Problem!=null)all.Children.Add(Card(T("■ "+f.Problem,12,Bad,true),true));
             var models=new StackPanel{Orientation=Orientation.Horizontal,Spacing=5,Children={T("Models",11,Quiet),T(f.Models.Count.ToString(CultureInfo.InvariantCulture),12.5,Ink,true),
                 new Path{Data=Geometry.Parse(list?"M0,4 L4,0 L8,4":"M0,0 L4,4 L8,0"),Stroke=Ink,StrokeThickness=1.6,StrokeLineCap=PenLineCap.Round,VerticalAlignment=VerticalAlignment.Center}}};
             var open=Press(list?"Hide the loaded models":"Show the loaded models",models,()=>{list=!list;Draw();},list);open.Padding=new(5,1);open.Margin=new(-5,-1);open.HorizontalAlignment=HorizontalAlignment.Left;
@@ -231,19 +219,17 @@ internal sealed class GlassWindow : Window
             if(f.VllmTokens>0)counts.Add(Fact("vLLM",GlassFacts.Count(f.VllmTokens),Ink,12.5));
             ToolTip.SetTip(counts[2],"Tokens of your agents today");ToolTip.SetTip(counts[3],"Tokens of your local models today");
             counts.Add(open);if(rate!=""&&f.VllmTokens is null or 0)counts.Add(T(rate,12.5,Ink,true));
-            if(choice.Tall){if(f.Limits.Count>0)all.Children.Add(Limits(f.Limits));all.Children.Add(Even(counts,2,10,3));}
+            if(choice.Tall){if(f.Limits.Count>0)all.Children.Add(Card(Limits(f.Limits)));all.Children.Add(Card(Even(counts,2,10,3)));}
             else
             {
-                var middle=new Grid{ColumnDefinitions=new(f.Limits.Count>0?"*,18,Auto":"0,0,*")};if(f.Limits.Count>0)middle.Children.Add(Limits(f.Limits));
-                var right=Even(counts,2,12,4);right.VerticalAlignment=VerticalAlignment.Center;Grid.SetColumn(right,2);middle.Children.Add(right);all.Children.Add(middle);
+                var middle=new Grid{ColumnDefinitions=new(f.Limits.Count>0?"*,6,Auto":"0,0,*")};if(f.Limits.Count>0)middle.Children.Add(Card(Limits(f.Limits)));
+                var inner=Even(counts,2,12,4);inner.VerticalAlignment=VerticalAlignment.Center;var right=Card(inner);Grid.SetColumn(right,2);middle.Children.Add(right);all.Children.Add(middle);
             }
-            if(list)all.Children.Add(Loaded(f));
+            if(list)all.Children.Add(Card(Loaded(f)));
         }
-        if(settings)all.Children.Add(Settings());
-        // A soft edge keeps the text readable when the glass is clear and something busy is behind it.
-        // Drawn twice, one soft edge alone is too weak there.
-        DropShadowEffect Edge(double wide)=>new(){BlurRadius=wide,OffsetX=0,OffsetY=0,Opacity=1,Color=light?Colors.White:Colors.Black};
-        all.Effect=Edge(3);face.BorderBrush=f?.Problem!=null?Bad:Brushes.Transparent;face.Child=new Border{Child=all,Effect=Edge(7)};
+        if(settings)all.Children.Add(Card(Settings()));
+        // The soft edge is drawn twice, one alone is too weak.
+        all.Effect=edges[0];face.Child=new Border{Child=all,Effect=edges[1]};
     }
     Control Loaded(GlassFacts f)
     {
@@ -264,26 +250,24 @@ internal sealed class GlassWindow : Window
     // ---------- the settings of the glass ----------
     Control Settings()
     {
-        void Again(){keep();Colours();Draw();Look();}
-        var clear=new Slider{Height=32,Minimum=0,Maximum=100,Value=choice.See,SmallChange=5,LargeChange=10,MinWidth=70,Margin=new(6,2,6,-10),VerticalAlignment=VerticalAlignment.Center};AutomationProperties.SetName(clear,"How see-through");ToolTip.SetTip(clear,"Left is frosted, right is clear");
+        void Again(){keep();Colours();Draw();}
+        var clear=new Slider{Height=32,Minimum=GlassLook.Clearest,Maximum=100,Value=Math.Clamp(choice.Opacity,GlassLook.Clearest,100),SmallChange=1,LargeChange=10,MinWidth=70,Margin=new(6,2,6,-10),VerticalAlignment=VerticalAlignment.Center};AutomationProperties.SetName(clear,"Window opacity");
         foreach(var gap in new[]{"SliderPreContentMargin","SliderPostContentMargin"})clear.Resources[gap]=new GridLength(0);clear.Resources["SliderHorizontalThumbWidth"]=clear.Resources["SliderHorizontalThumbHeight"]=16d;
-        foreach(var state in new[]{"","PointerOver","Pressed"}){clear.Resources["SliderTrackValueFill"+state]=clear.Resources["SliderThumbBackground"+state]=Ink;clear.Resources["SliderTrackFill"+state]=Track;}
-        clear.ValueChanged+=(_,e)=>{choice.See=(int)Math.Round(e.NewValue);Look();};clear.LostFocus+=(_,_)=>keep();clear.PointerCaptureLost+=(_,_)=>keep();
-        var (colours,shape)=choice.Text switch{"light"=>("Dark text. Press for light text","M7.5,4.5 A3,3 0 1 1 7.49,4.5 Z M7.5,0.5 V2 M7.5,13 V14.5 M0.5,7.5 H2 M13,7.5 H14.5 M2.6,2.6 L3.7,3.7 M11.3,11.3 L12.4,12.4 M12.4,2.6 L11.3,3.7 M3.7,11.3 L2.6,12.4"),
-            "dark"=>("Light text. Press to let it follow what is behind","M12.5,9.5 A6,6 0 1 1 6,2.2 A5,5 0 0 0 12.5,9.5 Z"),_=>("The text follows what is behind. Press for dark text","M7.5,1.5 A6,6 0 1 1 7.49,1.5 Z M7.5,1.5 V13.5 M7.5,4 H11.5 M7.5,7.5 H13 M7.5,11 H11.5")};
-        var buttons=new StackPanel{Orientation=Orientation.Horizontal,Spacing=3,HorizontalAlignment=HorizontalAlignment.Center,Children={
-            Icon(colours,shape,()=>{choice.Text=choice.Text switch{"auto"=>"light","light"=>"dark",_=>"auto"};if(choice.Text!="auto")light=choice.Text=="light";Again();}),
-            Icon(choice.Tall?"Make it wide":"Make it tall",choice.Tall?"M1,4 H14 V11 H1 Z":"M4,1 H11 V14 H4 Z",()=>{choice.Tall=!choice.Tall;Again();}),
-            Icon(choice.InPictures?"Screenshots show this window. Press for the glass effect, which hides it from screenshots":"Screenshots don't show this window. Press to show it, without the glass effect","M1,4 H4 L5.5,2 H9.5 L11,4 H14 V12.5 H1 Z M7.5,5.5 A2.6,2.6 0 1 1 7.49,5.5 Z"+(choice.InPictures?"":" M1.5,14 L13.5,1"),()=>{choice.InPictures=!choice.InPictures;See();Again();})}};
-        var bar=new DockPanel();
-        if(choice.Tall){DockPanel.SetDock(buttons,Dock.Bottom);bar.Children.Add(buttons);bar.Children.Add(clear);}
-        else{Label("Frosted",Dock.Left);DockPanel.SetDock(buttons,Dock.Right);bar.Children.Add(buttons);Label("Clear",Dock.Right);bar.Children.Add(clear);}
-        return bar;
-        void Label(string text,Dock side){var t=T(text,11,Quiet);if(side==Dock.Right)t.Margin=new(0,0,10,0);DockPanel.SetDock(t,side);bar.Children.Add(t);}
+        foreach(var state in new[]{"","PointerOver","Pressed"}){clear.Resources["SliderTrackValueFill"+state]=clear.Resources["SliderThumbBackground"+state]=Accent;clear.Resources["SliderTrackFill"+state]=Track;}
+        var now=T($"{clear.Value:0}%",12,Accent,true);now.Width=34;now.TextAlignment=TextAlignment.Right;
+        clear.ValueChanged+=(_,e)=>{choice.Opacity=(int)Math.Round(e.NewValue);now.Text=$"{choice.Opacity}%";Look();};clear.LostFocus+=(_,_)=>keep();clear.PointerCaptureLost+=(_,_)=>keep();
+        var buttons=new StackPanel{Orientation=Orientation.Horizontal,Spacing=1,HorizontalAlignment=HorizontalAlignment.Right,Children={
+            Icon(light?"Make it dark":"Make it light",light?"M12.5,9.5 A6,6 0 1 1 6,2.2 A5,5 0 0 0 12.5,9.5 Z":"M7.5,4.5 A3,3 0 1 1 7.49,4.5 Z M7.5,0.5 V2 M7.5,13 V14.5 M0.5,7.5 H2 M13,7.5 H14.5 M2.6,2.6 L3.7,3.7 M11.3,11.3 L12.4,12.4 M12.4,2.6 L11.3,3.7 M3.7,11.3 L2.6,12.4",()=>{choice.Light=!choice.Light;Again();}),
+            Icon(choice.Tall?"Make it wide":"Make it tall",choice.Tall?"M1,4 H14 V11 H1 Z":"M4,1 H11 V14 H4 Z",()=>{choice.Tall=!choice.Tall;Again();})}};
+        var line=new DockPanel();void Side(Control c,Dock side){DockPanel.SetDock(c,side);line.Children.Add(c);}
+        Side(T("Clear",11,Quiet),Dock.Left);
+        if(!choice.Tall){var name=T("Window opacity",12,Ink,true);name.Margin=new(0,0,12,0);DockPanel.SetDock(name,Dock.Left);line.Children.Insert(0,name);Side(buttons,Dock.Right);now.Margin=new(0,0,6,0);Side(now,Dock.Right);}
+        Side(T("Solid",11,Quiet),Dock.Right);line.Children.Add(clear);if(!choice.Tall)return line;
+        return new StackPanel{Spacing=1,Children={Spread([T("Opacity",12,Ink,true),now,buttons]),line}};
     }
 
     // ---------- for the move from and to the dashboard ----------
-    /// <summary>The text of the window as a picture, without the glass.</summary>
+    /// <summary>The text of the window as a picture, without the ground and the cards.</summary>
     internal Avalonia.Media.Imaging.RenderTargetBitmap Words()
     {
         var picture=new Avalonia.Media.Imaging.RenderTargetBitmap(PixelSize.FromSize(face.Bounds.Size,RenderScaling),new(96*RenderScaling,96*RenderScaling));picture.Render(face);return picture;

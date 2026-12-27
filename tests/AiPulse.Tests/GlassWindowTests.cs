@@ -60,11 +60,21 @@ public sealed class GlassWindowTests
     [InlineData("now", "now")]
     public void TheSmallTableShortensTheTime(string when, string text) => Assert.Equal(text, GlassFacts.Short(when));
 
-    [Fact]
-    public void TheClearEndReallyIsClear()
+    [Theory]
+    [InlineData(100, 1)]
+    [InlineData(77, .77)]
+    [InlineData(28, .28)]
+    [InlineData(0, .28)]
+    public void TheWindowIsAsSolidAsChosenButNeverGone(int chosen, double solid) => Assert.Equal(solid, new GlassLook(chosen, false).Solid);
+
+    [Theory]
+    [InlineData(100, 255)]
+    [InlineData(28, 71)]
+    public void GroundAndCardsFadeTogether(int chosen, int alpha)
     {
-        var clear = GlassLook.At(100, false); var frosted = GlassLook.At(0, false);
-        Assert.Equal(0, clear.Blur); Assert.InRange(clear.Tint, 0, .2); Assert.InRange(frosted.Tint, .7, .85); Assert.True(frosted.Blur > 15);
+        using var picture = new SkiaSharp.SKBitmap(200, 80); using var canvas = new SkiaSharp.SKCanvas(picture);
+        GlassGround.Draw(canvas, new(0, 0, 200, 80), 20, new(chosen, false), [new(new(20, 20, 100, 40), null)], 1, 1); canvas.Flush();
+        Assert.InRange((int)picture.GetPixel(150, 40).Alpha, alpha - 1, alpha + 1); Assert.InRange((int)picture.GetPixel(60, 40).Alpha, alpha - 1, alpha + 1); Assert.Equal(0, picture.GetPixel(0, 0).Alpha);
     }
 
     [Fact]

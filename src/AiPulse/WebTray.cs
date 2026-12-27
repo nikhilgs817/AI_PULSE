@@ -23,7 +23,7 @@ internal static class Tray
     /// <summary>Gets the glass window ready with its readings before it is asked for, so it moves at once.</summary>
     internal static void WarmGlass(string host,Func<GlassWindow> make){if(Ready)Dispatcher.UIThread.Post(()=>{
         if(glass!=null||moving)return;
-        try{if(warm is not {} w||w.Host!=host){warm?.Window.Close();warm=(host,make());GlassLens.Warm();rehearsal=warm.Value.Window.Rehearse();}else _=w.Window.Read();}catch(Exception e){warm=null;Paths.Log("glass",e);}});}
+        try{if(warm is not {} w||w.Host!=host){warm?.Window.Close();warm=(host,make());rehearsal=warm.Value.Window.Rehearse();}else _=w.Window.Read();}catch(Exception e){warm=null;Paths.Log("glass",e);}});}
     /// <summary>
     /// Shows the glass window, or brings the one that is open to the front. When it takes over from the dashboard,
     /// the dashboard shrinks into it: <paramref name="from"/> is its picture and <paramref name="away"/> puts the real one away.
