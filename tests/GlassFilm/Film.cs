@@ -19,7 +19,7 @@ internal static async Task Go(){
  GlassWindow? w=null;
  foreach(var (see,right) in still){var ch=new GlassChoice{See=see,X=area.X+(right?area.Width-500:60),Y=area.Y+60};w=new GlassWindow(()=>Task.FromResult(j),ch,()=>{},()=>{});w.Show();await Task.Delay(1100);
   using var s=ScreenBehind.Take(area)!;using var g=Glass(w);using(var c=new SKCanvas(s))c.DrawBitmap(g,w.Position.X-area.X,w.Position.Y-area.Y);
-  using var cut=new SKBitmap(560,220);using(var c=new SKCanvas(cut))c.DrawBitmap(s,-(w.Position.X-area.X-49),-(w.Position.Y-area.Y-46));Save(cut,$"still-{see}-{(right?"dark":"light")}.png");Console.WriteLine($"{see} behind={w.Behind!=null} light={w.Behind?.Light:0.00}");w.Close();await Task.Delay(150);}
+  using var cut=new SKBitmap(560,220);using(var c=new SKCanvas(cut))c.DrawBitmap(s,-(w.Position.X-area.X-49),-(w.Position.Y-area.Y-46));Save(cut,$"still-{see}-{(right?"dark":"light")}.png");Console.WriteLine($"{see} behind={w.Behind!=null} light={w.Behind?.Light:0.00} area {area} at {w.Position} size {w.Bounds.Size} here {w.Here} asked {ch.X},{ch.Y}");w.Close();await Task.Delay(150);}
  // what one look costs
  var sw=Stopwatch.StartNew();for(int i=0;i<30;i++)using(ScreenBehind.Take(new(area.X,area.Y,560,220))!){}Console.WriteLine($"look {sw.Elapsed.TotalMilliseconds/30:0.0} ms");
  // the move, with a picture of the demo dashboard in the place of its window
