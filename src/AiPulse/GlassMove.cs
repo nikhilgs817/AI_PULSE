@@ -80,7 +80,7 @@ internal sealed class GlassMove : Window
         internal static Rect Between(Rect a,Rect b,double t,bool back){double e=Along(t,back);return new(a.X+(b.X-a.X)*e,a.Y+(b.Y-a.Y)*e,a.Width+(b.Width-a.Width)*e,a.Height+(b.Height-a.Height)*e);}
         public override void Render(DrawingContext context)
         {
-            var now=Between(Of(page.Place),Of(small),at,back);double e=Along(at,back),radius=8+(GlassWindow.Corner-8)*e,picture=1-Part(at,.12,.6),text=Part(at,.42,.85);
+            var now=Between(Of(page.Place),Of(small),at,back);double e=Along(at,back),radius=8+(GlassWindow.Corner-8)*e,picture=back?Part(1-at,.05,.36):1-Part(at,.12,.6),text=back?1-Part(1-at,0,.24):Part(at,.42,.85);
             if(picture<1)context.Custom(new GlassDrawing(new(Bounds.Size),now,radius,look,behind,area.Position,scale));
             using(context.PushClip(new RoundedRect(now,at<=0?0:radius)))
             {
