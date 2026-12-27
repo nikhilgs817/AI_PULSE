@@ -25,7 +25,7 @@ public sealed partial class Storage : IDisposable
         }
         catch{db.Dispose();throw;}
     }
-    public Storage(string path,int retentionDays=90,bool replication=false,bool durable=false)
+    public Storage(string path,int retentionDays=90,bool replication=false,bool durable=false,bool checkLater=false)
     {
         RetentionDays=retentionDays;
         Replication=replication;
@@ -35,8 +35,8 @@ public sealed partial class Storage : IDisposable
         try
         {
         db.Open();
-        // Reading gigabytes takes minutes after a restart. The Hub and Agent must work meanwhile, so theirs is checked alongside.
-        bool deferCheck=(replication||durable)&&new FileInfo(databasePath).Length>DeferredCheckBytes;
+        // Reading gigabytes takes minutes after a restart. The Hub, the Agent and the web interface must work meanwhile, so theirs is checked alongside.
+        bool deferCheck=(replication||durable||checkLater)&&new FileInfo(databasePath).Length>DeferredCheckBytes;
         if(!deferCheck&&Integrity()!="ok")throw new InvalidDataException(DamagedMessage);
         Execute("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous="+(replication||durable?"FULL":"NORMAL")+";");
         var version=Convert.ToInt32(Scalar("PRAGMA user_version"));
