@@ -36,6 +36,9 @@ internal abstract class WebSource : IDisposable
     /// <summary>The computers in one place, when the readings come from a hub.</summary>
     internal virtual HttpClient? Hub=>null;
     internal virtual SensorBridge? Sensors=>null;
+    /// <summary>The jobs of AgentJobs that can be started from here now. Null when this source never can.</summary>
+    internal virtual IReadOnlyList<string>? Startable=>null;
+    internal virtual Task<string> RunJob(string job,CancellationToken ct)=>throw new WebDataException("This one runs by itself.");
     internal abstract void Start();
     /// <summary>The rules and incidents. Null when this source cannot say.</summary>
     internal abstract Task<AlertingView?> Alerting(CancellationToken ct);
@@ -276,6 +279,26 @@ internal sealed class HubSource : WebSource
         if(sync==null)throw new InvalidOperationException(Locked);
         try{return(await sync.ChangeAlerting(change,ct)).Message;}catch(HttpRequestException){throw new WebDataException("The hub didn't answer. Nothing was changed.");}
     }
+    internal override IReadOnlyList<string>? Startable=>sync==null?null:states.TryGetValue(DefaultHost,out var s)?s.Data.Jobs:[];
+    internal override async Task<string> RunJob(string job,CancellationToken ct)
+    {
+        string host=DefaultHost,name=Name(host);AgentTask task;
+        try
+        {
+            using var sent=await client.PostAsJsonAsync("/fleet/v1/run/"+Checked(host),new AgentTaskAsk(job),ct);
+            if(!sent.IsSuccessStatusCode)throw new WebDataException(sent.StatusCode==System.Net.HttpStatusCode.NotFound?"The hub is an older version. Update it, then try again.":$"{name} can't do this now.");
+            task=await sent.Content.ReadFromJsonAsync<AgentTask>(ct)??throw new WebDataException("The hub gave no answer.");
+        }
+        catch(HttpRequestException){throw new WebDataException("The hub didn't answer.");}
+        for(long from=J.Now;J.Now-from<600;)
+        {
+            await Task.Delay(1000,ct);
+            if(!states.TryGetValue(host,out var state))continue;
+            if(state.Data.Done.FirstOrDefault(d=>d.Id==task.Id) is {} done)return done.Ok?done.Text:throw new WebDataException(done.Text);
+            if(!state.Live&&J.Now-from>60)throw new WebDataException($"{name} stopped answering. It does this once it is back.");
+        }
+        return $"Started on {name}, and still running after 10 minutes";
+    }
     string Checked(string id)=>Guid.TryParseExact(id,"N",out _)?id:throw new InvalidDataException("Unknown computer");
     internal override T Read<T>(string host,Func<Storage,T> work)
     {
@@ -333,13 +356,20 @@ internal sealed class OwnSource : WebSource
     internal override GpuThrottle? Throttle=>monitor.GpuThrottle;
     internal override List<VllmMetrics.Server> Vllm=>monitor.Vllm.Servers;
     internal override SensorBridge Sensors=>monitor.SensorBridge;
+    internal override IReadOnlyList<string> Startable=>AgentJobs.All.Where(j=>Settings.ReadAgentUsage||AgentJobs.SourceOf(j)==null).ToList();
+    internal override Task<string> RunJob(string job,CancellationToken ct)=>monitor.RunJob(job,ct);
     internal override void Start()
     {
-        monitor.Start();if(OperatingSystem.IsWindows()&&Settings.RequestSensorsAtLaunch)monitor.SensorBridge.Enable();
+        monitor.Start();
+        // Once allowed, no question comes at the start. Without the permission, only a person who chose it is asked.
+        if(OperatingSystem.IsWindows()&&(SensorBridge.Allowed||Settings.RequestSensorsAtLaunch))monitor.SensorBridge.Enable();
+        long sensorsTried=J.Now;
         loop=Task.Run(async()=>
         {
             while(!stop.IsCancellationRequested)
             {
+                // The deep sensors come back by themselves after sleep, or when their helper ends.
+                if(OperatingSystem.IsWindows()&&!monitor.SensorBridge.Connected&&J.Now-sensorsTried>=60){sensorsTried=J.Now;if(SensorBridge.DriverInstalled&&SensorBridge.Allowed)monitor.SensorBridge.Connect();}
                 try{alerts.Tick([new(Host,monitor.HostName,monitor.Fresh,monitor.LastSample>0||J.Now-started>60,monitor.Readings,()=>monitor.Store)],J.Now);}
                 catch(Exception e){Paths.Log("web-alerts",e);}
                 try{await Task.Delay(2000,stop.Token);}catch(OperationCanceledException){break;}

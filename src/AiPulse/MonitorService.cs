@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 
 namespace AiPulse;
 
-public sealed class MonitorService : IDisposable
+public sealed partial class MonitorService : IDisposable
 {
     public AppSettings Settings {get;}
     public Storage Store {get;}
@@ -76,7 +76,7 @@ public sealed class MonitorService : IDisposable
     }
     public HostSnapshot Snapshot()
     {
-        var q=Store.QueueInfo();return new(){Collectors=CollectorHealth.ToList(),Name=HostName,Platform=HostPlatform,Cpu=CpuName,Gpu=GpuName,LogicalProcessors=LogicalProcessors,SampledAt=LastSample,Health=Health,AgentStatus=AgentStatus,GatewayStatus=GatewayStatus,ReadAgentUsage=Settings.ReadAgentUsage,RetentionDays=Settings.RetentionDays,LastBackup=Settings.LastBackup,BackupError=Settings.LastBackupError,Readings=Readings,Inventory=Inventory,Processes=Processes,AgentApps=AgentApps,ProcessSampleTime=ProcessSampleTime,UnreadableProcesses=UnreadableProcesses,Models=Ollama.Models,Installed=Ollama.Installed,ModelStatus=Ollama.Status,ActiveRequests=Ollama.Active.ToDictionary(),QueueCount=q.Count,QueueBytes=q.Bytes};
+        var q=Store.QueueInfo();return new(){Jobs=AgentJobs.All.Where(j=>Settings.ReadAgentUsage||AgentJobs.SourceOf(j)==null).ToList(),Done=Finished,Collectors=CollectorHealth.ToList(),Name=HostName,Platform=HostPlatform,Cpu=CpuName,Gpu=GpuName,LogicalProcessors=LogicalProcessors,SampledAt=LastSample,Health=Health,AgentStatus=AgentStatus,GatewayStatus=GatewayStatus,ReadAgentUsage=Settings.ReadAgentUsage,RetentionDays=Settings.RetentionDays,LastBackup=Settings.LastBackup,BackupError=Settings.LastBackupError,Readings=Readings,Inventory=Inventory,Processes=Processes,AgentApps=AgentApps,ProcessSampleTime=ProcessSampleTime,UnreadableProcesses=UnreadableProcesses,Models=Ollama.Models,Installed=Ollama.Installed,ModelStatus=Ollama.Status,ActiveRequests=Ollama.Active.ToDictionary(),QueueCount=q.Count,QueueBytes=q.Bytes};
     }
     public void Start()
     {
@@ -95,14 +95,20 @@ public sealed class MonitorService : IDisposable
                 {
                     try
                     {
-                        using var reader=new Hardware(useDriverMetrics:true,windowsSensorsInline:true,openWindowsSensors:OpenWindowsSensors);
-                        await Poll("windows-sensors",2,token=>
+                        var reader=new Hardware(useDriverMetrics:true,windowsSensorsInline:true,openWindowsSensors:OpenWindowsSensors);
+                        try{await Poll("windows-sensors",2,token=>
                         {
                             var readings=reader.SampleWindows(token);
+                            if(ReopenSensors(readings.Readings.Any(r=>r.Id=="cpu.temperature"&&r.Value!=null)))
+                            {
+                                reader.Dispose();reader=new Hardware(useDriverMetrics:true,windowsSensorsInline:true,openWindowsSensors:OpenWindowsSensors);
+                                readings=reader.SampleWindows(token);
+                            }
                             token.ThrowIfCancellationRequested();
                             windowsSample=readings;
                             return Task.CompletedTask;
-                        },ct);
+                        },ct);}
+                        finally{reader.Dispose();}
                     }
                     catch(Exception e){Paths.Log("windows-sensors",e);}
                 });

@@ -12,6 +12,10 @@ internal sealed class AntigravityUsage(Storage db)
     internal const string Source="Antigravity";
     readonly Dictionary<string,DateTime> seen=[];
     int turn;
+    /// <summary>Saved conversations, those still to be read, and those that had something new since the count was last started by hand.</summary>
+    internal int Files{get;private set;}
+    internal int Waiting{get;private set;}
+    internal int News{get;set;}
     internal sealed record Turn(string Id,string Model,int Step,long Input,long Output,long Cached,long Reasoning);
 
     /// <summary>The folders beside the other tools' folders, so a service that reads for another user finds them too.</summary>
@@ -40,17 +44,18 @@ internal sealed class AntigravityUsage(Storage db)
                 catch(Exception e)when(e is IOException or UnauthorizedAccessException){broken++;}
             return 0;
         });
-        if(files.Count==0&&broken==0)return; // not used on this computer
+        Files=files.Count;Waiting=0;if(files.Count==0&&broken==0)return; // not used on this computer
         var waiting=files.Where(f=>!seen.TryGetValue(f.File,out var at)||at!=f.At).OrderByDescending(f=>f.At).ToList();
         // The newest first, and one from the back, so a long history fills in while new answers stay quick.
         foreach(var (file,at) in waiting.Take(8).Concat(waiting.Skip(8+turn++%Math.Max(1,waiting.Count)).Take(1)))
         {
             ct.ThrowIfCancellationRequested();
-            try{List<Usage> found=[];long next=0;read(()=>{(found,next)=ReadNew(file,db.Checkpoint(file).Offset,at);return 0;});foreach(var u in found)db.PutUsage(u);
+            try{List<Usage> found=[];long next=0;read(()=>{(found,next)=ReadNew(file,db.Checkpoint(file).Offset,at);return 0;});foreach(var u in found)db.PutUsage(u);if(found.Count>0)News++;
                 db.Checkpoint(file,next,"{}");if(found.Count>0)db.Session(found[^1].Session,Source,found[^1].Model,"Recent activity",found[^1].Time);seen[file]=at;}
             catch(SqliteException e)when(e.SqliteErrorCode is 5 or 6){} // busy, the next round reads it
             catch(Exception e)when(e is SqliteException or InvalidDataException or IOException or UnauthorizedAccessException){broken++;seen[file]=at;Paths.Log("antigravity",e);}
         }
+        Waiting=files.Count(f=>!seen.TryGetValue(f.File,out var at)||at!=f.At);
         var c=db.TokenCoverage(J.Now).FirstOrDefault(c=>c.Source==Source);
         db.SourceState(Source,broken>0?"Read errors":c==null?"No observations":J.Now-c.LastSeen>3600?"No recent records":"Receiving",
             broken>0?$"{broken} saved conversations could not be read. Antigravity may have changed its format.":$"Counts from {files.Count} saved conversations. Prompts and answers are not read.",c?.LastSeen??0);

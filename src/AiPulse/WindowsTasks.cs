@@ -27,11 +27,20 @@ internal interface ITaskList
     void Start(string path);
     void Turn(string path,bool on);
 }
-/// <summary>Reads, starts and switches the tasks this person already has. It makes no new ones and changes no times.</summary>
+/// <summary>Reads, starts and switches the tasks this person already has. It changes no times. The only task it makes is the one for the deep sensors, after a permission.</summary>
 internal sealed class WindowsTasks : ITaskList
 {
     readonly object gate=new();
     long read;List<WindowsTask> list=[];
+    internal static bool Exists(string name)
+    {
+        try{return Service().GetFolder("\\").GetTask(name)!=null;}
+        catch(Exception e)when(e is COMException or IOException or UnauthorizedAccessException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException){return false;}
+    }
+    internal static void StartWith(string name,params string[] arguments)=>Service().GetFolder("\\").GetTask(name).Run(arguments);
+    /// <summary>Makes or replaces one task. The access text says who may start it and who may change it.</summary>
+    internal static void Register(string name,string xml,string access)=>Service().GetFolder("\\").RegisterTask(name,xml,6,null,null,5,access);
+    internal static void Remove(string name){if(Exists(name))Service().GetFolder("\\").DeleteTask(name,0);}
     static dynamic Service()
     {
         if(!OperatingSystem.IsWindows())throw new WebDataException("Windows Task Scheduler is only on Windows.");

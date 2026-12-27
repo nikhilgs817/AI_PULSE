@@ -229,6 +229,7 @@ internal sealed partial class WebApi : IDisposable
             processes=view.Snapshot.Processes.OrderByDescending(p=>p.MemoryMiB).Take(200).Select(p=>new{p.Id,p.Name,p.Cpu,memory=p.MemoryMiB}),processesAt=view.Snapshot.ProcessSampleTime==default?0:new DateTimeOffset(view.Snapshot.ProcessSampleTime,TimeSpan.Zero).ToUnixTimeSeconds(),view.Snapshot.UnreadableProcesses,
             apps=view.Snapshot.AgentApps.Select(a=>new{name=a.App,a.Cpu,memory=a.MemoryMiB,count=a.Processes.Count}),inventory=view.Snapshot.Inventory,
             gpuProcesses=local?data.GpuProcesses.Select(p=>new{p.Pid,p.Name,memory=p.MemoryMiB}):null,throttle=local&&data.Throttle is {} t?new{t.Active,t.Reasons}:null,
+            deep=DeepSensors(view.Snapshot),deepButton=data.Startable==null||!data.IsLocal(host)?null:data is OwnSource&&!SensorBridge.Allowed?"Allow":"Try now",
             sensors=rows.Where(r=>!r.Id.StartsWith("workload.",StringComparison.Ordinal)).OrderBy(r=>r.Device).ThenBy(r=>r.Name).Select(r=>(object)new{r.Id,r.Name,r.Device,r.Unit,value=v.GetValueOrDefault(r.Id),r.Source}).Concat(sensors)
         };
     }

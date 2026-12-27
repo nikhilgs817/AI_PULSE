@@ -53,6 +53,9 @@ public record HostSummary(string Id,string Name,string Platform,string NetworkTy
 public sealed record HostSnapshot
 {
     public List<MonitorService.CollectorStatus> Collectors {get;init;}=[];
+    /// <summary>What this computer can be asked to do now, and the answers of the last ten minutes. Empty from an agent before 8.0.</summary>
+    public List<string> Jobs {get;init;}=[];
+    public List<AgentTaskResult> Done {get;init;}=[];
     public string Name {get;init;}=Environment.MachineName;
     public string Platform {get;init;}=OperatingSystem.IsWindows()?"Windows":"Ubuntu / Linux";
     public string Cpu {get;init;}="CPU";

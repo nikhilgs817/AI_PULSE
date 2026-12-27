@@ -4,13 +4,13 @@
 
 **Your hardware, local models and agent usage in one compact desktop dashboard.**
 
-AI Pulse is a dark Windows and Ubuntu application for people running local AI. Pin it beside your work, see every loaded model, and expand it for sensors, token usage, history and backups.
+AI Pulse is a Windows and Ubuntu application for people running local AI. Pin it beside your work, see every loaded model, and expand it for sensors, token usage, history and backups.
 
-## Try the new look
+## The interface
 
 ![A GPU that is too hot, traced to its cause, then the Automation Hub](docs/new-look/see-why.gif)
 
-A new interface runs beside the current window and reads the same history, so you can compare them before anything changes. It has demo data too. [Guide and comparison](docs/NEW-LOOK.md).
+AI Pulse opens as a page of its own on your computer, in dark and light. The **Automation Hub** lists everything it does by itself, with a button to run each job now. To look around with invented data, start `AiPulse --demo`. [Guide to every page](docs/NEW-LOOK.md).
 
 ## Monitoring releases
 
@@ -165,6 +165,7 @@ This table follows source revisions, including previews. [GitHub Releases](https
 
 | Version | What changed |
 |---|---|
+| [8.0.0](docs/NEW-LOOK.md) | A new interface in the same look, an Automation Hub where every background job can be seen and started, also from Command Center, and deep sensors that ask for permission only once. |
 | [7.1.0](docs/DATA-AND-BACKUPS.md#hub-backups) | Restore a computer's Hub history without losing what came after, keep a second copy on another drive, and change Hub backups from Settings. |
 | [7.0.2](docs/DATA-AND-BACKUPS.md#central-service-data) | The Hub keeps several days and weeks of backups instead of only the newest, with an adjustable limit. |
 | [7.0.1](CHANGELOG.md) | Overview and Command Center show when the Hub last backed up its history, and whether that failed. |

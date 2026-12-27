@@ -33,6 +33,8 @@ public sealed class FleetAgent(MonitorService monitor,HostAgentConfig config,str
             try
             {
                 using var response=await client.PostAsJsonAsync("/fleet/v1/live",monitor.Snapshot() with{Name=config.Name,AgentSentAt=J.Now},ct);response.EnsureSuccessStatusCode();
+                // A hub from before 8.0 answers with nothing.
+                var body=await response.Content.ReadAsByteArrayAsync(ct);if(body.Length>0)monitor.Accept(System.Text.Json.JsonSerializer.Deserialize<AgentTasks>(body,FleetFiles.Json)?.Tasks);
                 Status=monitor.Store.QueueInfo().Count>0?"Connected · history syncing":"Connected · up to date";
             }
             catch(OperationCanceledException)when(ct.IsCancellationRequested){break;}

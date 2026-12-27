@@ -4,6 +4,25 @@ using System.Security.Principal;
 
 namespace AiPulse;
 
+/// <summary>Whose saved sessions the service may count, and where they are. Only counts, models and times are read.</summary>
+public sealed record UsageReader(string Sid,List<string> Roots)
+{
+    internal static UsageReader Mine()
+    {
+        string home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return new(OperatingSystem.IsWindows()?WindowsIdentity.GetCurrent().User?.Value??"":"",[Path.Combine(home,".codex","sessions"),Path.Combine(home,".claude","projects")]);
+    }
+    internal IEnumerable<string> Arguments()=>new[]{"--usage-user",Sid}.Concat(Roots.SelectMany(r=>new[]{"--usage-root",r}));
+    internal static UsageReader? From(string[] args)
+    {
+        List<string> Of(string name)=>args.Select((a,i)=>(a,i)).Where(x=>x.a==name&&x.i+1<args.Length).Select(x=>args[x.i+1]).ToList();
+        if(Of("--usage-user").FirstOrDefault() is not {} sid)return null;
+        var roots=Of("--usage-root");if(roots.Count is 0 or >10||roots.Any(r=>!Path.IsPathFullyQualified(r)))throw new ArgumentException("Give the full path of each folder with sessions");
+        if(OperatingSystem.IsWindows()&&!new SecurityIdentifier(sid).IsAccountSid())throw new ArgumentException("Name a person, not a group");
+        return new(sid,roots);
+    }
+    internal void Save(string file){var config=FleetFiles.Read<HostAgentConfig>(file);config.WindowsUserSid=Sid;config.UsageRoots=Roots;FleetFiles.Write(file,config);}
+}
 public static class FleetInstaller
 {
     public static string Status(string role)
@@ -58,7 +77,35 @@ public static class FleetInstaller
         // The service imports metadata only. Backend ownership stays with the user relay.
         return new UsageRelayConfig { ListenPort=port,BackendPort=privatePort,ReadKey=key,LaunchBackend=false,OllamaExecutable="" };
     }
-    public static void Install(string role,string sourceConfig,string? relayConfig=null)
+    /// <summary>Copies this program to a folder that only administrators can change.</summary>
+    internal static void CopyProtected(string folder)
+    {
+        foreach(var each in new[]{Path.GetDirectoryName(folder)!,folder}){ValidateServiceDirectory(each);Directory.CreateDirectory(each);ProtectDirectory(each);}
+        CopyRuntime(AppContext.BaseDirectory,folder);
+    }
+    /// <summary>Lets the service that is already here count the tokens of one person, then starts it again. The readings and the pairing stay.</summary>
+    internal static void AllowUsage(UsageReader reader)
+    {
+        if(!OperatingSystem.IsWindows())throw new PlatformNotSupportedException("On Linux, install the agent again with token counting on");
+        if(!new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))throw new UnauthorizedAccessException("This needs Windows administrator approval");
+        reader.Save(Path.Combine(ServiceRoot("agent"),"agent.json"));
+        using var service=new System.ServiceProcess.ServiceController("AIPULSEAgent");
+        if(service.Status!=System.ServiceProcess.ServiceControllerStatus.Stopped){service.Stop();service.WaitForStatus(System.ServiceProcess.ServiceControllerStatus.Stopped,TimeSpan.FromSeconds(30));}
+        service.Start();
+    }
+    /// <summary>Asks Windows for the permission and waits until it is done.</summary>
+    internal static async Task AskUsage(string folder,CancellationToken ct)
+    {
+        if(!OperatingSystem.IsWindows())throw new WebDataException("On Linux, install the agent again with token counting on.");
+        var info=new ProcessStartInfo(Environment.ProcessPath!){UseShellExecute=true,Verb="runas",WindowStyle=ProcessWindowStyle.Hidden};
+        info.ArgumentList.Add("--allow-usage");foreach(var arg in UsageReader.Mine().Arguments())info.ArgumentList.Add(arg);
+        info.ArgumentList.Add("--data-dir");info.ArgumentList.Add(Path.Combine(folder,"install-log"));
+        Process step;
+        try{step=Process.Start(info)??throw new WebDataException("Windows could not ask for the permission.");}
+        catch(System.ComponentModel.Win32Exception e)when(e.NativeErrorCode==1223){throw new WebDataException("The permission was declined. Nothing was changed.");}
+        using(step){await step.WaitForExitAsync(ct);if(step.ExitCode!=0)throw new WebDataException("Windows could not change the service.");}
+    }
+    public static void Install(string role,string sourceConfig,string? relayConfig=null,UsageReader? reader=null)
     {
         if(role is not ("hub" or "agent"))throw new ArgumentException("Choose hub or agent");
         sourceConfig=Path.GetFullPath(sourceConfig);
@@ -79,6 +126,7 @@ public static class FleetInstaller
             }
             CopyRuntime(AppContext.BaseDirectory,binaryRoot);
             CopyConfig(role,sourceConfig,root);
+            if(role=="agent")reader?.Save(Path.Combine(root,"agent.json"));
             if(relay!=null)FleetFiles.Write(Path.Combine(root,"usage-relay.json"),relay);
             string command="\""+exe+"\" --"+role+" --data-dir \""+root+"\"";
             try{Run("sc.exe","create",service,"binPath=",command,"start=","auto","DisplayName=",role=="hub"?"AIPULSE Hub":"AIPULSE Host Agent");}

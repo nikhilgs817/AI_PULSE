@@ -43,6 +43,8 @@ internal sealed record JobInfo(string Id,string Group,string Name,string About,J
     /// <summary>The job belongs to the other AI Pulse for now. This is what is known about its last run. A time of 0 means the time is not known.</summary>
     internal Func<JobRun?>? RunBy {get;init;}
     internal string Button {get;init;}="Run now";
+    /// <summary>When the button says something else depending on how things are.</summary>
+    internal Func<string>? ButtonNow {get;init;}
     /// <summary>For a job of the other AI Pulse: after this many seconds without a run it was missed.</summary>
     internal long Late {get;init;}
     /// <summary>It works all the time and has no schedule.</summary>
@@ -89,6 +91,8 @@ internal sealed class JobHub : IDisposable
         catch(Exception e)when(e is JsonException or InvalidDataException){Paths.Log("automation",e);File.Move(file,file+".damaged",true);states=[];}
         foreach(var job in jobs)if(!states.ContainsKey(job.Id))states[job.Id]=new(){On=job.OnByDefault,Approved=!job.NeedsApproval};
     }
+    /// <summary>The list for Command Center is written again at the next look.</summary>
+    internal void Refresh(){lock(gate)listed=0;}
     /// <summary>Puts the added jobs on the list, in place of the ones added before.</summary>
     internal void SetAdded(IEnumerable<JobInfo> added)
     {
@@ -197,7 +201,7 @@ internal sealed class JobHub : IDisposable
         {
             var s=states[j.Id];var schedule=s.Schedule??j.Default;var other=j.RunBy?.Invoke();var runs=Merge(j,s,other);var plan=j.Plan?.Invoke();
             var parts=j.Parts?.Invoke();
-            return new{j.Id,j.Group,j.Name,j.About,j.Hold,j.Button,External=j.RunBy!=null,j.Always,j.Check,j.Added,Turns=j.Turn!=null,Plan=plan?.Text,j.Runs,Opens=j.Opens?.Invoke(),Parts=parts,Review=j.Preview!=null,On=j.IsOn?.Invoke()??s.On,s.Approved,Schedule=schedule,Running=running.Contains(j.Runs??j.Id),
+            return new{j.Id,j.Group,j.Name,j.About,j.Hold,Button=j.ButtonNow?.Invoke()??j.Button,External=j.RunBy!=null,j.Always,j.Check,j.Added,Turns=j.Turn!=null,Plan=plan?.Text,j.Runs,Opens=j.Opens?.Invoke(),Parts=parts,Review=j.Preview!=null,On=j.IsOn?.Invoke()??s.On,s.Approved,Schedule=schedule,Running=running.Contains(j.Runs??j.Id),
                 // The four fields Command Center reads from every app.
                 LastOk=runs.LastOrDefault(r=>r.Ok&&r.At>0)?.At,Next=plan is {Next:>0} p?p.Next:j.RunBy==null&&s.On&&s.Approved?schedule.Next(now)?.ToUnixTimeSeconds():null,Missed=Missed(j,s,other,now),Recent=runs.TakeLast(20).Reverse()};
         }).ToList();

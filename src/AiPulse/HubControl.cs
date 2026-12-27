@@ -12,8 +12,9 @@ namespace AiPulse;
 internal sealed class HubControl(string folder)
 {
     internal const string ListFile="automation-list.json";
-    /// <summary>The new look keeps its files beside the folder of the current app.</summary>
-    internal static string DefaultFolder=>Path.TrimEndingDirectorySeparator(Paths.Root)+" new look";
+    /// <summary>The app's own folder. While a new version is only being tried, its files are in a folder beside it.</summary>
+    internal static string DefaultFolder=>File.Exists(Path.Combine(Paths.Root,"web.port"))||!Directory.Exists(Beside)?Paths.Root:Beside;
+    static string Beside=>Path.TrimEndingDirectorySeparator(Paths.Root)+" new look";
     static readonly HttpClient http=Client();
     static HttpClient Client(){var c=new HttpClient(new SocketsHttpHandler{UseProxy=false,AllowAutoRedirect=false,ConnectTimeout=TimeSpan.FromSeconds(1)}){Timeout=TimeSpan.FromSeconds(10)};c.DefaultRequestHeaders.Add("X-AI-Pulse","1");c.DefaultRequestHeaders.Add("X-AI-Pulse-Reader","1");return c;}
     (long Until,List<JsonElement> Jobs,bool Open) seen;
@@ -75,7 +76,7 @@ internal sealed class HubControl(string folder)
     object Run(string id,Action<double,string> progress)
     {
         var (jobs,open)=Look(true);var job=jobs.FirstOrDefault(j=>j.Str("id")==id);
-        if(!open||Address() is not {} url)throw new CcToolException("Open AI Pulse's new look first. Its jobs run only while it is open.");
+        if(!open||Address() is not {} url)throw new CcToolException("Open AI Pulse first. Its jobs run only while it is open.");
         if(job.ValueKind!=JsonValueKind.Object)throw new CcToolException("AI Pulse no longer has this job.");
         if((Flag(job,"always")||Flag(job,"external"))&&!Flag(job,"check"))throw new CcToolException("This runs by itself. There is nothing to start.");
         if(Flag(job,"review")&&!Flag(job,"approved"))throw new CcToolException("Open AI Pulse, press Review on this job and approve it there first.");

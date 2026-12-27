@@ -60,10 +60,14 @@ To show account limits, enable local usage metadata in Settings and sign in to t
 CPU/board/drive sensors may need privileged hardware access. AI Pulse uses the signed [PawnIO driver](https://pawnio.eu/) through [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor).
 
 1. Install the official **signed** PawnIO distribution if it is not already installed. Do not choose its unrestricted/unsigned edition.
-2. In AI Pulse, select **Sensors or Settings → Connect deep sensors**.
-3. Approve the Windows administrator prompt if you want these readings.
+2. In AI Pulse, open **Sensors** and press **Allow**, or press **Allow** beside **Keep the deep sensors on** in the Automation Hub.
+3. Approve the Windows administrator question. It comes once.
 
-This starts a small, separate hardware-only helper. The main dashboard and model gateway remain unprivileged. The helper sends readings through a same-user named pipe, accepts no control commands, and exits when the dashboard process exits. Permission is session-scoped; it is not a permanently elevated startup service. After restarting AI Pulse, connect deep sensors again if needed. The optional **Ask for deep-sensor permission when AIPULSE starts** setting requests this on each launch; it is off by default and still requires your approval.
+The permission copies a small helper to `Program Files\AIPULSE Services\sensors`, where only administrators can change it, and makes a Windows task called **AI Pulse sensors**. AI Pulse starts that task when it opens. The helper only reads hardware, sends the readings to your own AI Pulse, takes no commands, and ends when AI Pulse closes. AI Pulse itself keeps running without administrator rights. When the readings go missing, for example after sleep, AI Pulse opens them again by itself.
+
+With a hub, the Host Agent reads the deep sensors as a service, so no question comes at all.
+
+To take the permission back, open a terminal as administrator and run `AiPulse --remove-sensor-task`, or delete the task in Windows Task Scheduler.
 
 On Windows, AI Pulse can use the AMD display driver's ADLX interface for **GPU edge temperature** when LibreHardwareMonitor has no GPU core reading. This works in a regular session on the tested Radeon 8060S. **GPU VR SoC** is the voltage regulator temperature and remains a separate reading. CPU Tctl/Tdie and drive temperatures on the test system require the deep-sensor helper.
 

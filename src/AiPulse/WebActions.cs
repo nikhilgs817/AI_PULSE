@@ -102,7 +102,7 @@ internal sealed partial class WebApi
                 MustOwn();string kind=S("kind"),text=S("text").ReplaceLineEndings(" ").Trim();if(kind is not ("Deployment" or "Crash" or "Maintenance" or "Note")||text.Length is 0 or >160)throw new InvalidDataException("Write a few words, up to 160 letters.");
                 data.Write(host,s=>{s.RecordOperation(new(J.Now,kind+" · "+text),false);return 0;});return Said("Marked");
             }
-            case "sensors":MustOwn();if(data.Sensors is not {} sensors||!OperatingSystem.IsWindows())throw new WebDataException("Deep sensors are for Windows. Linux gives these readings by itself.");sensors.Enable();return Said("Windows asks for your permission");
+            case "sensors":MustOwn();if(!WindowsHere)throw new WebDataException("Deep sensors are for Windows. Linux gives these readings by itself.");_=jobs.Run("deep-sensors");return Said(data is OwnSource&&!SensorBridge.Allowed?"Windows asks for your permission":"Opening them again");
             case "drive-connect":MustOwn();await disk.Connect(OpenPage,ct);return Said("Google Drive is connected");
             case "phone-link":case "phone-revoke":
             {
@@ -259,10 +259,11 @@ internal sealed partial class WebApi
             var parts=Readers();var bad=parts.Where(p=>!p.Ok).ToList();long at=data.View(data.DefaultHost).Snapshot.SampledAt;
             return parts.Count==0?null:new(at,bad.Count==0,bad.Count==0?parts.Count==1?"Working":$"All {parts.Count} are working":string.Join(", ",bad.Take(2).Select(p=>p.Name))+(bad.Count>2?$" and {bad.Count-2} more":"")+(bad.Count==1?" has stopped":" have stopped"),0);
         },Runs=Owner?"restart":null,Button="Restart"});
-        list.Add(new("alert-rules",always,"Check the alert rules","Every rule is checked with each new reading. AI Pulse only tells you, it never stops a model.",never,Nothing){Always=true,RunBy=()=>
+        list.Add(new("alert-rules",always,"Check the alert rules","Every rule is checked with each new reading. AI Pulse only tells you, it never stops a model.",never,CheckRules){Always=true,Check=true,Button="Check now",RunBy=()=>
         {
             var view=data.View(data.DefaultHost);return new(view.Snapshot.SampledAt,view.Fresh,view.Fresh?"Working":"No new readings to check",0);
         }});
+        list.Add(DeepSensorsJob());
         list.AddRange(Collectors());
         bool hub=data is HubSource;
         if(Owner&&hub)
@@ -342,7 +343,7 @@ internal sealed partial class WebApi
         list.Add(new("evals",hand,"Test if the answers stayed good",choices.EvalsModel==""?"Asks your own questions and compares the answers with the ones you expect.":$"Asks {choices.EvalsSuite} again with {choices.EvalsModel}.",never,ct=>Test("evals",choices.EvalsModel,choices.EvalsSuite,ct)){Opens=()=>choices.EvalsModel==""?"tests":null});
         if(Owner)list.Add(new("restore",hand,"Put a copy back","You choose the copy. The current history is saved first, then AI Pulse restarts.",never,Nothing){Button="Choose",Opens=()=>"copies"});
         list.Add(new("restart",hand,"Restart AI Pulse","This window reloads after a few seconds.",never,Nothing){Button="Restart"});
-        list.Add(new("reset",hand,"Reset the new look","Forgets your boards, AI choice and folders on this page. Your history and your current AI Pulse stay as they are.",never,_=>
+        list.Add(new("reset",hand,"Reset the pages","Forgets your boards, AI choice and folders on this page. Your history, rules and backups stay as they are.",never,_=>
         {
             choices.Ai=new();choices.Boards=null;choices.CopyFolder="";choices.ReportDays=90;choices.Prometheus="";Save();return Task.FromResult("Done");
         }){Hold=true,Button="Reset"});
@@ -390,7 +391,7 @@ internal sealed partial class WebApi
         if(Path.GetFileNameWithoutExtension(Environment.ProcessPath)=="dotnet")start.ArgumentList.Add(typeof(WebApi).Assembly.Location);
         var given=Program.Arguments.ToList();int after=given.IndexOf("--after");if(after>=0)given.RemoveRange(after,2);
         foreach(var a in given)start.ArgumentList.Add(a);
-        if(given.Count==0)start.ArgumentList.Add(Demo?"--demo":"--web");
+        if(given.Count==0&&(Demo||!Owner||Paths.Root!=Path.GetFullPath(Paths.DefaultRoot)))start.ArgumentList.Add(Demo?"--demo":"--web");
         start.ArgumentList.Add("--after");start.ArgumentList.Add(Environment.ProcessId.ToString());
         System.Diagnostics.Process.Start(start);StopRequested?.Invoke();
     }
