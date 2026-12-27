@@ -16,6 +16,8 @@ internal sealed class WebChoices
     public string EvalsSuite {get;set;}="";
     public string Prometheus {get;set;}="";
     public JsonElement? Boards {get;set;}
+    /// <summary>The Windows tasks on the hub. Nothing yet means they were never looked for.</summary>
+    public List<string>? Tasks {get;set;}
 }
 
 /// <summary>Turns the data source into what the pages show, and carries out what their buttons ask for.</summary>
@@ -42,9 +44,9 @@ internal sealed partial class WebApi : IDisposable
         this.data=data;this.sourceRoot=sourceRoot;
         try{choices=File.Exists(choicesFile)?FleetFiles.Read<WebChoices>(choicesFile):new();}
         catch(Exception e)when(e is JsonException or InvalidDataException){Paths.Log("web-choices",e);File.Move(choicesFile,choicesFile+".damaged",true);choices=new();}
-        quotas=new(Demo,()=>data.Settings.ReadAgentUsage);disk=new(Demo,data.Settings,sourceRoot);jobs=new(Paths.Root,Jobs());
+        quotas=new(Demo,()=>data.Settings.ReadAgentUsage);disk=new(Demo,data.Settings,sourceRoot);jobs=new(Paths.Root,Jobs());if(Demo)tasks=new DemoTasks();
     }
-    internal void Start(){quotas.Start();jobs.Start();}
+    internal void Start(){quotas.Start();ListTasks();jobs.Start();}
     /// <summary>Writes down that this start finished a restart or put a copy back.</summary>
     internal void Came(string job,string text)=>jobs.Record(job,new(J.Now,true,text,0));
     void Save(){lock(choices)FleetFiles.Write(choicesFile,choices);}
@@ -85,6 +87,7 @@ internal sealed partial class WebApi : IDisposable
             "storage"=>disk.View(S("root"),q["path"].FirstOrDefault()??""),
             "automation-review"=>new{id=S("id",""),files=jobs.Preview(S("id",""))},
             "automation"=>new{jobs=jobs.View(),backups=Backups(),data.Mode,data.Locked,choices.CopyFolder,choices.ReportDays,exports=Exports,restore=Owner,waiting=jobs.NeedsYou,folder=BackupFolder},
+            "tasks"=>await Task.Run(TaskList,ct),
             "settings"=>SettingsPage(),
             "compare"=>await Task.Run(()=>Compare(one),ct),
             // The boards of the other AI Pulse are offered too, so nobody has to build theirs again.

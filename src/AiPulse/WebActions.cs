@@ -42,6 +42,7 @@ internal sealed partial class WebApi
                 if(S("id")=="restart"){_=Task.Delay(400,CancellationToken.None).ContinueWith(_=>Restart());return Said("Restarting");}
                 _=jobs.Run(S("id"));return Said("Started");
             case "job-set":jobs.Set(S("id"),body.Get("on").ValueKind is JsonValueKind.True or JsonValueKind.False?body.Get("on").GetBoolean():null,body.Get("schedule").ValueKind==JsonValueKind.Object?body.Get("schedule").Deserialize<JobSchedule>(Web):null,body.Get("approve").ValueKind==JsonValueKind.True);return Said("Saved");
+            case "task-add":case "task-remove":return await Task.Run(()=>ChooseTask(S("path"),action=="task-add"),ct);
             case "hub":
                 if(S("copyFolder") is {} folder&&body.Get("copyFolder").ValueKind==JsonValueKind.String){if(folder!=""&&!Path.IsPathFullyQualified(folder))throw new InvalidDataException("Enter the whole path of the folder, for example D:\\Backups.");choices.CopyFolder=folder.Trim();}
                 if(body.Num("reportDays") is >0 and var days)choices.ReportDays=(int)Math.Clamp(days,7,365);
@@ -252,6 +253,7 @@ internal sealed partial class WebApi
         {
             var view=data.View(data.DefaultHost);return new(view.Snapshot.SampledAt,view.Fresh,view.Fresh?"Working":"No new readings to check",0);
         }});
+        list.AddRange(Collectors());
         if(Owner)
         {
             list.Add(new("backup",safe,"Back up the history",$"Checks each copy. Keeps {s.BackupPolicy.DailyCopies} daily and {s.BackupPolicy.WeeklyCopies} weekly.",new("day",0,120),ct=>Task.Run(()=>

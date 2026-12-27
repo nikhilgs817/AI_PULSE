@@ -46,12 +46,13 @@ internal sealed class HubControl(string folder)
         {
             string id=job.Str("id");
             if(id is "" or "old-backup" or "hub-copy")continue; // the same work as backup_now and copy_hub_backups
-            server.AddJob("hub-"+id,job.Str("name"),(_,progress)=>Run(id,progress),about:job.Str("about"),schedule:Schedule(job),flags:Flag(job,"hold")?["confirm"]:[],health:()=>Health(id));
+            server.AddJob("hub-"+id,job.Str("name"),(_,progress)=>Run(id,progress),about:job.Str("about"),schedule:Schedule(job),flags:Flag(job,"hold")||Flag(job,"added")?["confirm"]:[],health:()=>Health(id));
         }
         return server;
     }
     static string? Schedule(JsonElement job)
     {
+        if(job.Str("plan") is {Length:>0} plan)return plan;
         if(Flag(job,"always"))return "All the time";
         var s=job.Get("schedule");string at=TimeSpan.FromMinutes(Time(s,"time")).ToString(@"hh\:mm",System.Globalization.CultureInfo.InvariantCulture);
         return s.Str("every") switch{"hour"=>"Every hour","day"=>"Every day at "+at,"week"=>$"Every {(DayOfWeek)(int)Time(s,"day")} at {at}","month"=>"On the 1st at "+at,_=>null};
@@ -76,7 +77,7 @@ internal sealed class HubControl(string folder)
         var (jobs,open)=Look(true);var job=jobs.FirstOrDefault(j=>j.Str("id")==id);
         if(!open||Address() is not {} url)throw new CcToolException("Open AI Pulse's new look first. Its jobs run only while it is open.");
         if(job.ValueKind!=JsonValueKind.Object)throw new CcToolException("AI Pulse no longer has this job.");
-        if(Flag(job,"always")||Flag(job,"external"))throw new CcToolException("This runs by itself. There is nothing to start.");
+        if((Flag(job,"always")||Flag(job,"external"))&&!Flag(job,"check"))throw new CcToolException("This runs by itself. There is nothing to start.");
         if(Flag(job,"review")&&!Flag(job,"approved"))throw new CcToolException("Open AI Pulse, press Review on this job and approve it there first.");
         if(job.Str("opens")!="")throw new CcToolException("Open AI Pulse to start this one, because it needs a choice from you.");
         progress(.1,"Started");long begun=J.Now;

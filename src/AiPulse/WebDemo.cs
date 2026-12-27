@@ -155,11 +155,11 @@ internal sealed class DemoSource : WebSource
         // One reading a minute for six hours, then one every two minutes for the rest of the day.
         for(long t=-1440;t<0;t+=t<-360?2:1)Sample(m,t);
         if(m.Id!="workstation"){Seed(db,"Ollama",m.Id=="mini-server"?Small:Coder,"digest-writer",m,60_000,14);return;}
-        Seed(db,"Claude Code","claude-sonnet-5-5","planner",m,1_840_000,60);Seed(db,"Claude Code","claude-haiku-5-5","docs-writer",m,120_000,20);Seed(db,"Codex","gpt-5.2-codex","reviewer",m,920_000,34);Seed(db,"Ollama",Coder,"planner",m,610_000,26);
+        Seed(db,"Claude Code","claude-sonnet-5-5","planner",m,1_840_000,60);Seed(db,"Claude Code","claude-haiku-5-5","docs-writer",m,120_000,20);Seed(db,"Codex","gpt-5.2-codex","reviewer",m,920_000,34);Seed(db,"Ollama",Coder,"planner",m,610_000,26);Seed(db,"Antigravity","gemini-3-pro","ui-tester",m,430_000,22);
         long now=origin;
         db.Session("planner","Claude Code","claude-sonnet-5-5","Working",now);db.Session("reviewer","Codex","gpt-5.2-codex","Working",now-60);db.Session("docs-writer","Claude Code","claude-haiku-5-5","Idle",now-48*60);
-        db.Session("refactor-api","Codex","gpt-5.2-codex","Finished",now-58*60);db.Session("test-fixer","Claude Code","claude-sonnet-5-5","Finished",now-130*60);
-        foreach(var (source,detail,seen) in new[]{("Claude Code","Exact counts from its session files",120L),("Codex","Exact counts from its session files",360L),("Ollama","Requests sent through the gateway",180L)})db.SourceState(source,"Receiving",detail,now-seen);
+        db.Session("ui-tester","Antigravity","gemini-3-pro","Idle",now-9*60);db.Session("refactor-api","Codex","gpt-5.2-codex","Finished",now-58*60);db.Session("test-fixer","Claude Code","claude-sonnet-5-5","Finished",now-130*60);
+        foreach(var (source,detail,seen) in new[]{("Claude Code","Exact counts from its session files",120L),("Codex","Exact counts from its session files",360L),("Ollama","Requests sent through the gateway",180L),("Antigravity","Counts from 12 saved conversations",540L),("OTLP receiver","Accepted a metrics export",240L)})db.SourceState(source,"Receiving",detail,now-seen);
         db.SourceState("Copilot","Not configured","Not found on this computer");
         for(int i=0;i<11;i++)db.RecordAgentSpawn(i%3==0?"Codex":"Claude Code","demo-"+i,now-i*2900);
         for(int i=0;i<46;i++)db.RecordClaudeCost(new("cost-"+i,now-i*1700,i%4==0?"claude-haiku-5-5":"claude-sonnet-5-5","planner","prompt-"+i/3,.05+Noise(i,4)*.16));

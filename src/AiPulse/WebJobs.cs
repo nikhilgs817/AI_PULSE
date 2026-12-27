@@ -51,6 +51,15 @@ internal sealed record JobInfo(string Id,string Group,string Name,string About,J
     internal Func<IReadOnlyList<JobPart>>? Parts {get;init;}
     /// <summary>What a clean-up would take if it ran now. Nothing is touched.</summary>
     internal Func<IReadOnlyList<JobFile>>? Preview {get;init;}
+    /// <summary>It runs by itself, and a person can also start it now.</summary>
+    internal bool Check {get;init;}
+    /// <summary>Another scheduler owns this job, so its switch is turned there. The two never both start it.</summary>
+    internal Func<bool>? IsOn {get;init;}
+    internal Action<bool>? Turn {get;init;}
+    /// <summary>When a job of another scheduler runs, in words and as a time.</summary>
+    internal Func<(string Text,long Next)>? Plan {get;init;}
+    /// <summary>A person added it, so it can be taken off the list again.</summary>
+    internal bool Added {get;init;}
     /// <summary>The button runs this other job.</summary>
     internal string? Runs {get;init;}
     /// <summary>The button opens this part of the page first, because the job needs a choice.</summary>
@@ -72,7 +81,7 @@ internal sealed class JobHub : IDisposable
     readonly HashSet<string> running=[];
     readonly CancellationTokenSource stop=new();
     readonly List<Task> work=[];
-    internal IReadOnlyList<JobInfo> Jobs {get;}
+    internal IReadOnlyList<JobInfo> Jobs {get;private set;}
     internal JobHub(string root,IReadOnlyList<JobInfo> jobs)
     {
         Jobs=jobs;file=Path.Combine(root,"automation.json");
@@ -80,12 +89,32 @@ internal sealed class JobHub : IDisposable
         catch(Exception e)when(e is JsonException or InvalidDataException){Paths.Log("automation",e);File.Move(file,file+".damaged",true);states=[];}
         foreach(var job in jobs)if(!states.ContainsKey(job.Id))states[job.Id]=new(){On=job.OnByDefault,Approved=!job.NeedsApproval};
     }
+    /// <summary>Puts the added jobs on the list, in place of the ones added before.</summary>
+    internal void SetAdded(IEnumerable<JobInfo> added)
+    {
+        lock(gate)
+        {
+            var next=Jobs.Where(j=>!j.Added).Concat(added).ToList();
+            foreach(var job in next)if(!states.ContainsKey(job.Id))states[job.Id]=new(){Approved=!job.NeedsApproval};
+            Jobs=next;listed=0;
+        }
+    }
+    /// <summary>Another scheduler keeps only its last result. Each new one is written down here, so there is a history.</summary>
+    internal void Watch()
+    {
+        foreach(var job in Jobs.Where(j=>j.Plan!=null))
+        {
+            JobRun? seen;try{seen=job.RunBy?.Invoke();}catch(Exception e){Paths.Log("job-watch",e);continue;}
+            // A run that was started here is already written down, a few seconds earlier or later.
+            if(seen is {At:>0} run)lock(gate)if(!running.Contains(job.Id)&&run.At>(states[job.Id].Runs.LastOrDefault()?.At??0)+5)Keep(job.Id,run);
+        }
+    }
     internal void Start()=>work.Add(Task.Run(async()=>
     {
         while(!stop.IsCancellationRequested)
         {
             foreach(var job in DueNow(DateTimeOffset.Now))_=Run(job.Id);
-            Leave();
+            Watch();Leave();
             try{await Task.Delay(20_000,stop.Token);}catch(OperationCanceledException){break;}
         }
     }));
@@ -126,6 +155,13 @@ internal sealed class JobHub : IDisposable
         Save();
     }
     internal IReadOnlyList<JobFile> Preview(string id)=>(Jobs.FirstOrDefault(j=>j.Id==id)?.Preview??throw new InvalidDataException("This job takes no files."))();
+    /// <summary>The runs a person sees: those kept here, and the last one of a job that runs by itself.</summary>
+    static List<JobRun> Merge(JobInfo j,JobState s,JobRun? other)
+    {
+        if(j.RunBy==null)return s.Runs.ToList();
+        if(!j.Check)return other==null?[]:[other];
+        var runs=s.Runs.ToList();if(other!=null&&(runs.Count==0||other.At>runs[^1].At+5))runs.Add(other);return runs;
+    }
     /// <summary>True when the time of a job passed a while ago and it has not started since. A job that works all the time is judged by its last reading.</summary>
     bool Missed(JobInfo j,JobState s,JobRun? other,DateTimeOffset now)
     {
@@ -134,7 +170,8 @@ internal sealed class JobHub : IDisposable
     }
     internal void Set(string id,bool? on,JobSchedule? schedule,bool approve)
     {
-        var job=Jobs.FirstOrDefault(j=>j.Id==id&&j.RunBy==null)??throw new InvalidDataException("This job is run by your current AI Pulse.");
+        var job=Jobs.FirstOrDefault(j=>j.Id==id&&(j.RunBy==null||j.Turn!=null))??throw new InvalidDataException("This job runs by itself.");
+        if(job.Turn!=null){if(schedule!=null)throw new InvalidDataException("Change the times in Windows Task Scheduler.");if(on is bool turn){job.Turn(turn);lock(gate)Save();}return;}
         if(schedule!=null&&(schedule.Every is not ("hour" or "day" or "week" or "month" or "never")||schedule.Day is <0 or >6||schedule.Time is <0 or >1439))throw new InvalidDataException("Choose how often and a time.");
         lock(gate)
         {
@@ -158,11 +195,11 @@ internal sealed class JobHub : IDisposable
         var now=DateTimeOffset.Now;
         lock(gate)return Jobs.Select(j=>
         {
-            var s=states[j.Id];var schedule=s.Schedule??j.Default;var other=j.RunBy?.Invoke();var runs=j.RunBy==null?s.Runs.ToList():other==null?[]:[other];
+            var s=states[j.Id];var schedule=s.Schedule??j.Default;var other=j.RunBy?.Invoke();var runs=Merge(j,s,other);var plan=j.Plan?.Invoke();
             var parts=j.Parts?.Invoke();
-            return new{j.Id,j.Group,j.Name,j.About,j.Hold,j.Button,External=j.RunBy!=null,j.Always,j.Runs,Opens=j.Opens?.Invoke(),Parts=parts,Review=j.Preview!=null,s.On,s.Approved,Schedule=schedule,Running=running.Contains(j.Runs??j.Id),
+            return new{j.Id,j.Group,j.Name,j.About,j.Hold,j.Button,External=j.RunBy!=null,j.Always,j.Check,j.Added,Turns=j.Turn!=null,Plan=plan?.Text,j.Runs,Opens=j.Opens?.Invoke(),Parts=parts,Review=j.Preview!=null,On=j.IsOn?.Invoke()??s.On,s.Approved,Schedule=schedule,Running=running.Contains(j.Runs??j.Id),
                 // The four fields Command Center reads from every app.
-                LastOk=runs.LastOrDefault(r=>r.Ok&&r.At>0)?.At,Next=j.RunBy==null&&s.On&&s.Approved?schedule.Next(now)?.ToUnixTimeSeconds():null,Missed=Missed(j,s,other,now),Recent=runs.TakeLast(20).Reverse()};
+                LastOk=runs.LastOrDefault(r=>r.Ok&&r.At>0)?.At,Next=plan is {Next:>0} p?p.Next:j.RunBy==null&&s.On&&s.Approved?schedule.Next(now)?.ToUnixTimeSeconds():null,Missed=Missed(j,s,other,now),Recent=runs.TakeLast(20).Reverse()};
         }).ToList();
     }
     /// <summary>Jobs that wait for the person: a rule to approve, a last run that failed, or a run that was missed.</summary>
@@ -171,7 +208,7 @@ internal sealed class JobHub : IDisposable
         get
         {
             var now=DateTimeOffset.Now;
-            lock(gate)return Jobs.Count(j=>{var s=states[j.Id];var other=j.RunBy?.Invoke();return j.NeedsApproval&&!s.Approved||(j.RunBy==null?s.Runs.LastOrDefault():other) is {Ok:false}||Missed(j,s,other,now);});
+            lock(gate)return Jobs.Count(j=>{var s=states[j.Id];var other=j.RunBy?.Invoke();return j.NeedsApproval&&!s.Approved||Merge(j,s,other).LastOrDefault() is {Ok:false}||Missed(j,s,other,now);});
         }
     }
     public void Dispose(){stop.Cancel();Task[] pending;lock(gate)pending=[..work];try{Task.WaitAll(pending,8000);}catch(AggregateException){}listed=0;Leave();}

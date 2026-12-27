@@ -25,14 +25,19 @@ internal static class GeminiQuota
         return null;
     }
 
+    /// <summary>Where the Antigravity tool is on this computer, or nothing.</summary>
+    internal static string? Tool()
+    {
+        string exe=OperatingSystem.IsWindows()?"agy.exe":"agy",home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var dirs=new[]{Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"agy","bin"),Path.Combine(home,".local","bin"),Path.Combine(home,".agy","bin")}
+            .Concat((Environment.GetEnvironmentVariable("PATH")??"").Split(Path.PathSeparator));
+        return dirs.Where(Path.IsPathFullyQualified).Select(d=>Path.Combine(d,exe)).FirstOrDefault(File.Exists);
+    }
+
     internal static async Task<QuotaWindow?> Read()
     {
         if(Program.Arguments.Contains("--ui-test"))return null;
-        string exe=OperatingSystem.IsWindows()?"agy.exe":"agy";
-        var home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var dirs=new[]{Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"agy","bin"),Path.Combine(home,".local","bin"),Path.Combine(home,".agy","bin")}
-            .Concat((Environment.GetEnvironmentVariable("PATH")??"").Split(Path.PathSeparator));
-        string? path=dirs.Where(Path.IsPathFullyQualified).Select(d=>Path.Combine(d,exe)).FirstOrDefault(File.Exists);
+        string home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);string? path=Tool();
         if(path==null)return null;
         using var process=new Process{StartInfo=new ProcessStartInfo(path,"usage --json"){
             WorkingDirectory=home,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true,RedirectStandardInput=true}};

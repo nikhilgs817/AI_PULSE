@@ -11,6 +11,7 @@ public sealed class AgentUsage(Storage db,List<string>? configuredRoots=null,Met
     int nextFile;
     int readErrors;
     int parseErrors;
+    readonly AntigravityUsage antigravity=new(db);
     readonly object importGate=new();
     const string SpawnImportVersion="agent-spawn-import-v1";
     public void SetRetention(int days)
@@ -81,6 +82,7 @@ public sealed class AgentUsage(Storage db,List<string>? configuredRoots=null,Met
             var c=db.TokenCoverage(J.Now).FirstOrDefault(c=>c.Source==source);
             db.SourceState(source,readErrors>0||parseErrors>0?"Read errors":c==null?"No observations":J.Now-c.LastSeen>3600?"No recent records":"Receiving",source=="Claude Code"?"Session JSONL metadata only. Desktop Chat/Cowork may not expose exact token counts. "+Status:Status,c?.LastSeen??0);
         }
+        antigravity.Poll(AntigravityUsage.Roots(configuredRoots??[],Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)),ct,access==null?null:work=>access.Read(work));
         db.SourceState("Claude desktop Chat","No token ledger","Chat usage is not exposed by this local session importer. Subscription percentages are not token counts.");
         if(!db.SourceStates().Any(s=>s.Source=="Claude Cowork"&&s.LastObserved>0))db.SourceState("Claude Cowork","Needs exporter","Desktop/cloud Cowork is separate from Code. Official OTLP export requires eligible Team/Enterprise admin setup; local process activity is not token usage.");
     }

@@ -15,7 +15,7 @@ public sealed partial class MainWindow
     internal enum Health { Receiving, Waiting, Stale, Broken, Unavailable }
 
     // Sources refreshed on a timer; the others only report when traffic arrives, so silence is not staleness.
-    static bool Polled(string source) => source is "Persistent Ollama capture" or "Ollama request log" or "Ollama coverage" or "Codex" or "Claude Code" || source.StartsWith("vLLM /metrics");
+    static bool Polled(string source) => source is "Persistent Ollama capture" or "Ollama request log" or "Ollama coverage" or "Codex" or "Claude Code" or AntigravityUsage.Source || source.StartsWith("vLLM /metrics");
 
     internal static Health Classify(UsageSourceState s, long now)
     {

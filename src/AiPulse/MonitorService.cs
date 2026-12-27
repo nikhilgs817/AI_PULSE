@@ -137,7 +137,7 @@ public sealed class MonitorService : IDisposable
                     CheckCoverage("worker-"+c.Name,c.Name,c.LastError!=null||J.Now>c.NextAttempt+60);
                 foreach(var source in Store.SourceStates())
                 {
-                    bool disabled=!Settings.ReadAgentUsage&&source.Source is "Claude Code" or "Codex";
+                    bool disabled=!Settings.ReadAgentUsage&&source.Source is "Claude Code" or "Codex" or AntigravityUsage.Source;
                     if(disabled&&source.State!="Not configured")
                         Store.SourceState(source.Source,"Not configured","Local usage import disabled for this host.");
                     CheckCoverage("source-"+J.Hash(source.Source),source.Source,!disabled&&(MainWindow.Classify(source,J.Now) is MainWindow.Health.Broken or MainWindow.Health.Stale));
