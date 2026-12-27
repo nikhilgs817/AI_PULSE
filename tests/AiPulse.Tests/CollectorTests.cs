@@ -38,7 +38,7 @@ public class CollectorTests
             foreach(string part in new[]{"pulse.db","pulse.db-wal"}.Select(f=>Path.Combine(root,f)).Where(File.Exists))
             {
                 using var open=new FileStream(part,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);using var text=new StreamReader(open,System.Text.Encoding.Latin1);
-                Assert.DoesNotContain("prompt",text.ReadToEnd());
+                Assert.DoesNotContain("must not be kept",text.ReadToEnd());
             }
             // A format that changed shows as an error, and invents nothing.
             Conversation(Path.Combine(folder,"two.db"),at,[255,255,255]);reader.Poll(roots,default);
