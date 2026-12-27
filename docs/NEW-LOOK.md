@@ -73,21 +73,20 @@ Choose the time above the graphs, or press **Custom** for a start and an end of 
 
 ![The filter](new-look/filter.jpg)
 
-**Compact** shrinks the dashboard into a small glass window that stays on top of your work: the main readings, what is left of the 5 hours and the week for Claude, ChatGPT and Gemini, and today's counts.
+**Compact** shrinks the dashboard into a small see-through window that stays on top of your work: the main readings, what is left of the 5 hours and the week for Claude, ChatGPT and Gemini, and today's counts.
 
 ![The dashboard shrinks into the glass window and grows back](new-look/glass-move.gif)
 
-![The glass window over a light and a dark window, clear, frosted, and with the list of models open](new-look/glass-window.png)
+![The small window, light and dark, over text and over code, at several settings of the slider](new-look/glass-window.png)
 
 - **Drag it** anywhere. It opens there again next time.
 - **Models** opens the list of loaded models, with their memory on the GPU, and which one is answering.
 - **The table** shows what is left. The small text beside it says when the limit starts again: in how many hours, or on which day. Point at it for the exact time.
-- **The sliders button** opens the settings: from frosted to clear, light or dark text, wide or tall. Normally the text follows what is behind the glass.
+- **The sliders button** opens the settings: the window opacity from clear (28%) to solid (100%), light or dark, wide or tall. What is behind the window stays sharp, and the text stays strong at every setting.
 - **The arrows button** or Escape brings the dashboard back.
-- A problem gives it a red border and one line that says what is wrong.
-- Windows leaves a window with this glass effect out of screenshots and shared screens. The camera button turns the effect off and brings the window back into them. AI Pulse looks at the piece of the screen behind the window only to draw it. Nothing is stored or sent.
+- A problem adds a card with a red edge and one line that says what is wrong.
 
-The glass window needs Windows and the AI Pulse icon by the clock. Without them, Compact makes the AI Pulse window itself small, and in a browser tab it opens a small window:
+This window needs Windows and the AI Pulse icon by the clock. Without them, Compact makes the AI Pulse window itself small, and in a browser tab it opens a small window:
 
 ![The small window](new-look/small-window.jpg)
 
