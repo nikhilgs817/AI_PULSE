@@ -139,7 +139,7 @@ internal sealed class GlassWindow : Window
     IBrush Left(double v)=>v<20?Bad:v<40?Warn:Good;
     void Colours()=>RequestedThemeVariant=light?Avalonia.Styling.ThemeVariant.Light:Avalonia.Styling.ThemeVariant.Dark;
 
-    TextBlock T(string text,double size,IBrush ink,bool bold=false)=>new(){Text=text,FontSize=size,Foreground=ink,FontWeight=bold?FontWeight.SemiBold:FontWeight.Medium,VerticalAlignment=VerticalAlignment.Center,TextWrapping=TextWrapping.NoWrap};
+    TextBlock T(string text,double size,IBrush ink,bool bold=false)=>new(){Text=text,FontSize=size,Foreground=ink,FontWeight=bold?FontWeight.Bold:FontWeight.Medium,VerticalAlignment=VerticalAlignment.Center,TextWrapping=TextWrapping.NoWrap};
     /// <summary>A name with its figure: beside each other, or at both ends of the place it has.</summary>
     DockPanel Fact(string name,string value,IBrush ink,double size,bool wide=false)
     {
@@ -182,7 +182,7 @@ internal sealed class GlassWindow : Window
     {
         var cell=new StackPanel{Orientation=choice.Tall?Orientation.Vertical:Orientation.Horizontal,Spacing=choice.Tall?-2:4,Background=Brushes.Transparent};
         cell.Children.Add(T(left is double v?$"{v:0}%":"–",choice.Tall?12.5:13,left is double d?Left(d):Quiet,true));
-        if(left!=null&&resets!=""){var when=T(GlassFacts.Short(resets),10.5,Quiet);when.Margin=new(0,1,0,0);cell.Children.Add(when);}
+        if(left!=null&&resets!=""){var when=T(GlassFacts.Short(resets),10.5,Quiet,true);when.Margin=new(0,1,0,0);cell.Children.Add(when);}
         string said=$"{plan}, {span}: "+(left is double x?$"{x:0}% left"+(resets==""?"":resets=="now"?", starts again now":$", starts again {(resets.Contains(':')?"on":"in")} {resets}"):"no data");
         AutomationProperties.SetName(cell,said);ToolTip.SetTip(cell,said);return cell;
     }
@@ -241,7 +241,7 @@ internal sealed class GlassWindow : Window
             var dot=new Avalonia.Controls.Shapes.Ellipse{Width=7,Height=7,Fill=m.Busy?Good:null,Stroke=m.Busy?Good:Quiet,StrokeThickness=1.4,VerticalAlignment=VerticalAlignment.Center};row.Children.Add(dot);
             var name=T(m.Name,12,Ink,true);name.TextTrimming=TextTrimming.CharacterEllipsis;Grid.SetColumn(name,1);row.Children.Add(name);
             string memory=m.Gpu is double g?g.ToString("0.0",CultureInfo.InvariantCulture)+" GiB":"",about=choice.Tall?memory:string.Join("   ",new[]{m.Busy?"answering":"waiting",m.Rate is double r?r.ToString("0",CultureInfo.InvariantCulture)+" tok/s":"",memory}.Where(x=>x!=""));
-            var end=T(about,11.5,Quiet);Grid.SetColumn(end,2);row.Children.Add(end);
+            var end=T(about,11.5,Quiet,true);Grid.SetColumn(end,2);row.Children.Add(end);
             string said=$"{m.Name}, {(m.Busy?"answering":"waiting")}, {memory} on the GPU";AutomationProperties.SetName(row,said);ToolTip.SetTip(row,said);rows.Children.Add(row);
         }
         return rows;
