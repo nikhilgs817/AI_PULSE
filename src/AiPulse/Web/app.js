@@ -110,7 +110,7 @@ const keepOwn = v => { own = v; S.alone = !!v; try { v ? sessionStorage.setItem(
 const pause = ms => new Promise(r => setTimeout(r, ms));
 async function named(t, state) {
   const was = document.title; naming = true; document.title = 'AI Pulse ' + t;
-  try { return (await act('window', { id: t, state })).own; } catch { return false; } finally { naming = false; document.title = was; }
+  try { return (await act('window', { id: t, state, host: one() })).own; } catch { return false; } finally { naming = false; document.title = was; }
 }
 /** Makes the window as large as what is in it. The browser's own frame is unknown here, so it asks for the difference and looks again. */
 async function snug() {
@@ -126,6 +126,8 @@ function small() { if (!pip) return; const r = pip.document.body.firstElementChi
 /** Shows AI Pulse once which window this page is in, so nothing changes in its title when it moves later. */
 let me = '', met = null;
 const meet = () => met ??= (async () => { me = uid(); if (!await named(me, 'meet')) met = null; })();
+/** The small window gets ready while the mouse is on its way to the button. */
+document.addEventListener('pointerover', e => { if (met && e.target.closest?.('.cpt')) act('window', { id: me, state: 'meet', host: one() }).catch(() => {}); });
 async function compact() {
   if (pip) return pip.close();
   if (S.compact) { const t = own; S.compact = false; keepOwn(''); if (t) await named(t, 'full'); return draw(true); }

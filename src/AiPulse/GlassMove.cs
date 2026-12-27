@@ -46,7 +46,7 @@ internal sealed class GlassMove : Window
         try
         {
             move.stage.Set(toSmall?0:1,1);move.Show();move.Position=page.Place.Union(small).Position;
-            await move.Frames(3);await ready();
+            await move.Frames(2);await ready();
             var area=page.Place.Union(small);Backdrop? behind=null;
             // It covers what it has to look at, so it steps out of the picture for that moment.
             if((glass.Behind!=null||toSmall)&&ScreenBehind.LeaveOut(move,true)){await move.Frames(2);behind=await Task.Run(()=>{using var taken=ScreenBehind.Take(area);return taken==null?null:GlassLens.Soften(taken,area.Position,look.Blur,scale,0);});ScreenBehind.LeaveOut(move,false);}

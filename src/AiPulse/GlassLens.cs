@@ -56,6 +56,7 @@ internal static class GlassLens
         """;
     static readonly Lazy<SKRuntimeEffect?> effect=new(()=>{var e=SKRuntimeEffect.CreateShader(Code,out var wrong);if(e==null)Paths.Log("glass-lens",new InvalidOperationException(wrong));return e;});
 
+    internal static void Warm()=>_=effect.Value;
     /// <summary>Draws glass in <paramref name="at"/>. <paramref name="screen"/> is where 0,0 of the canvas is on the screen.</summary>
     internal static void Draw(SKCanvas canvas,Rect at,double radius,GlassLook look,Backdrop? behind,PixelPoint screen,double scale)
     {

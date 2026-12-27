@@ -89,6 +89,7 @@ internal sealed class GlassWindow : Window
         Opened+=(_,_)=>{Place();See();timer.Start();_=Read();};Closed+=(_,_)=>{timer.Stop();behind?.Dispose();last?.Drop();last=null;keep();};timer.Tick+=(_,_)=>_=Read();
     }
 
+    internal bool Knows=>facts!=null;
     internal Task Read()=>going is {IsCompleted:false} now?now:going=ReadNow();
     async Task ReadNow()
     {
@@ -116,7 +117,7 @@ internal sealed class GlassWindow : Window
     }
     bool own,held;
     /// <summary>Waits until the window has the size of its content.</summary>
-    internal async Task Settle(){UpdateLayout();for(int i=0;i<3;i++){var next=new TaskCompletionSource();RequestAnimationFrame(_=>next.TrySetResult());await Task.WhenAny(next.Task,Task.Delay(60));}Stay();}
+    internal async Task Settle(){UpdateLayout();for(int i=0;i<2;i++){var next=new TaskCompletionSource();RequestAnimationFrame(_=>next.TrySetResult());await Task.WhenAny(next.Task,Task.Delay(40));}Stay();}
 
     // ---------- the glass ----------
     internal GlassLook Now=>GlassLook.At(choice.See,light);

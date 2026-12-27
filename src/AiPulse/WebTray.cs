@@ -19,21 +19,25 @@ internal static class Tray
         catch(Exception e)when(!Ready){Paths.Log("web-tray",e);work();}
         finally{Ready=false;}
     }
-    static DashboardPicture? page;static bool moving;
+    static DashboardPicture? page;static bool moving;static (string Host,GlassWindow Window)? warm;
+    /// <summary>Gets the glass window ready with its readings before it is asked for, so it moves at once.</summary>
+    internal static void WarmGlass(string host,Func<GlassWindow> make){if(Ready)Dispatcher.UIThread.Post(()=>{
+        if(glass!=null||moving)return;
+        try{if(warm is not {} w||w.Host!=host)warm=(host,make());_=warm.Value.Window.Read();GlassLens.Warm();}catch(Exception e){warm=null;Paths.Log("glass",e);}});}
     /// <summary>
     /// Shows the glass window, or brings the one that is open to the front. When it takes over from the dashboard,
     /// the dashboard shrinks into it: <paramref name="from"/> is its picture and <paramref name="away"/> puts the real one away.
     /// </summary>
-    internal static void ShowGlass(Func<GlassWindow> make,DashboardPicture? from=null,Func<Task>? away=null)=>Dispatcher.UIThread.Post(async()=>
+    internal static void ShowGlass(string host,Func<GlassWindow> make,DashboardPicture? from=null,Func<Task>? away=null)=>Dispatcher.UIThread.Post(async()=>
     {
         async Task Leave(){if(away!=null){await away();away=null;}}
         if(glass!=null||moving){glass?.Activate();await Leave();return;}
         moving=true;
         try
         {
-            page?.Picture.Dispose();page=from;var next=glass=make();next.Near=from?.Place;next.Closed+=(_,_)=>glass=null;
+            page?.Picture.Dispose();page=from;var next=glass=warm is {} w&&w.Host==host?w.Window:make();warm=null;next.Near=from?.Place;next.Closed+=(_,_)=>glass=null;
             if(from==null||!Moves(next)){next.Show();await Leave();return;}
-            next.Hidden(true);next.Show();await next.Read();await next.Settle();
+            next.Hidden(true);next.Show();if(!next.Knows)await next.Read();await next.Settle();
             await GlassMove.Run(next,from,true,Leave,()=>{next.Hidden(false);return Task.CompletedTask;});
         }
         catch(Exception e){Paths.Log("glass",e);if(glass is {} left)left.Hidden(false);else open?.Invoke();}
