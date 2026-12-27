@@ -73,6 +73,24 @@ public sealed class InvestigationTests : IDisposable
     }
 
     [Fact]
+    public async Task DashboardOpensALargeCacheBeforeItsCheckEnds()
+    {
+        string file=Path.Combine(dir,"cache.db");
+        using(var db=new Storage(file))
+            for(int i=0;i<400;i++)db.PutUsage(new("id-"+i,"Ollama","m-"+new string('x',400),"s",J.Now,1,1,0,0,0,null,null,"Completed"));
+        using(var stream=File.OpenWrite(file)){stream.Position=stream.Length/4096/2*4096;stream.Write(Enumerable.Repeat((byte)0xEE,4096).ToArray());}
+        long limit=Storage.DeferredCheckBytes;Storage.DeferredCheckBytes=0;
+        try
+        {
+            // It opens although a page is damaged, so the check did not hold it up. The check then stops writing to it.
+            using var cache=new MonitorService(new(){EnableGateway=false,ReadAgentUsage=false},file,remote:true);
+            await cache.Store.IntegrityChecked;
+            Assert.Throws<InvalidDataException>(()=>cache.Store.PutUsage(new("new","Ollama","m","s",J.Now,1,1,0,0,0,null,null,"Completed")));
+        }
+        finally{Storage.DeferredCheckBytes=limit;}
+    }
+
+    [Fact]
     public void HubIsReachedOverIpv4First()=>Assert.Equal(["10.0.0.7","fe80::1","2001:db8::2"],
         FleetFiles.ConnectOrder(new[]{"fe80::1","2001:db8::2","10.0.0.7"}.Select(System.Net.IPAddress.Parse).ToArray()).Select(a=>a.ToString()));
 

@@ -56,9 +56,9 @@ public sealed partial class MonitorService : IDisposable
     public int UnreadableProcesses=>RemoteSnapshot?.UnreadableProcesses??Hardware?.UnreadableProcesses??0;
     public string AgentStatus=>!Settings.ReadAgentUsage?"Local usage import disabled":RemoteSnapshot?.AgentStatus??Agents.Status;
     public string GatewayStatus=>RemoteSnapshot?.GatewayStatus??Gateway.Status;
-    public MonitorService(AppSettings settings,string? database=null,bool replication=false,bool remote=false,string? metadataUserSid=null)
+    public MonitorService(AppSettings settings,string? database=null,bool replication=false,bool remote=false,string? metadataUserSid=null,bool checkLater=false)
     {
-        Settings=settings;IsRemote=remote;Store=new(database??Paths.Database,settings.RetentionDays,replication);
+        Settings=settings;IsRemote=remote;Store=new(database??Paths.Database,settings.RetentionDays,replication,checkLater:remote||checkLater);
         Agents=new(Store,settings.UsageRoots,OperatingSystem.IsWindows()&&System.Security.Principal.WindowsIdentity.GetCurrent().IsSystem?new MetadataAccess(metadataUserSid??""):null);
         Store.LogRetentionDays=settings.LogRetentionDays;
         logs=new(Store,OperatingSystem.IsWindows()&&System.Security.Principal.WindowsIdentity.GetCurrent().IsSystem?new MetadataAccess(metadataUserSid??""):null,metadataUserSid);

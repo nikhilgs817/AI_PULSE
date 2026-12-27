@@ -9,7 +9,7 @@ const shots = [
   ['cluster', 'cluster', 'dark'], ['models', 'models', 'dark'], ['agents', 'agents', 'dark'], ['usage', 'usage', 'light'], ['history', 'history', 'dark'],
   ['investigate', 'investigate', 'dark', { width: 1440, height: 1300 }], ['alerts', 'alerts', 'dark'], ['disk', 'disk', 'light'], ['drive', 'drive', 'dark'],
   ['automation', 'automation', 'dark', { width: 1440, height: 1500 }], ['settings', 'settings', 'light'], ['phone', 'overview', 'dark', { width: 390, height: 844 }],
-  ['filter', 'usage', 'dark', null, page => page.click('#b-filter')], ['small-window', 'overview', 'light', { width: 660, height: 460 }, null, '?small']
+  ['filter', 'usage', 'dark', null, page => page.click('#b-filter')], ['small-window', 'overview', 'light', { width: 640, height: 300 }, null, '?small']
 ];
 (async () => {
   fs.mkdirSync(out, { recursive: true });

@@ -12,6 +12,8 @@ Every release says why it exists, what changed and what it does not do. The tabl
 - **Antigravity tokens** are counted from the conversations its tools save. Only counts, models and times are read.
 - **Token counting on a Host Agent** can be turned on later from the Automation Hub. Before, an agent installed without it had to be installed again.
 - **The limits extension closes every tab it opens.** Before, a tab stayed open if you looked at it, and one could be left behind when Chrome stopped the extension or a page never answered. Load the extension again in `chrome://extensions` to get this; it now also uses the storage permission, to remember which tabs are its own.
+- **Opens at once with a long history.** The check of a large history now runs while the page is already open. Before, several gigabytes could hold the window back for more than a minute after a restart.
+- **The small window shows everything.** At its own size it used the phone layout, so the limit rings were cut off, and a long warning ran into its buttons.
 - **Upgrade.** Update dashboards, then the Hub, then Host Agents. Run now on a computer behind a hub needs all three. The earlier window is still there: start `AiPulse --classic`, or **AI Pulse, earlier window** in the Start menu. The two never open the same history at once.
 - **Not done.** Jobs with a schedule run while AI Pulse is open or in the tray. There is no Mac version, container image or Helm chart. Antigravity's file format is not documented by its maker and can change; then the count shows an error.
 

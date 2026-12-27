@@ -345,7 +345,7 @@ internal sealed class OwnSource : WebSource
     readonly CancellationTokenSource stop=new();
     readonly long started=J.Now;
     Task? loop;
-    internal OwnSource(){monitor=new(Paths.Load()){OwnsMaintenance=false};alerts=new(Paths.Root,new SystemSecrets(Paths.Root));}
+    internal OwnSource(){monitor=new(Paths.Load(),checkLater:true){OwnsMaintenance=false};alerts=new(Paths.Root,new SystemSecrets(Paths.Root));}
     internal override string Mode=>"own";
     internal override AppSettings Settings=>monitor.Settings;
     internal override string DefaultHost=>Host;
