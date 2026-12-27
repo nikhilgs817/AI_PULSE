@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType><TargetFramework>net10.0</TargetFramework><AssemblyName>AiPulse</AssemblyName>
-    <RootNamespace>AiPulse</RootNamespace><Version>7.1.0</Version><ApplicationManifest>app.manifest</ApplicationManifest><ApplicationIcon>Assets/pulse.ico</ApplicationIcon>
+    <RootNamespace>AiPulse</RootNamespace><Version>8.0.0</Version><ApplicationManifest>app.manifest</ApplicationManifest><ApplicationIcon>Assets/pulse.ico</ApplicationIcon>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport><PublishTrimmed>false</PublishTrimmed>
     <Product>AIPULSE</Product><Company>AI Pulse contributors</Company>
     <Copyright>Copyright (c) 2026 AI Pulse contributors</Copyright>
@@ -17,7 +17,8 @@
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.13"/>
     <FrameworkReference Include="Microsoft.AspNetCore.App"/>
   </ItemGroup>
+  <ItemGroup><EmbeddedResource Include="Web/**" LogicalName="web/%(Filename)%(Extension)"/><EmbeddedResource Include="Assets/pulse.png" LogicalName="web/pulse.png"/></ItemGroup>
   <ItemGroup><InternalsVisibleTo Include="AiPulse.Tests"/></ItemGroup>
   <ItemGroup><Protobuf Include="Telemetry/Proto/**/*.proto" ProtoRoot="Telemetry/Proto" GrpcServices="None" /></ItemGroup>
-  <ItemGroup><Content Include="GeminiExtension/**" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+  <ItemGroup><Content Include="GeminiExtension/**" CopyToOutputDirectory="PreserveNewest" /><Content Include="../../docs/telemetry/Enable-OllamaCapture.ps1" Link="Enable-OllamaCapture.ps1" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
 </Project>

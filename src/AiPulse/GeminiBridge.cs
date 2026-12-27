@@ -90,6 +90,13 @@ internal static class GeminiBridge
         if (reveal) Process.Start(new ProcessStartInfo(extension){UseShellExecute=true});
     }
 
+    /// <summary>When the reader of a plan last wrote its file, or 0.</summary>
+    internal static long Written(string plan)
+    {
+        var path=plan=="gemini"&&!Central?Cache:Path.Combine(SharedRoot,plan+".json");
+        return File.Exists(path)?new DateTimeOffset(File.GetLastWriteTimeUtc(path)).ToUnixTimeSeconds():0;
+    }
+
     internal static ProviderQuota Read()
     {
         var path = Central ? Path.Combine(SharedRoot,"gemini.json") : Cache;

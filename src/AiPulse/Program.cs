@@ -15,6 +15,7 @@ public static class Program
         if(args.Contains("--claude-quota-statusline"))return ClaudeQuotaStatusLine.Run(args);
         try
         {
+            if(WebMode.Wanted(args))return WebMode.Run(args); // before Paths.Initialize: it has its own folder
             Paths.Initialize(args);
             int waitIndex=Array.IndexOf(args,"--wait-for-exit");if(waitIndex>=0&&args.Length>waitIndex+1&&int.TryParse(args[waitIndex+1],out var parentId)){try{System.Diagnostics.Process.GetProcessById(parentId).WaitForExit(20000);}catch(ArgumentException){}}
             if(args.Contains("--mcp"))return AppControl.Build().ServeStdio();   // Command Center (cc/1); no window, no instance lock
@@ -33,8 +34,16 @@ public static class Program
                 if(i+1>=args.Length||source<0||source+1>=args.Length)throw new ArgumentException("Provide a role and configuration folder");
                 int relay=Array.IndexOf(args,"--relay-config");
                 if(relay>=0&&relay+1>=args.Length)throw new ArgumentException("Provide the local relay configuration path");
-                FleetInstaller.Install(args[i+1],args[source+1],relay<0?null:args[relay+1]);return 0;
+                FleetInstaller.Install(args[i+1],args[source+1],relay<0?null:args[relay+1],UsageReader.From(args));return 0;
             }
+            if(args.Contains("--install-sensor-task"))
+            {
+                int i=Array.IndexOf(args,"--install-sensor-task");if(i+1>=args.Length)throw new ArgumentException("Name the person who may start the helper");
+                SensorPermission.Install(args[i+1]);return 0;
+            }
+            if(args.Contains("--remove-sensor-task")){SensorPermission.Remove();return 0;}
+            if(args.Contains("--sensor-check"))return SensorPermission.Check();
+            if(args.Contains("--allow-usage")){FleetInstaller.AllowUsage(UsageReader.From(args)??throw new ArgumentException("Name the person whose sessions may be counted"));return 0;}
             if(args.Contains("--list-hub-backups")||args.Contains("--restore-hub"))return HubRestore.Command(args);
             if(args.Contains("--fleet-test"))return FleetTests.Run().GetAwaiter().GetResult();
             if(args.Contains("--hub"))return FleetRuntime.Run("hub");
@@ -46,7 +55,7 @@ public static class Program
             {
                 try{acquired=new FileStream(Path.Combine(Paths.Root,"instance.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);}
                 catch(IOException) when(!args.Contains("--collect")&&!args.Contains("--restore")&&!args.Contains("--optimize-backups")&&!args.Contains("--backup-now"))
-                {if(InstanceActivation.TryShow())return 0;throw;}
+                {if(InstanceActivation.TryShow()||WebMode.Show(Paths.Root))return 0;throw;}
             }
             using var instance=acquired;
             if(args.Contains("--diagnose"))
@@ -70,7 +79,7 @@ public static class Program
             {
                 int index=Array.IndexOf(args,"--restore");if(args.Length<=index+1)throw new ArgumentException("Provide a backup file.");
                 Storage.RestoreClosedDatabase(Path.GetFullPath(args[index+1]),Paths.Database);
-                if(args.Contains("--launch-after")){instance?.Dispose();System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!){ArgumentList={"--data-dir",Paths.Root},UseShellExecute=true});}return 0;
+                if(args.Contains("--launch-after")){instance?.Dispose();System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!){ArgumentList={"--classic","--data-dir",Paths.Root},UseShellExecute=true});}return 0;
             }
             if(args.Contains("--collect"))
             {

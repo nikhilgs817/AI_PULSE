@@ -2,9 +2,18 @@
 
 Every release says why it exists, what changed and what it does not do. The table at the end of the [README](README.md#release-revision-history) is the short version. Dates are when the version reached the source. [GitHub Releases](https://github.com/nikhilgs817/AI_PULSE/releases) lists the published downloads.
 
-## Unreleased
+## 8.0.0 - 2026-12-27 - One place to run everything
 
+- **Why.** The window had 14 pages, and finding out why a GPU was hot meant visiting several of them. Work that ran in the background could not be seen or started. Windows asked for a permission each time the deep sensors were needed.
+- **A new interface.** AI Pulse now opens it by itself. It has the same pages and graphs in the same dark navy look, plus a light one, an end-to-end filter for model, agent and lab, 5-hour and weekly limits with their reset times, and any time range you like. It runs on `127.0.0.1` only. [Guide](docs/NEW-LOOK.md).
+- **Automation Hub.** Every job is in one list with its last result, last good run and next run: readings, alert rules, token counts, limits, backups, clean-ups, tests and your own Windows tasks. Each has a button to run it now. The counts of Claude Code, Codex and Antigravity can be started by hand, also when a hub and Host Agents do the counting.
+- **Command Center** lists and starts the same jobs.
+- **Deep sensors ask once.** Allow them one time. After that they start with AI Pulse without a question, and are opened again when they go missing. A Host Agent does this without asking at all.
+- **Antigravity tokens** are counted from the conversations its tools save. Only counts, models and times are read.
+- **Token counting on a Host Agent** can be turned on later from the Automation Hub. Before, an agent installed without it had to be installed again.
 - **The limits extension closes every tab it opens.** Before, a tab stayed open if you looked at it, and one could be left behind when Chrome stopped the extension or a page never answered. Load the extension again in `chrome://extensions` to get this; it now also uses the storage permission, to remember which tabs are its own.
+- **Upgrade.** Update dashboards, then the Hub, then Host Agents. Run now on a computer behind a hub needs all three. The earlier window is still there: start `AiPulse --classic`, or **AI Pulse, earlier window** in the Start menu. The two never open the same history at once.
+- **Not done.** Jobs with a schedule run while AI Pulse is open or in the tray. There is no Mac version, container image or Helm chart. Antigravity's file format is not documented by its maker and can change; then the count shows an error.
 
 ## 7.1.0 - 2026-12-22 - Hub backups you can use
 

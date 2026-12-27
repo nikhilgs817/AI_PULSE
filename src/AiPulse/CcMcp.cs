@@ -36,7 +36,7 @@ public sealed record CcWriteResult(bool Restart = false, IReadOnlyDictionary<str
 
 public sealed class CcServer
 {
-    public const string Protocol = "cc/1", KitVersion = "1.0.0";
+    public const string Protocol = "cc/1", KitVersion = "1.1.0";
     static readonly string[] McpVersions = ["2025-06-18", "2025-03-26", "2024-11-05"];
     static readonly string[] Types = ["text", "number", "switch", "choice", "secret", "path", "time", "list"];
     static readonly string[] KnownFlags = ["read_only", "restart", "confirm", "market_hours"];
@@ -57,7 +57,7 @@ public sealed class CcServer
     public Action<string, string>? Audit;
 
     sealed record Job(string Id, string Label, string About, string? Schedule, string[] Flags, CcField[] Args,
-        Func<JsonObject, Action<double, string>, object?> Run);
+        Func<JsonObject, Action<double, string>, object?> Run, Func<JsonObject>? Health);
     sealed record Tool(string Name, string Description, JsonObject Schema, bool ReadOnly, Func<JsonObject, object?> Run);
 
     /// <param name="runsFile">Where job runs are kept between processes, such as the app's logs folder.</param>
@@ -86,11 +86,15 @@ public sealed class CcServer
     }
 
     /// <summary>run(arguments, progress) runs on its own thread; progress(0..1, message). Its return value is the
-    /// run's result; an exception fails the run with its message.</summary>
+    /// run's result; an exception fails the run with its message.
+    /// health() tells what a schedule did: {"last_ok": time, "next_run": time, "missed": bool, "recent": [{"at", "ok",
+    /// "text"}], "by_hand": bool, "due": time, "needs_ok": bool}, times in ISO 8601 with their offset, newest run first.
+    /// Leave out what the app doesn't know. by_hand is otherwise true for a job without a schedule.</summary>
     public CcServer AddJob(string jobId, string label, Func<JsonObject, Action<double, string>, object?> run,
-        string about = "", string? schedule = null, string[]? flags = null, CcField[]? args = null)
+        string about = "", string? schedule = null, string[]? flags = null, CcField[]? args = null,
+        Func<JsonObject>? health = null)
     {
-        jobs[jobId] = new Job(jobId, label, about, schedule, flags ?? [], args ?? [], run);
+        jobs[jobId] = new Job(jobId, label, about, schedule, flags ?? [], args ?? [], run, health);
         return this;
     }
 
@@ -208,11 +212,24 @@ public sealed class CcServer
             var last = runs.LastOrDefault(r => (string?)r["job"] == j.Id);
             var args = new JsonArray();
             foreach (var f in j.Args) args.Add(new JsonObject { ["key"] = f.Key, ["label"] = f.Label, ["type"] = f.Type });
-            list.Add(new JsonObject
+            var item = new JsonObject
+            {
+                ["last_ok"] = (string?)runs.LastOrDefault(r => (string?)r["job"] == j.Id && (string?)r["state"] == "ok")?["finished"],
+                ["next_run"] = null, ["missed"] = null, ["recent"] = null, ["by_hand"] = j.Schedule is null, ["due"] = null, ["needs_ok"] = null
+            };
+            try
+            {
+                if (j.Health?.Invoke() is { } known)
+                    foreach (var key in item.Select(p => p.Key).ToArray())
+                        if (known[key] is { } v) item[key] = v.DeepClone();
+            }
+            catch (Exception) { }       // the job stays in the list, with nothing claimed about it
+            foreach (var (key, value) in new JsonObject
             {
                 ["id"] = j.Id, ["label"] = j.Label, ["about"] = j.About, ["schedule"] = j.Schedule, ["flags"] = Arr(j.Flags),
                 ["args"] = args, ["last_run"] = last?.DeepClone(), ["running"] = last is not null && (string?)last["state"] == "running"
-            });
+            }) item[key] = value?.DeepClone();
+            list.Add(item);
         }
         return new JsonObject { ["jobs"] = list };
     }
@@ -349,7 +366,9 @@ public sealed class CcServer
             runs.RemoveAll(r => (string?)r["id"] == (string?)copy["id"]);
             runs.Add(copy);
             var keep = new JsonArray();
-            foreach (var r in runs.Skip(Math.Max(0, runs.Count - 50))) keep.Add(r.DeepClone());
+            var good = runs.Where(r => (string?)r["state"] == "ok").GroupBy(r => (string?)r["job"]).Select(g => g.Last()).ToHashSet();
+            for (int i = 0; i < runs.Count; i++)     // the newest 50, and each job's last good run however old it is
+                if (i >= runs.Count - 50 || good.Contains(runs[i])) keep.Add(runs[i].DeepClone());
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(runsFile))!);
             string temp = runsFile + ".tmp";
             File.WriteAllText(temp, keep.ToJsonString());

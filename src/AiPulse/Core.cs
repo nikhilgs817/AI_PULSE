@@ -144,7 +144,7 @@ public static class Paths
     // For fixed, application-authored messages only (never request content or exception text).
     public static void Note(string component, string message)
     {
-        try {var path=Path.Combine(Root,"logs","app.log"); Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        try {var path=Path.Combine(Root,"logs","app.log"); Directory.CreateDirectory(Path.GetDirectoryName(path)!);if(File.Exists(path)&&new FileInfo(path).Length>2_000_000)File.Move(path,path+".previous",true);
         File.AppendAllText(path,$"{DateTimeOffset.UtcNow:O} {component}: {message.ReplaceLineEndings(" ")}\n");} catch { }
     }
 }
