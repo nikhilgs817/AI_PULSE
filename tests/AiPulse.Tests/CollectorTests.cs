@@ -35,7 +35,11 @@ public class CollectorTests
             Assert.Equal(at,Assert.Single(db.UsageSince(at-10)).Time); // the time of the answer, not of the file
             Conversation(file,at,Turn("a",1000,5000,20,30),failed,Turn("b",1,0,0,2));File.SetLastWriteTimeUtc(file,DateTime.UtcNow.AddSeconds(5));reader.Poll(roots,default);
             Assert.Equal(2,Assert.Single(db.TokenBreakdown(at-10)).Records);
-            Assert.DoesNotContain("prompt",System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(Path.Combine(root,"pulse.db"))));
+            foreach(string part in new[]{"pulse.db","pulse.db-wal"}.Select(f=>Path.Combine(root,f)).Where(File.Exists))
+            {
+                using var open=new FileStream(part,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);using var text=new StreamReader(open,System.Text.Encoding.Latin1);
+                Assert.DoesNotContain("prompt",text.ReadToEnd());
+            }
             // A format that changed shows as an error, and invents nothing.
             Conversation(Path.Combine(folder,"two.db"),at,[255,255,255]);reader.Poll(roots,default);
             Assert.Equal("Read errors",db.SourceStates().Single(s=>s.Source==AntigravityUsage.Source).State);Assert.Equal(2,Assert.Single(db.TokenBreakdown(at-10)).Records);

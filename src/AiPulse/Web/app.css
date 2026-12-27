@@ -218,3 +218,4 @@ button.fig{transition:border-color .14s}button.fig:hover{border-color:var(--sel-
 @container app (max-width:760px){.flt span{display:none}}
 #nic{width:auto;max-width:118px}ol.why[style] li{padding-left:4px}
 @container app (max-width:760px){header .prob,header .flt,header .search{flex:none}header .sel{min-width:0;flex:0 1 112px}.logo{flex:0 1 auto;min-width:0;height:18px}}
+@container app (max-width:760px){#nic{max-width:84px}}
