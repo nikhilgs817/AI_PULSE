@@ -39,7 +39,7 @@ function answering() {
   answers.set(k, 'going'); dress(); const t0 = performance.now();
   return ok => setTimeout(() => { if (ok) { answers.set(k, 'did'); setTimeout(() => { answers.delete(k); dress(); }, 1000); } else answers.delete(k); dress(); }, Math.max(0, 260 - (performance.now() - t0)));
 }
-/** Puts the red pill behind the open item. It glides after a press, and is simply there otherwise. */
+/** Puts the violet mark behind the open item. It glides after a press, and is simply there otherwise. */
 function place(l, c, tall) {
   if (!l) return; l.style.opacity = c ? 1 : 0; if (!c) return;
   const still = !l.style.width || !byMouse; if (still) l.style.transition = 'none';

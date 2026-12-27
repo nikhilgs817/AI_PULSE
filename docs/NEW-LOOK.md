@@ -1,112 +1,101 @@
-# The new look, beside the current AI Pulse
+# The AI Pulse interface
 
-![A GPU that is too hot, traced to its cause, then the Automation Hub](new-look/see-why.gif)
+![Overview, an investigation, then counting tokens by hand from the Automation Hub](new-look/see-why.gif)
 
-The new look is a second window for AI Pulse. It reads the same history as the AI Pulse you already use, so you can put both next to each other and compare them. Nothing is switched over: your current AI Pulse keeps collecting, alerting and backing up as before.
-
-All pictures on this page use demo data.
+Since 8.0, AI Pulse opens this interface. It is a page that runs on your own computer and answers only there, at `127.0.0.1`. All pictures here use demo data.
 
 ## Start it
 
-You need Windows x64. Nothing else has to be installed.
+Install AI Pulse as usual and open it. Nothing else has to be installed.
 
-1. Extract the ZIP to a new folder. Do not extract it over your current AI Pulse.
-2. Keep your current AI Pulse open.
-3. Start **AI Pulse new look.exe**. It opens in its own window.
-4. To see it with invented data only, start **AI Pulse demo.exe**.
-
-From the source, run `AiPulse --web` or `AiPulse --demo`. The page answers only on this computer, at `127.0.0.1`.
+| Start | What you get |
+|---|---|
+| `AiPulse` | This interface, on your data |
+| `AiPulse --demo` | The same with invented data, in a temporary folder that is removed when it closes |
+| `AiPulse --classic` | The earlier window. **AI Pulse, earlier window** in the Start menu does the same |
+| `AiPulse --web --source <folder>` | Reads another AI Pulse's history without changing it, with its own files in a folder beside it |
 
 | Option | What it does |
 |---|---|
-| `--web` | Opens the new look on the data of the current AI Pulse |
-| `--demo` | Opens it with demo data in a temporary folder, removed when it closes |
-| `--source <folder>` | Reads another AI Pulse data folder |
-| `--data-dir <folder>` | Keeps the new look's own files somewhere else |
-| `--port <number>` | Uses this port |
+| `--data-dir <folder>` | Uses this data folder |
+| `--port <number>` | Uses this port instead of 11450 |
 | `--no-window` | Does not open a window |
 
-To remove it, close it and delete the extracted folder. Its own files are in a folder called **AI Pulse new look** beside the data folder of the current app.
+The interface and the earlier window use the same history and settings, so only one of them is open at a time. Starting the second shows the first.
 
-## What it does with your data
+Close the window and AI Pulse keeps working in the tray, beside the clock. Choose **Quit** there to stop it, or switch the tray icon off in **Settings**.
 
-- It opens the current history read-only. It never writes to the current app's database or settings.
-- Alert rules, quiet times, settings and restoring a backup stay with the current app. The new look shows them and says so.
-- It keeps its own boards, reports, backups and AI choice in its own folder.
-- If the current AI Pulse is not running, the new look still shows the history, but no new readings arrive.
+## Automation Hub
 
-## Compare old and new
+Everything AI Pulse does is in one list: what runs all the time, what has a schedule and what you start yourself. Each row shows the last result, the last good run and the next run, with a button to run it now. A row turns red when a run failed or was missed.
 
-Open **Old and new**. Each line names a number, the page where the current AI Pulse shows it, and the value it should have. Mark it **Same** or **Different**. Your marks are kept.
+![Automation Hub](new-look/automation.jpg)
 
-![The comparison list](new-look/old-and-new.jpg)
+| Job | When | Button |
+|---|---|---|
+| Read the sensors | All the time | **Show all** lists every reader, **Restart** when one stopped |
+| Check the alert rules | All the time | **Check now** |
+| Keep the deep sensors on | All the time | **Allow** the first time, then **Run now** |
+| Count Claude Code, Codex and Antigravity tokens | Every few seconds | **Run now** goes through every saved session. **Turn on** when counting is off |
+| Count Ollama tokens | With each request | **Repair** sets the counter up again |
+| Receive counts from other tools | All the time | **Check now** tests that it listens |
+| Read the limits of Claude, ChatGPT, Gemini and Antigravity | Every 2 to 5 minutes | **Read now** |
+| Back up the history | Every day | **Run now** |
+| Copy backups to a second place | Every day, once you chose a folder | **Run now** |
+| Test that a copy can be put back | Every month | **Test now** |
+| Clean up old readings and log lines | Every hour | **Run now** |
+| Clean up test answers, old reports | Every week, after you approved the rule | **Review** first |
+| Measure what AI Pulse itself uses | Every week | **Run now** |
+| Look for a new version | Every day, off at first | **Run now** |
+| Your scripts from Windows | As set in Windows | **Run now** |
+| Speed test, question test, restart, reset, put a copy back | When you press it | |
 
-Live numbers such as GPU load change every second or two, so the two windows can be one reading apart.
+**Review** lists the files a clean-up would take now and touches nothing. The rule stays off until you approve it. Files that a clean-up removes wait seven days in a hold folder first.
 
-### Where each page went
+**Your scripts from Windows.** Press **Add or remove** to put any task of Windows Task Scheduler on the list. Windows keeps the schedule, so nothing runs twice.
 
-| Current AI Pulse | New look |
-|---|---|
-| Overview | Overview |
-| Dashboards | Overview, open the menu beside the title |
-| Compact mode | The small window button, top right |
-| Hardware | Hardware, Live and Apps |
-| Sensors | Hardware, Sensors and Parts |
-| Cluster | Hardware, Cluster |
-| Models | Models |
-| Agents | Agents, Working now and Runs |
-| Agents, the lab card | Agents, Labs |
-| Agents, speed tests and question sets | Agents, Tests |
-| Token | Usage |
-| History | History |
-| Investigate | History, click any moment |
-| Alerts | Alerts |
-| Disk | Storage |
-| Google Drive | Storage, Google Drive |
-| Ask Pulse | The speech bubble, top right, on every page |
-| Settings | Settings |
-| Backups in Settings | Automation Hub |
+**With a hub.** The Host Agent on each computer counts and reads the sensors, also while AI Pulse is closed. **Run now** asks the agent through the hub and shows its answer. An agent that was installed without token counting shows **Turn on**. Windows then asks for administrator approval once.
 
-### Still only in the current window
+**The deep sensors.** CPU temperature and power need more rights than AI Pulse has. Windows asks you once. After that they start with AI Pulse and are opened again when they go missing. [What the permission does](INSTALLATION.md#deep-sensors-on-windows).
 
-- Setting up a hub, connecting to one, and installing or removing the hub and agent services.
-- Importing a pairing file.
-- Using your own Google sign-in client for Drive.
-- Downloading a model for the assistant from Ollama.
-- Shrinking backups that already exist.
-- The icon beside the clock and its menu.
-- Hub backup settings and its second copy.
-- Choosing the Wi-Fi adapter, extra folders for agent usage, the backup folder, and the Prometheus address of a cluster.
-- Repairing the exact token counts of Ollama.
-- Searching the log of all computers at once.
-- Moving, hiding and sizing single graphs in History. Boards in the new look have widgets in one or two columns, not free sizes.
-
-These have to move, or stay in a small installed helper, before the current window can go.
+**In Command Center.** `AiPulse --mcp` lists the same jobs with their last good run, next run and missed runs, also while AI Pulse is closed. Jobs can be started from there while AI Pulse is open. Approving a clean-up and choosing a copy or a model stay on this page.
 
 ## The pages
 
 ### Overview
 
-One timeline for the GPU, temperature, memory, CPU and loaded models. What needs you is on the right, with the 5-hour and weekly limits of Claude, ChatGPT and Gemini and when each one resets.
-
 ![Overview, dark](new-look/overview.jpg)
 ![Overview, light](new-look/overview-light.jpg)
 
-Press **Custom** beside the times for 15 minutes, 7 or 30 days, or a time of your own. Leave **To** empty to follow the time until now.
+Choose the time above the graphs, or press **Custom** for a start and an end of your own. Drag over a graph to zoom in on all of them. Point at one and every graph shows the same moment.
 
-![A time of your own](new-look/custom-time.jpg)
+**Filter**, at the top, limits every page to one model, one agent or one lab.
 
-The small window, top right, shows the main readings and both limits of each service.
+![The filter](new-look/filter.jpg)
+
+**Compact** opens a small window with the main readings and both limits of each service.
 
 ![The small window](new-look/small-window.jpg)
 
-Open the menu beside the title to make a board of your own, start from a template, or load a board file.
+### Dashboards
+
+Make your own, or start from a template.
+
+![Dashboards](new-look/dashboards.jpg)
 
 ### Hardware
 
-In **Sensors**, press the heart to keep a sensor at the top of the list.
-
 ![Hardware](new-look/hardware.jpg)
+
+### Sensors
+
+Press the heart to keep a sensor at the top. Press a name to open its graph.
+
+![Sensors](new-look/sensors.jpg)
+
+### Cluster
+
+![Cluster](new-look/cluster.jpg)
 
 ### Models
 
@@ -116,59 +105,39 @@ In **Sensors**, press the heart to keep a sensor at the top of the list.
 
 ![Agents](new-look/agents.jpg)
 
-### Usage
+### Token usage
 
-Choose 24 hours, 7 days, 30 days, all, or **Custom** with a first and a last day. **Save as CSV** uses the same time.
+**Save as CSV** uses the same time and filter.
 
-![Usage](new-look/usage.jpg)
+![Token usage](new-look/usage.jpg)
 
 ### History
 
-Click any moment to see which model, agent and app were busy.
-
 ![History](new-look/history.jpg)
+
+### Investigate
+
+Pick a moment that looked odd. The page shows what was running then, which agent and model used it, and the log lines around it. Everything is also on other pages; here it is lined up for one moment.
+
+![Investigate](new-look/investigate.jpg)
 
 ### Alerts
 
 ![Alerts](new-look/alerts.jpg)
 
-### Storage
+### Disk
 
-**Show** opens a folder in your file manager. Hold **Delete** for one second. The folder goes to the Recycle Bin.
+Hold **Delete** for one second. The folder goes to the Recycle Bin.
 
-![Storage](new-look/storage.jpg)
+![Disk](new-look/disk.jpg)
 
-### Automation Hub
+### Drive
 
-Everything AI Pulse does is in one list: what runs all the time, what runs on a schedule and what you start yourself. Each row shows the last result, the last good run and the next run, with a button to run it again. A row turns red when a run failed or was missed. Jobs run while the new look is open, and a time that was missed is caught up once.
-
-![Automation Hub](new-look/automation.jpg)
-
-| Job | When | Starts on |
-|---|---|---|
-| Read the sensors | All the time | Yes, **Show all** lists every reader |
-| Check the alert rules | All the time | Yes |
-| Back up the history | Every day | Yes |
-| Copy backups to a second place | Every day | No, choose a folder first |
-| Test that a copy can be put back | Every month | Yes |
-| Clean up old readings and log lines | Every hour | Yes |
-| Clean up test answers and leftovers | Every week | No, press **Review** first |
-| Measure what AI Pulse itself uses | Every week | Yes |
-| Clean up old reports | Every week | No, press **Review** first |
-| Look for a new version | Every day | No |
-| Speed test, question test | When you press it | |
-| Put a copy back | When you press it, after the switch | |
-| Restart, reset | When you press it | |
-
-**Review** lists the files a clean-up would take now and touches nothing. The rule stays off until you approve it there.
-
-While the current AI Pulse runs, it does its own backup and clean-up. The new look shows those results and does not run them a second time. When they were missed, the row says so. Files that a clean-up removes wait seven days in a hold folder first.
-
-**In Command Center.** `AiPulse --mcp` lists the same jobs with their last good run, next run and missed runs, also while the new look is closed. A job can be started from there while the new look is open. Approving a clean-up and choosing a copy or a model stay on this page.
+![Google Drive](new-look/drive.jpg)
 
 ### Settings
 
-Choose no AI, a model on this computer, your own Anthropic, OpenAI or Gemini key, or AI Bridge. An AI is asked only when you press a button, unless you switch on the next option. You can also let it explain each new critical alert by itself; that is off until you switch it on. Keys go to the credential store of your system.
+Choose no AI, a model on this computer, your own Anthropic, OpenAI or Gemini key, or AI Bridge. An AI is asked only when you press a button, unless you let it explain critical alerts by itself. Keys go to the credential store of your system.
 
 ![Settings](new-look/settings.jpg)
 
@@ -180,15 +149,18 @@ Choose no AI, a model on this computer, your own Anthropic, OpenAI or Gemini key
 
 ```mermaid
 flowchart LR
-  A["Current AI Pulse<br/>collects, alerts, backs up"] -->|writes| D[("History<br/>pulse.db")]
-  D -->|reads only| N["New look<br/>127.0.0.1"]
-  N -->|own files| O[("Boards, reports,<br/>jobs, AI choice")]
-  N --> W["Window on this computer"]
-  N -.->|only when you press a button| AI["The AI you chose"]
-  classDef keep fill:#e2e8f0,stroke:#64748b,color:#0f172a
-  classDef neu fill:#fbe4e2,stroke:#d23f35,color:#4a1410
-  class A,D keep
-  class N,O,W neu
+  S["Sensors, Ollama,<br/>session files"] --> C["AI Pulse, or a Host Agent<br/>counts and collects"]
+  C --> D[("History<br/>pulse.db")]
+  D --> W["This interface<br/>127.0.0.1"]
+  W -->|Run now| C
+  CC["Command Center"] -->|lists and starts jobs| W
+  W -.->|only when you press a button| AI["The AI you chose"]
+  classDef base fill:#121c2b,stroke:#40d5ed,color:#e9effa
+  classDef ui fill:#443477,stroke:#7a62c9,color:#ffffff
+  classDef out fill:#18243a,stroke:#59dfae,color:#e9effa
+  class S,C,D base
+  class W ui
+  class CC,AI out
 ```
 
 ## Retake the pictures
@@ -202,7 +174,8 @@ node scripts/new-look-pictures.cjs 11462
 
 | You see | Do this |
 |---|---|
-| "Windows protected your PC" | The program is not signed yet. Check the SHA-256 of the ZIP against the published one before you choose to run it. |
-| No live readings | Open your current AI Pulse. The new look does not collect while it reads the history of another one. |
-| The window does not open | Open the address in `web.port` of the new look's folder: `http://127.0.0.1:<number>/`. |
-| A number differs | Mark it **Different** and note both values. |
+| "Windows protected your PC" | The program is not signed yet. Compare its SHA-256 with `SHA256SUMS` of the release before you choose to run it. |
+| The window does not open | Open the address in the file `web.port` of the data folder: `http://127.0.0.1:<number>/`. |
+| No CPU temperature | Press **Run now** beside **Keep the deep sensors on**. The result says what is missing. |
+| A counter says "Off in the settings" | Press **Turn on** beside it. |
+| "The hub is an older version" | Update the hub, then the Host Agents. |

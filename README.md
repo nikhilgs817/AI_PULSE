@@ -8,7 +8,7 @@ AI Pulse is a Windows and Ubuntu application for people running local AI. Pin it
 
 ## The interface
 
-![A GPU that is too hot, traced to its cause, then the Automation Hub](docs/new-look/see-why.gif)
+![Overview, an investigation, then counting tokens by hand from the Automation Hub](docs/new-look/see-why.gif)
 
 AI Pulse opens as a page of its own on your computer, in dark and light. The **Automation Hub** lists everything it does by itself, with a button to run each job now. To look around with invented data, start `AiPulse --demo`. [Guide to every page](docs/NEW-LOOK.md).
 
