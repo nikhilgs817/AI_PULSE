@@ -22,6 +22,10 @@ internal sealed partial class WebApi
         string S(string key)=>body.Str(key);string host=S("host");if(!data.Hosts.Any(h=>h.Id==host))host=data.DefaultHost;
         switch(action)
         {
+            case "window":
+                var size=S("state") switch{"compact"=>SmallWindow.Change.Compact,"size"=>SmallWindow.Change.Size,"full"=>SmallWindow.Change.Full,_=>throw new InvalidDataException("Choose compact, size or full.")};
+                int Pixels(string key)=>(int)Math.Clamp(body.Num(key),-8000,8000);
+                return new{own=await Task.Run(()=>SmallWindow.Apply(S("id"),size,Pixels("dx"),Pixels("dy")),ct)};
             case "ask":return await Ask(host,S("question"),ct);
             case "alert":
                 MustOwn();var change=body.Get("change").Deserialize<AlertingChange>(Web)??throw new InvalidDataException("Nothing to change");

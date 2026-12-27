@@ -73,7 +73,7 @@ Choose the time above the graphs, or press **Custom** for a start and an end of 
 
 ![The filter](new-look/filter.jpg)
 
-**Compact** opens a small window with the main readings and both limits of each service.
+**Compact** turns the AI Pulse window small, with the main readings and both limits of each service. It stays on top of other windows. The arrow button gives the window its old size and place back. In a browser tab it opens a small window instead.
 
 ![The small window](new-look/small-window.jpg)
 
