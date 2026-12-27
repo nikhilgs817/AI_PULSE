@@ -84,6 +84,7 @@ Choose the time above the graphs, or press **Custom** for a start and an end of 
 - **The table** shows what is left. The small text beside it says when the limit starts again: in how many hours, or on which day. Point at it for the exact time.
 - **The sliders button** opens the settings: from frosted to clear, light or dark text, wide or tall. Normally the text follows what is behind the glass.
 - **The arrows button** or Escape brings the dashboard back.
+- A problem gives it a red border and one line that says what is wrong.
 - Windows leaves a window with this glass effect out of screenshots and shared screens. The camera button turns the effect off and brings the window back into them. AI Pulse looks at the piece of the screen behind the window only to draw it. Nothing is stored or sent.
 
 The glass window needs Windows and the AI Pulse icon by the clock. Without them, Compact makes the AI Pulse window itself small, and in a browser tab it opens a small window:
