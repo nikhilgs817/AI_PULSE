@@ -20,6 +20,25 @@ internal static partial class SmallWindow
     internal static bool Allowed(string id) => Id().IsMatch(id);
     [GeneratedRegex("^[0-9a-f]{32}$")] private static partial Regex Id();
 
+    /// <summary>Puts the page's window away while the glass window stands in for it. False when it has no window of its own.</summary>
+    internal static bool Hide(string id)
+    {
+        if (!Allowed(id)) throw new InvalidDataException("This window is not known.");
+        if (!OperatingSystem.IsWindows()) return false;
+        var found = Find("AI Pulse " + id, 10);
+        if (found == IntPtr.Zero) return false;
+        hidden = found; ShowWindow(found, 6); return true;
+    }
+
+    /// <summary>Brings back the window that was put away. False when there is none, or when it was closed meanwhile.</summary>
+    internal static bool Return()
+    {
+        var window = hidden; hidden = IntPtr.Zero;
+        if (window == IntPtr.Zero || !IsWindow(window)) return false;
+        ShowWindow(window, 9); SetForegroundWindow(window); return true;
+    }
+    static IntPtr hidden;
+
     /// <summary>False when this page has no window of its own that can be changed, such as a tab in a browser.</summary>
     internal static bool Apply(string id, Change change, int dx, int dy)
     {
@@ -46,11 +65,11 @@ internal static partial class SmallWindow
         finally { if (before != 0) SetThreadDpiAwarenessContext(before); }
     }
 
-    static IntPtr Find(string title)
+    static IntPtr Find(string title, int most = 40)
     {
         IntPtr found = IntPtr.Zero;
         // The browser shows a new title a moment after the page sets it.
-        for (int tries = 0; tries < 40 && found == IntPtr.Zero; tries++)
+        for (int tries = 0; tries < most && found == IntPtr.Zero; tries++)
         {
             if (tries > 0) Thread.Sleep(50);
             EnumWindows((window, _) =>
@@ -126,6 +145,7 @@ internal static partial class SmallWindow
     [DllImport("user32.dll")] static extern bool IsWindow(IntPtr window);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int show);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Rect rect);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, nint after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] static extern bool GetWindowPlacement(IntPtr window, ref Placement place);

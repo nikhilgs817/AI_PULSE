@@ -73,7 +73,16 @@ Choose the time above the graphs, or press **Custom** for a start and an end of 
 
 ![The filter](new-look/filter.jpg)
 
-**Compact** turns the AI Pulse window small, with the main readings and both limits of each service. It stays on top of other windows. The arrow button gives the window its old size and place back. In a browser tab it opens a small window instead.
+**Compact** puts the dashboard away and shows a small glass window that stays on top of your work: the main readings, and for Claude, ChatGPT and Gemini what is left of the 5 hours and the week.
+
+![The glass window, and the same window while the mouse is on it](new-look/glass-window.png)
+
+- **Drag** it anywhere. It remembers its place.
+- **Point at it** for the controls: how see-through it is, blur on or off, wide or tall, light or dark, and the arrow back to the dashboard. Escape does the same as the arrow.
+- Only the background is see-through. With blur off you can read what is behind it.
+- A problem gives it a red border and one line that says what is wrong.
+
+The glass window needs Windows and the AI Pulse icon by the clock. Without them, Compact makes the AI Pulse window itself small, and in a browser tab it opens a small window:
 
 ![The small window](new-look/small-window.jpg)
 

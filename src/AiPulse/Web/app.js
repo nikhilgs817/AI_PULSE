@@ -104,7 +104,7 @@ async function doIt(name, body, done) {
 
 // ---------- the small window that stays on top ----------
 // In its own window AI Pulse turns that window small and back. In a browser tab it can't, so there it opens a small one beside the tab.
-let pip = null, own = '', naming = false; try { own = sessionStorage.getItem('aipulse-own') || ''; } catch {}
+let pip = null, own = '', naming = false, glass = false; try { own = sessionStorage.getItem('aipulse-own') || ''; } catch {}
 if (own) S.compact = S.alone = true;
 const keepOwn = v => { own = v; S.alone = !!v; try { v ? sessionStorage.setItem('aipulse-own', v) : sessionStorage.removeItem('aipulse-own'); } catch {} };
 const pause = ms => new Promise(r => setTimeout(r, ms));
@@ -121,10 +121,13 @@ async function snug() {
     try { await act('window', { id: own, state: 'size', dx, dy }); } catch { return; }
   }
 }
+document.addEventListener('visibilitychange', () => { if (glass && !document.hidden) { glass = false; act('window', { state: 'glass-off' }).catch(() => {}); } });
 function small() { if (!pip) return; const r = pip.document.body.firstElementChild; r.dataset.t = S.theme; swap(r, N?.v ? mini() : ''); }
 async function compact() {
   if (pip) return pip.close();
   if (S.compact) { const t = own; S.compact = false; keepOwn(''); if (t) await named(t, 'full'); return draw(true); }
+  // On Windows a glass window of AI Pulse itself takes over, and this window waits behind it.
+  try { const t = uid(), was = document.title; naming = true; document.title = 'AI Pulse ' + t; try { if ((await act('window', { id: t, state: 'glass', light: S.theme === 'light', host: one() })).glass) { glass = true; return; } } finally { naming = false; document.title = was; } } catch {}
   const alone = matchMedia('(display-mode: standalone)').matches;
   for (let i = 0; i < (alone ? 3 : 1); i++) { const t = uid(); if (await named(t, 'compact')) { S.compact = true; keepOwn(t); draw(true); return snug(); } }
   // In its own window it never opens a second one.

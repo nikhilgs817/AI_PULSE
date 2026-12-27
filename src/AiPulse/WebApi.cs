@@ -19,6 +19,7 @@ internal sealed class WebChoices
     public string? Adapter {get;set;}
     /// <summary>Stay by the clock when the window is closed. Nothing yet means yes when this app does the recording.</summary>
     public bool? Tray {get;set;}
+    public GlassChoice Glass {get;set;}=new();
     public JsonElement? Boards {get;set;}
     /// <summary>The Windows tasks on the hub. Nothing yet means they were never looked for.</summary>
     public List<string>? Tasks {get;set;}
