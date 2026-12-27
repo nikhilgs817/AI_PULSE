@@ -17,11 +17,25 @@ internal sealed partial class WebApi
     void MustOwn(){if(!Owner)throw new WebDataException(data.Locked!);}
     static object Said(string text)=>new{text};
 
+    /// <summary>Opens the dashboard again, for when its window was closed while the glass window was open.</summary>
+    internal Action? OpenDashboard;
+    /// <summary>Shows the glass window for one computer. It asks for the same readings as the pages.</summary>
+    internal void Glass(string host="")
+    {
+        if(host=="")host=data.DefaultHost;
+        async Task<JsonElement> Read(){LastRequest=J.Now;return JsonSerializer.SerializeToElement(await Task.Run(()=>Now(host,host,"","",stop.Token)),Web);}
+        Tray.ShowGlass(()=>new GlassWindow(Read,choices.Glass,Save,()=>{Tray.CloseGlass();if(!SmallWindow.Return())OpenDashboard?.Invoke();}));
+    }
+
     internal async Task<object> Do(string action,JsonElement body,CancellationToken ct)
     {
         string S(string key)=>body.Str(key);string host=S("host");if(!data.Hosts.Any(h=>h.Id==host))host=data.DefaultHost;
         switch(action)
         {
+            case "window" when S("state")=="glass":
+                if(!Tray.Ready)return new{own=false,glass=false};
+                choices.Glass.Light=body.Get("light").ValueKind==JsonValueKind.True;await Task.Run(()=>SmallWindow.Hide(S("id")),ct);Glass(host);return new{own=false,glass=true};
+            case "window" when S("state")=="glass-off":Tray.CloseGlass();return new{own=false,glass=false};
             case "window":
                 var size=S("state") switch{"compact"=>SmallWindow.Change.Compact,"size"=>SmallWindow.Change.Size,"full"=>SmallWindow.Change.Full,_=>throw new InvalidDataException("Choose compact, size or full.")};
                 int Pixels(string key)=>(int)Math.Clamp(body.Num(key),-8000,8000);

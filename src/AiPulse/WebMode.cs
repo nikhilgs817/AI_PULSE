@@ -97,7 +97,7 @@ internal static class WebMode
             }
             }
             // The icon by the clock needs the main thread, so the waiting moves to another one.
-            if(OperatingSystem.IsWindows()&&(window||args.Contains("--tray")))Tray.Run(Wait,()=>OpenWindow(url),()=>OpenWindow(url+"?small"),ended.Cancel);else Wait();
+            if(OperatingSystem.IsWindows()&&(window||args.Contains("--tray"))){api.OpenDashboard=()=>OpenWindow(url);Tray.Run(Wait,()=>OpenWindow(url),()=>api.Glass(),ended.Cancel);}else Wait();
             app.StopAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();app.DisposeAsync().AsTask().GetAwaiter().GetResult();
             return 0;
         }

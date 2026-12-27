@@ -10,7 +10,7 @@ namespace AiPulse;
 internal static class Tray
 {
     internal static bool Ready {get;private set;}
-    static Action? wait,open,small,quit;
+    static Action? wait,open,small,quit;static GlassWindow? glass;
     /// <summary>Shows the icon while <paramref name="work"/> runs on another thread. When there is no place for an icon, the work runs without one.</summary>
     internal static void Run(Action work,Action openWindow,Action smallWindow,Action quitApp)
     {
@@ -19,6 +19,13 @@ internal static class Tray
         catch(Exception e)when(!Ready){Paths.Log("web-tray",e);work();}
         finally{Ready=false;}
     }
+    /// <summary>Shows the glass window, or brings the one that is open to the front.</summary>
+    internal static void ShowGlass(Func<GlassWindow> make)=>Dispatcher.UIThread.Post(()=>
+    {
+        if(glass!=null){glass.Activate();return;}
+        try{glass=make();glass.Closed+=(_,_)=>glass=null;glass.Show();}catch(Exception e){glass=null;Paths.Log("glass",e);open?.Invoke();}
+    });
+    internal static void CloseGlass(){if(Ready)Dispatcher.UIThread.Post(()=>glass?.Close());}
     internal static NativeMenu Menu()
     {
         var menu=new NativeMenu();
@@ -27,6 +34,7 @@ internal static class Tray
     }
     sealed class Icon : Application
     {
+        public override void Initialize()=>Styles.Add(new Avalonia.Themes.Fluent.FluentTheme());
         public override void OnFrameworkInitializationCompleted()
         {
             var life=(IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!;
