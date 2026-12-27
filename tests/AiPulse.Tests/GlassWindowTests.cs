@@ -64,16 +64,16 @@ public sealed class GlassWindowTests
     public void TheClearEndReallyIsClear()
     {
         var clear = GlassLook.At(100, false); var frosted = GlassLook.At(0, false);
-        Assert.Equal(0, clear.Blur); Assert.InRange(clear.Tint, 0, .15); Assert.InRange(frosted.Tint, .7, .85); Assert.True(frosted.Blur > 15);
+        Assert.Equal(0, clear.Blur); Assert.InRange(clear.Tint, 0, .2); Assert.InRange(frosted.Tint, .7, .85); Assert.True(frosted.Blur > 15);
     }
 
     [Fact]
     public void TheMoveStartsAndEndsExactlyOnBothWindows()
     {
         var page = new Avalonia.Rect(0, 0, 2560, 1400); var small = new Avalonia.Rect(2000, 20, 460, 120);
-        Assert.Equal(page, GlassMove.Stage.Between(page, small, 0)); Assert.Equal(small, GlassMove.Stage.Between(page, small, 1));
+        Assert.Equal(page, GlassMove.Stage.Between(page, small, 0, false)); Assert.Equal(small, GlassMove.Stage.Between(page, small, 1, true));
         double before = page.Width;
-        for (double t = .05; t < 1; t += .05) { double now = GlassMove.Stage.Between(page, small, t).Width; Assert.InRange(now, small.Width, before); before = now; }
+        for (double t = .05; t < 1; t += .05) { double now = GlassMove.Stage.Between(page, small, t, false).Width; Assert.InRange(now, small.Width, before); before = now; }
     }
 
     [Theory]

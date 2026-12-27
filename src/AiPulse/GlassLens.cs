@@ -27,7 +27,7 @@ internal readonly record struct GlassLook(double Blur,double Tint,bool Light)
     internal static GlassLook At(int clear,bool light)
     {
         double fog=1-Math.Clamp(clear,0,100)/100d;
-        return new(18*Math.Pow(fog,1.4),(light?.10:.12)+(light?.68:.64)*Math.Pow(fog,1.15),light);
+        return new(18*Math.Pow(fog,1.4),(light?.18:.16)+(light?.62:.60)*Math.Pow(fog,1.15),light);
     }
     internal SKColor Colour=>Light?new(247,250,255):new(16,24,38);
 }
@@ -44,12 +44,12 @@ internal static class GlassLens
         half4 main(float2 p){
           float d=-box(p);float cover=clamp(d+.5,0.,1.);if(cover<=0.)return half4(0);
           float2 n=float2(box(p+float2(.5,0))-box(p-float2(.5,0)),box(p+float2(0,.5))-box(p-float2(0,.5)));n/=max(length(n),.001);
-          float t=clamp(1.-d/min(18.,min(size.x,size.y)*.3),0.,1.);float2 bend=-n*26.*(1.-sqrt(1.-t*t*.98));
+          float t=clamp(1.-d/min(18.,min(size.x,size.y)*.3),0.,1.);float2 bend=-n*22.*(1.-sqrt(1.-t*t*.98));
           float a=dot(n,float2(-.55,-.835));
           float edge=smoothstep(1.5,.3,abs(d-.7));float shine=edge*(.20+.65*pow(abs(a),2.))+.10*t*t*max(a,0.)+.05*t*t*max(-a,0.);
           float rim=smoothstep(3.2,1.2,d)*(1.-edge)*.12;
           if(picture<.5){float o=clamp(solid+shine,0.,1.);return half4(half3(min(tint*solid+shine,o)),half(o))*half(cover);}
-          float3 c=float3(behind.eval(p+bend*.9).r,behind.eval(p+bend).g,behind.eval(p+bend*1.1).b);
+          float3 c=float3(behind.eval(p+bend*.96).r,behind.eval(p+bend).g,behind.eval(p+bend*1.04).b);
           float grey=dot(c,float3(.2126,.7152,.0722));c=clamp(mix(float3(grey),c,1.35),0.,1.);
           c=mix(c,tint,solid);c=c*(1.-rim)+shine*(1.-c*.35);
           return half4(half3(clamp(c,0.,1.)),1)*half(cover);}

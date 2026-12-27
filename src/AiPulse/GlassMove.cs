@@ -28,11 +28,11 @@ internal sealed class GlassMove : Window
     readonly Stage stage;
     /// <summary>Pictures a second in the last movement.</summary>
     internal static double Rate{get;private set;}
-    GlassMove(PixelRect area,double scale,DashboardPicture page,PixelRect small,Bitmap words,GlassLook look)
+    GlassMove(PixelRect area,double scale,DashboardPicture page,PixelRect small,Bitmap words,GlassLook look,bool back)
     {
         Title="AI Pulse";WindowDecorations=WindowDecorations.None;CanResize=false;Topmost=true;ShowInTaskbar=false;ShowActivated=false;IsHitTestVisible=false;Focusable=false;
         Background=Brushes.Transparent;TransparencyLevelHint=[WindowTransparencyLevel.Transparent];WindowStartupLocation=WindowStartupLocation.Manual;
-        Position=area.Position;Width=area.Width/scale;Height=area.Height/scale;Content=stage=new(area,scale,page,small,words,look);
+        Position=area.Position;Width=area.Width/scale;Height=area.Height/scale;Content=stage=new(area,scale,page,small,words,look,back);
     }
 
     /// <summary>
@@ -42,7 +42,7 @@ internal sealed class GlassMove : Window
     internal static async Task Run(GlassWindow glass,DashboardPicture page,bool toSmall,Func<Task> ready,Func<Task> arrived)
     {
         var small=glass.Here;var look=glass.Now;double scale=glass.RenderScaling;
-        using var words=glass.Words();var move=new GlassMove(page.Place.Union(small),scale,page,small,words,look);
+        using var words=glass.Words();var move=new GlassMove(page.Place.Union(small),scale,page,small,words,look,!toSmall);
         try
         {
             move.stage.Set(toSmall?0:1,1);move.Show();move.Position=page.Place.Union(small).Position;
@@ -67,18 +67,20 @@ internal sealed class GlassMove : Window
         step(1);Rate=shown/clock.Elapsed.TotalSeconds;await Frames(2);
     }
 
-    internal sealed class Stage(PixelRect area,double scale,DashboardPicture page,PixelRect small,Bitmap words,GlassLook look) : Control
+    internal sealed class Stage(PixelRect area,double scale,DashboardPicture page,PixelRect small,Bitmap words,GlassLook look,bool back) : Control
     {
         double at;double solid=1;Backdrop? behind;
         internal void Set(double t,double opacity){at=t;solid=opacity;Opacity=opacity;InvalidateVisual();}
         internal void Behind(Backdrop? next){behind?.Drop();behind=next?.Keep();}
         Rect Of(PixelRect r)=>new((r.X-area.X)/scale,(r.Y-area.Y)/scale,r.Width/scale,r.Height/scale);
         static double Part(double t,double from,double to)=>Math.Clamp((t-from)/(to-from),0,1);
+        /// <summary>Quick at first and gentle at the end, in both directions.</summary>
+        static double Along(double t,bool back)=>t<=0?0:t>=1?1:back?1-Glide.Ease(1-t):Glide.Ease(t);
         /// <summary>Where the moving window is at one moment, from 0, the dashboard, to 1, the small window.</summary>
-        internal static Rect Between(Rect a,Rect b,double t){double e=t<=0?0:t>=1?1:Glide.Ease(t);return new(a.X+(b.X-a.X)*e,a.Y+(b.Y-a.Y)*e,a.Width+(b.Width-a.Width)*e,a.Height+(b.Height-a.Height)*e);}
+        internal static Rect Between(Rect a,Rect b,double t,bool back){double e=Along(t,back);return new(a.X+(b.X-a.X)*e,a.Y+(b.Y-a.Y)*e,a.Width+(b.Width-a.Width)*e,a.Height+(b.Height-a.Height)*e);}
         public override void Render(DrawingContext context)
         {
-            var now=Between(Of(page.Place),Of(small),at);double e=at<=0?0:at>=1?1:Glide.Ease(at),radius=8+(GlassWindow.Corner-8)*e,picture=1-Part(at,.12,.6),text=Part(at,.42,.85);
+            var now=Between(Of(page.Place),Of(small),at,back);double e=Along(at,back),radius=8+(GlassWindow.Corner-8)*e,picture=1-Part(at,.12,.6),text=Part(at,.42,.85);
             if(picture<1)context.Custom(new GlassDrawing(new(Bounds.Size),now,radius,look,behind,area.Position,scale));
             using(context.PushClip(new RoundedRect(now,at<=0?0:radius)))
             {
