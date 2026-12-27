@@ -26,6 +26,8 @@ internal sealed class GlassMove : Window
     static readonly SplineEasing Glide=new(.3,.75,.1,1);
     internal static readonly TimeSpan Length=TimeSpan.FromMilliseconds(480);
     readonly Stage stage;
+    /// <summary>Pictures a second in the last movement.</summary>
+    internal static double Rate{get;private set;}
     GlassMove(PixelRect area,double scale,DashboardPicture page,PixelRect small,Bitmap words,GlassLook look)
     {
         Title="AI Pulse";WindowDecorations=WindowDecorations.None;CanResize=false;Topmost=true;ShowInTaskbar=false;ShowActivated=false;IsHitTestVisible=false;Focusable=false;
@@ -61,8 +63,8 @@ internal sealed class GlassMove : Window
     async Task Play(TimeSpan length,Action<double> step)
     {
         var clock=System.Diagnostics.Stopwatch.StartNew();
-        while(clock.Elapsed<length){step(clock.Elapsed/length);await Frames(1);}
-        step(1);await Frames(2);
+        int shown=0;while(clock.Elapsed<length){shown++;step(clock.Elapsed/length);await Frames(1);}
+        step(1);Rate=shown/clock.Elapsed.TotalSeconds;await Frames(2);
     }
 
     internal sealed class Stage(PixelRect area,double scale,DashboardPicture page,PixelRect small,Bitmap words,GlassLook look) : Control

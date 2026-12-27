@@ -83,9 +83,9 @@ internal sealed class GlassWindow : Window
         Title="AI Pulse compact";WindowDecorations=WindowDecorations.None;CanResize=false;Topmost=true;ShowInTaskbar=false;ShowActivated=false;SizeToContent=SizeToContent.WidthAndHeight;
         Background=Brushes.Transparent;TransparencyLevelHint=[WindowTransparencyLevel.Transparent];FontFamily=new("Segoe UI Variable Text, Segoe UI, Inter, sans-serif");WindowStartupLocation=WindowStartupLocation.Manual;
         whole.Children.Add(pane);whole.Children.Add(face);Content=whole;Colours();Draw();
-        PointerPressed+=(_,e)=>{if(e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)BeginMoveDrag(e);};
+        PointerPressed+=(_,e)=>{if(e.GetCurrentPoint(this).Properties.IsLeftButtonPressed){held=true;BeginMoveDrag(e);}};
         KeyDown+=(_,e)=>{if(e.Key==Key.Escape){e.Handled=true;if(settings||list){settings=list=false;Draw();}else back();}};
-        SizeChanged+=(_,_)=>{Stay();Look();};PositionChanged+=(_,e)=>{if(!placed)return;choice.X=e.Point.X;choice.Y=e.Point.Y;Look();};
+        SizeChanged+=(_,_)=>{Stay();Look();};PositionChanged+=(_,e)=>{if(!placed)return;if(held&&!own){choice.X=e.Point.X;choice.Y=e.Point.Y;}Look();};
         Opened+=(_,_)=>{Place();See();timer.Start();_=Read();};Closed+=(_,_)=>{timer.Stop();behind?.Dispose();last?.Drop();last=null;keep();};timer.Tick+=(_,_)=>_=Read();
     }
 
@@ -102,19 +102,21 @@ internal sealed class GlassWindow : Window
     /// <summary>The window it takes over from. The first time it lands in the corner of that window, later where it was left.</summary>
     internal PixelRect? Near;
     internal PixelRect Here=>new(Position,PixelSize.FromSize(Bounds.Size,RenderScaling));
-    void Place()
-    {
-        var area=(Near is {} n?Screens.ScreenFromPoint(n.Center):Screens.ScreenFromWindow(this)??Screens.Primary)?.WorkingArea;
-        Position=choice is {X:int x,Y:int y}?new(x,y):(Near??area) is {} a?new(a.Right-(int)(Bounds.Width*RenderScaling)-20,a.Y+20):new(40,40);
-        placed=true;Stay();
-    }
-    /// <summary>Never outside the screen, also after a monitor was unplugged or the window grew.</summary>
+    void Place(){placed=true;Stay();}
+    /// <summary>
+    /// Puts the window where it was left, or in the corner, but never outside the screen, also after a monitor was unplugged.
+    /// It is worked out again at every size, so a list that opens near the edge moves the window only while it is open.
+    /// </summary>
     void Stay()
     {
-        if(!placed)return;var area=(Screens.ScreenFromPoint(Position)??Screens.ScreenFromWindow(this)??Screens.Primary)?.WorkingArea;if(area is not {} a)return;
-        int width=(int)Math.Ceiling(Bounds.Width*RenderScaling),height=(int)Math.Ceiling(Bounds.Height*RenderScaling);
-        var to=new PixelPoint(Math.Clamp(Position.X,a.X,Math.Max(a.X,a.Right-width)),Math.Clamp(Position.Y,a.Y,Math.Max(a.Y,a.Bottom-height)));if(to!=Position)Position=to;
+        if(!placed)return;var size=Here.Size;var home=(Near is {} n?Screens.ScreenFromPoint(n.Center):null)?.WorkingArea??Screens.Primary?.WorkingArea;
+        PixelPoint wish=choice is {X:int x,Y:int y}?new(x,y):(Near??home) is {} c?new(c.Right-size.Width-20,c.Y+20):new(40,40);
+        if((Screens.ScreenFromPoint(wish)?.WorkingArea??home) is {} a)wish=new(Math.Clamp(wish.X,a.X,Math.Max(a.X,a.Right-size.Width)),Math.Clamp(wish.Y,a.Y,Math.Max(a.Y,a.Bottom-size.Height)));
+        if(wish==Position)return;own=true;Position=wish;own=false;
     }
+    bool own,held;
+    /// <summary>Waits until the window has the size of its content.</summary>
+    internal async Task Settle(){UpdateLayout();for(int i=0;i<3;i++){var next=new TaskCompletionSource();RequestAnimationFrame(_=>next.TrySetResult());await Task.WhenAny(next.Task,Task.Delay(60));}Stay();}
 
     // ---------- the glass ----------
     internal GlassLook Now=>GlassLook.At(choice.See,light);

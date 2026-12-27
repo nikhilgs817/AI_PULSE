@@ -28,7 +28,7 @@ internal static async Task Go(){
  page.Show();page.Position=place.Position;await Task.Delay(500);var shot=DashboardPicture.Take(place)!;
  var film=new List<(double,SKBitmap)>();bool on=true;var clock=Stopwatch.StartNew();
  var th=new Thread(()=>{while(on){var t=clock.Elapsed.TotalMilliseconds;var b=ScreenBehind.Take(area);if(b!=null){var small=b.Resize(new SKImageInfo(1000,573),new SKSamplingOptions(SKFilterMode.Linear,SKMipmapMode.Linear));b.Dispose();lock(film)film.Add((t,small));}Thread.Sleep(8);}});th.Start();
- await Task.Delay(400);w=new GlassWindow(()=>Task.FromResult(j),new GlassChoice{X=area.X+980,Y=area.Y+90},()=>{},()=>{}){Near=place};w.Hidden(true);w.Show();await w.Read();await Task.Yield();
+ await Task.Delay(400);w=new GlassWindow(()=>Task.FromResult(j),new GlassChoice{X=area.X+980,Y=area.Y+90},()=>{},()=>{}){Near=place};w.Hidden(true);w.Show();await w.Read();await w.Settle();
  var t0=clock.Elapsed.TotalMilliseconds;double arrived=0;
  await GlassMove.Run(w,shot,true,async()=>{page.Hide();await Task.Delay(60);},()=>{w.Hidden(false);arrived=clock.Elapsed.TotalMilliseconds;return Task.CompletedTask;});
  Console.WriteLine($"small: start {t0:0} arrived {arrived:0} end {clock.Elapsed.TotalMilliseconds:0}");double rest=clock.Elapsed.TotalMilliseconds;await Task.Delay(900);using var words=Glass(w);
@@ -36,5 +36,7 @@ internal static async Task Go(){
  Console.WriteLine($"back: start {b0:0} end {clock.Elapsed.TotalMilliseconds:0}");await Task.Delay(400);on=false;th.Join();
  // the window at rest is not in pictures of the screen, so it is laid over them here
  int n=0;using var log=new StreamWriter(Path.Combine(o,"film.txt"));foreach(var (t,b) in film){if(t>arrived&&t<b0+40)using(var c=new SKCanvas(b))c.DrawImage(SKImage.FromBitmap(words),SKRect.Create((w.Position.X-area.X)*2/3f,(w.Position.Y-area.Y)*2/3f,words.Width*2/3f,words.Height*2/3f),new SKSamplingOptions(SKFilterMode.Linear,SKMipmapMode.Linear));Save(b,$"f{n:000}.jpg",88);log.WriteLine($"{n} {t:0}");n++;}
- Console.WriteLine($"{n} frames");
+ Console.WriteLine($"{n} frames, last part of the move {GlassMove.Rate:0} a second");
+ void Sheet(string name,double from,double to){var part=film.Where(x=>x.Item1>=from&&x.Item1<=to).Take(20).ToList();using var sheet=new SKBitmap(4*400,5*229);using(var c=new SKCanvas(sheet))for(int i=0;i<part.Count;i++)c.DrawImage(SKImage.FromBitmap(part[i].Item2),SKRect.Create(i%4*400,i/4*229,398,227),new SKSamplingOptions(SKFilterMode.Linear,SKMipmapMode.Linear));Save(sheet,name,85);}
+ Sheet("sheet-small.jpg",t0,arrived+260);Sheet("sheet-back.jpg",b0,b0+1200);
 }}

@@ -33,7 +33,7 @@ internal static class Tray
         {
             page?.Picture.Dispose();page=from;var next=glass=make();next.Near=from?.Place;next.Closed+=(_,_)=>glass=null;
             if(from==null||!Moves(next)){next.Show();await Leave();return;}
-            next.Hidden(true);next.Show();await next.Read();await Task.Yield();
+            next.Hidden(true);next.Show();await next.Read();await next.Settle();
             await GlassMove.Run(next,from,true,Leave,()=>{next.Hidden(false);return Task.CompletedTask;});
         }
         catch(Exception e){Paths.Log("glass",e);if(glass is {} left)left.Hidden(false);else open?.Invoke();}
