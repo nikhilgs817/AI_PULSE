@@ -34,6 +34,11 @@ internal static async Task Go(){
  Console.WriteLine($"small: start {t0:0} arrived {arrived:0} end {clock.Elapsed.TotalMilliseconds:0}");double rest=clock.Elapsed.TotalMilliseconds;await Task.Delay(900);using var words=Glass(w);
  double b0=clock.Elapsed.TotalMilliseconds;await GlassMove.Run(w,shot,false,()=>{w.Hidden(true);return Task.CompletedTask;},async()=>{page.Show();page.Position=place.Position;await Task.Delay(220);});
  Console.WriteLine($"back: start {b0:0} end {clock.Elapsed.TotalMilliseconds:0}");await Task.Delay(400);on=false;th.Join();
+ // the same move once more, picture by picture, for a film without gaps
+ {using var under=ScreenBehind.Take(area)!;page.Hide();await Task.Delay(300);using var free=ScreenBehind.Take(area)!;using var near=w.Words();var fog=GlassLens.Soften(free,area.Position,w.Now.Blur,1,0);int k=0;
+ foreach(var back in new[]{false,true}){var st=new GlassMove.Stage(area,1,shot,w.Here,near,w.Now,back);st.Behind(fog);st.Measure(new(1500,860));st.Arrange(new(0,0,1500,860));
+ void One(double at,double solid){st.Set(at,1);using var t=new RenderTargetBitmap(new PixelSize(1500,860),new(96,96));t.Render(st);using var m=new MemoryStream();t.Save(m);m.Position=0;using var top=SKBitmap.Decode(m);using var all=free.Copy();using(var c=new SKCanvas(all))c.DrawBitmap(top,0,0);Save(all,$"m{k++:000}.jpg",90);}
+ for(int i=0;i<15;i++)One(back?1:0,1);for(int i=1;i<=14;i++)One(back?1-i/15.0:i/15.0,1);for(int i=0;i<(back?10:25);i++)One(back?0:1,1);}}
  // the window at rest is not in pictures of the screen, so it is laid over them here
  int n=0;using var log=new StreamWriter(Path.Combine(o,"film.txt"));foreach(var (t,b) in film){if(t>arrived&&t<b0+40)using(var c=new SKCanvas(b))c.DrawImage(SKImage.FromBitmap(words),SKRect.Create((w.Position.X-area.X)*2/3f,(w.Position.Y-area.Y)*2/3f,words.Width*2/3f,words.Height*2/3f),new SKSamplingOptions(SKFilterMode.Linear,SKMipmapMode.Linear));Save(b,$"f{n:000}.jpg",88);log.WriteLine($"{n} {t:0}");n++;}
  Console.WriteLine($"{n} frames, last part of the move {GlassMove.Rate:0} a second");

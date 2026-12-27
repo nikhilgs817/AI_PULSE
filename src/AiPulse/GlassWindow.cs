@@ -86,7 +86,7 @@ internal sealed class GlassWindow : Window
         PointerPressed+=(_,e)=>{if(e.GetCurrentPoint(this).Properties.IsLeftButtonPressed){held=true;BeginMoveDrag(e);}};
         KeyDown+=(_,e)=>{if(e.Key==Key.Escape){e.Handled=true;if(settings||list){settings=list=false;Draw();}else back();}};
         SizeChanged+=(_,_)=>{Stay();Look();};PositionChanged+=(_,e)=>{if(!placed)return;if(held&&!own){choice.X=e.Point.X;choice.Y=e.Point.Y;}Look();};
-        Opened+=(_,_)=>{Place();See();timer.Start();_=Read();};Closed+=(_,_)=>{timer.Stop();behind?.Dispose();last?.Drop();last=null;keep();};timer.Tick+=(_,_)=>_=Read();
+        Opened+=(_,_)=>{if(rehearsing)return;Place();See();timer.Start();_=Read();};Closed+=(_,_)=>{timer.Stop();behind?.Dispose();last?.Drop();last=null;keep();};timer.Tick+=(_,_)=>_=Read();
     }
 
     internal bool Knows=>facts!=null;
@@ -115,7 +115,10 @@ internal sealed class GlassWindow : Window
         if((Screens.ScreenFromPoint(wish)?.WorkingArea??home) is {} a)wish=new(Math.Clamp(wish.X,a.X,Math.Max(a.X,a.Right-size.Width)),Math.Clamp(wish.Y,a.Y,Math.Max(a.Y,a.Bottom-size.Height)));
         if(wish==Position)return;own=true;Position=wish;own=false;
     }
-    bool own,held;
+    bool own,held,rehearsing;
+    /// <summary>Opens it once without anything to see, because the first time takes Windows a fifth of a second.</summary>
+    internal async Task Rehearse(){if(rehearsing)return;rehearsing=true;Hidden(true);await Read();Position=new(-32000,-32000);Show();await Settle();if(rehearsing){Hide();Hidden(false);}rehearsing=false;}
+    internal bool Rehearsing=>rehearsing;
     /// <summary>Waits until the window has the size of its content.</summary>
     internal async Task Settle(){UpdateLayout();for(int i=0;i<2;i++){var next=new TaskCompletionSource();RequestAnimationFrame(_=>next.TrySetResult());await Task.WhenAny(next.Task,Task.Delay(40));}Stay();}
 
