@@ -27,8 +27,8 @@ internal sealed partial class WebApi
         async Task Home(){if(await Task.Run(SmallWindow.Return))await Task.Delay(220);else OpenDashboard?.Invoke();}
         GlassWindow Make()=>new(Read,choices.Glass,Save,()=>Tray.GrowBack(Home));
         if(warm){Tray.WarmGlass(host,Make);return;}
-        var page=id!=""&&SmallWindow.Place(id) is {} p?DashboardPicture.Take(new(p.Left,p.Top,p.Width,p.Height)):null;
-        Tray.ShowGlass(host,Make,page,id==""?null:async()=>{if(await Task.Run(()=>SmallWindow.Hide(id)))await Task.Delay(35);});
+        GlassMove.T("asked");var page=id!=""&&SmallWindow.Place(id) is {} p?DashboardPicture.Take(new(p.Left,p.Top,p.Width,p.Height)):null;
+        GlassMove.T("picture");Tray.ShowGlass(host,Make,page,id==""?null:async()=>{if(await Task.Run(()=>SmallWindow.Hide(id)))await Task.Delay(35);});
     }
 
     internal async Task<object> Do(string action,JsonElement body,CancellationToken ct)
@@ -36,7 +36,7 @@ internal sealed partial class WebApi
         string S(string key)=>body.Str(key);string host=S("host");if(!data.Hosts.Any(h=>h.Id==host))host=data.DefaultHost;
         switch(action)
         {
-            case "window" when S("state")=="glass":
+            case "window" when S("state")=="glass":GlassMove.T("press");
                 if(!Tray.Ready)return new{own=false,glass=false};
                 if(!SmallWindow.Allowed(S("id")))throw new InvalidDataException("This window is not known.");await Task.Run(()=>Glass(host,S("id")),ct);return new{own=false,glass=true};
             case "window" when S("state")=="meet":
