@@ -50,7 +50,7 @@ internal static partial class SmallWindow
     {
         IntPtr found = IntPtr.Zero;
         // The browser shows a new title a moment after the page sets it.
-        for (int tries = 0; tries < 20 && found == IntPtr.Zero; tries++)
+        for (int tries = 0; tries < 40 && found == IntPtr.Zero; tries++)
         {
             if (tries > 0) Thread.Sleep(50);
             EnumWindows((window, _) =>

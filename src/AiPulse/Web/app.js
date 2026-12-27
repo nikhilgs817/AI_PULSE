@@ -63,7 +63,7 @@ function refocus(f, sel) { const e = f && id(f); if (e && e !== document.activeE
 function shell() {
   const alone = x => `<div class="shell"><main style="grid-column:1/-1;grid-row:1/-1"><div id="page">${x}</div></main></div>`;
   if (!N) return alone(S.lost || S.fault ? `<section class="card"><div class="empty"><h2>${S.lost ? 'AI Pulse is closed' : 'AI Pulse could not read your computer'}</h2><p>${esc(S.fault || 'Open it again from the folder where you unpacked it. This page comes back by itself.')}</p></div></section>` : skeleton());
-  if (S.compact && !pip) return `<div class="desk ${S.own ? 'own' : ''}">${mini()}</div>`;
+  if (S.compact && !pip) return `<div class="desk ${S.alone ? 'own' : ''}">${mini()}</div>`;
   if (!N.v) return alone(`<section class="card"><div class="empty"><h2>No computer yet</h2><p>${esc(N.note)}</p></div></section>`);
   const n = N.open.length, h = H(), hosts = [...(N.hosts.length > 1 ? [{ id: 'all', name: 'All computers' }] : []), ...N.hosts], cur = all() ? 'all' : one(), hosted = !['settings', 'automation'].includes(S.page), live = N.fresh && !S.lost;
   const note = S.lost ? `${dot('bad', 'AI Pulse is closed')}<span class="grow">These are the last readings, from ${clock(N.now)}. Open AI Pulse again and this page comes back.</span>` : hosted && !all() && !N.fresh ? `${dot(h.state === 'live' ? 'warn' : 'off', h.state === 'live' ? 'No new readings' : h.name + ' is off')}<span class="grow">${N.at ? `Last seen ${ago(N.at).toLowerCase()}. ` : ''}You see what was recorded before.${N.note ? ' ' + esc(N.note) : ''}</span>` : N.note ? `${dot('warn', 'Good to know')}<span class="grow">${esc(N.note)}</span>` : '';
@@ -104,13 +104,13 @@ async function doIt(name, body, done) {
 
 // ---------- the small window that stays on top ----------
 // In its own window AI Pulse turns that window small and back. In a browser tab it can't, so there it opens a small one beside the tab.
-let pip = null, own = ''; try { own = sessionStorage.getItem('aipulse-own') || ''; } catch {}
-if (own) S.compact = S.own = true;
-const keepOwn = v => { own = v; S.own = !!v; try { v ? sessionStorage.setItem('aipulse-own', v) : sessionStorage.removeItem('aipulse-own'); } catch {} };
+let pip = null, own = '', naming = false; try { own = sessionStorage.getItem('aipulse-own') || ''; } catch {}
+if (own) S.compact = S.alone = true;
+const keepOwn = v => { own = v; S.alone = !!v; try { v ? sessionStorage.setItem('aipulse-own', v) : sessionStorage.removeItem('aipulse-own'); } catch {} };
 const pause = ms => new Promise(r => setTimeout(r, ms));
 async function named(t, state) {
-  const was = document.title; document.title = 'AI Pulse ' + t;
-  try { return (await act('window', { id: t, state })).own; } catch { return false; } finally { document.title = was; }
+  const was = document.title; naming = true; document.title = 'AI Pulse ' + t;
+  try { return (await act('window', { id: t, state })).own; } catch { return false; } finally { naming = false; document.title = was; }
 }
 /** Makes the window as large as what is in it. The browser's own frame is unknown here, so it asks for the difference and looks again. */
 async function snug() {
@@ -125,8 +125,10 @@ function small() { if (!pip) return; const r = pip.document.body.firstElementChi
 async function compact() {
   if (pip) return pip.close();
   if (S.compact) { const t = own; S.compact = false; keepOwn(''); if (t) await named(t, 'full'); return draw(true); }
-  const t = uid(); if (await named(t, 'compact')) { S.compact = true; keepOwn(t); draw(true); return snug(); }
-  if (!window.documentPictureInPicture) { S.compact = true; return draw(true); }
+  const alone = matchMedia('(display-mode: standalone)').matches;
+  for (let i = 0; i < (alone ? 3 : 1); i++) { const t = uid(); if (await named(t, 'compact')) { S.compact = true; keepOwn(t); draw(true); return snug(); } }
+  // In its own window it never opens a second one.
+  if (alone || !window.documentPictureInPicture) { S.compact = true; return draw(true); }
   try {
     pip = await documentPictureInPicture.requestWindow({ width: S.mv ? 300 : 640, height: S.mv ? 560 : 300 }); const d = pip.document; d.title = 'AI Pulse'; d.body.className = 'pip';
     for (const f of ['app']) { const l = d.createElement('link'); l.rel = 'stylesheet'; l.href = location.origin + `/${f}.css`; d.head.append(l); }
@@ -314,7 +316,7 @@ async function tick() {
     const start = !N; N = n; S.fault = ''; lose(false); if (N.one && S.host !== 'all') S.host = N.one; if (S.host === 'all' && !ALLP.includes(S.page)) S.page = 'overview'; sample(N);
     for (const i of N.open || []) if (!toldOf.has(i.id)) { toldOf.add(i.id); if (!start) toast(`${i.rule} on ${i.host}`, () => A.why(i.start + ':' + i.hostId), 'See why'); }
     if (N.autoExplain) for (const i of N.open || []) if (i.severity === 'Critical' && i.evidenceReady && !i.explanation && !told2.has(i.id)) { told2.add(i.id); act('explain', { id: i.id, host: i.hostId }).catch(() => {}); }
-    document.title = (N.open?.length ? `(${N.open.length}) ` : '') + 'AI Pulse'; draw(start);
+    if (!naming) document.title = (N.open?.length ? `(${N.open.length}) ` : '') + 'AI Pulse'; draw(start);
   } catch (e) { e.closed ? lose(true) : S.fault = e.message; draw(); }
   clockwork = setTimeout(tick, document.hidden && !pip ? 15000 : 2000);
 }
