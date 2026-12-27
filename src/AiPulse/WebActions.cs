@@ -20,11 +20,15 @@ internal sealed partial class WebApi
     /// <summary>Opens the dashboard again, for when its window was closed while the glass window was open.</summary>
     internal Action? OpenDashboard;
     /// <summary>Shows the glass window for one computer. It asks for the same readings as the pages.</summary>
-    internal void Glass(string host="")
+    internal void Glass(string host="",string id="",bool warm=false)
     {
         if(host=="")host=data.DefaultHost;
         async Task<JsonElement> Read(){LastRequest=J.Now;return JsonSerializer.SerializeToElement(await Task.Run(()=>Now(host,host,"","",stop.Token)),Web);}
-        Tray.ShowGlass(()=>new GlassWindow(Read,choices.Glass,Save,()=>{Tray.CloseGlass();if(!SmallWindow.Return())OpenDashboard?.Invoke();}));
+        async Task Home(){if(await Task.Run(SmallWindow.Return))await Task.Delay(220);else OpenDashboard?.Invoke();}
+        GlassWindow Make()=>new(Read,choices.Glass,Save,()=>Tray.GrowBack(Home));
+        if(warm){Tray.WarmGlass(host,Make);return;}
+        var page=id!=""&&SmallWindow.Place(id) is {} p?DashboardPicture.Take(new(p.Left,p.Top,p.Width,p.Height)):null;
+        Tray.ShowGlass(host,Make,page,id==""?null:async()=>{if(await Task.Run(()=>SmallWindow.Hide(id)))await Task.Delay(35);});
     }
 
     internal async Task<object> Do(string action,JsonElement body,CancellationToken ct)
@@ -34,7 +38,10 @@ internal sealed partial class WebApi
         {
             case "window" when S("state")=="glass":
                 if(!Tray.Ready)return new{own=false,glass=false};
-                choices.Glass.Light=body.Get("light").ValueKind==JsonValueKind.True;await Task.Run(()=>SmallWindow.Hide(S("id")),ct);Glass(host);return new{own=false,glass=true};
+                if(!SmallWindow.Allowed(S("id")))throw new InvalidDataException("This window is not known.");await Task.Run(()=>Glass(host,S("id")),ct);return new{own=false,glass=true};
+            case "window" when S("state")=="meet":
+                if(Tray.Ready&&OperatingSystem.IsWindows())Glass(host,warm:true);
+                return new{own=Tray.Ready&&await Task.Run(()=>SmallWindow.Meet(S("id")),ct)};
             case "window" when S("state")=="glass-off":Tray.CloseGlass();return new{own=false,glass=false};
             case "window":
                 var size=S("state") switch{"compact"=>SmallWindow.Change.Compact,"size"=>SmallWindow.Change.Size,"full"=>SmallWindow.Change.Full,_=>throw new InvalidDataException("Choose compact, size or full.")};

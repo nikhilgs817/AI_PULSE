@@ -8,6 +8,8 @@ PawnIO is an optional, separately installed driver, not bundled in these install
 
 Official OpenTelemetry protocol definitions are included unmodified at a pinned revision under `src/AiPulse/Telemetry/Proto`, licensed under Apache-2.0. Their license is included under `docs/licenses/OpenTelemetry-Proto-LICENSE.txt`; C# wire types are generated during the build. Google.Protobuf uses BSD-3-Clause.
 
+The marks of Claude, OpenAI and Google Gemini in the compact window come from [Simple Icons](https://github.com/simple-icons/simple-icons) (CC0-1.0). They are trademarks of their owners and only name the service.
+
 The following inventory is generated from the resolved dependency lock file. Some entries are build-only or platform-specific and are not present in every installer.
 
 | Package | Version | Declared license | Source |
