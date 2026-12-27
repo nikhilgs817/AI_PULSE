@@ -15,11 +15,11 @@ internal static async Task Go(){
  var desk=new Window{Title="Glass test",WindowDecorations=WindowDecorations.None,ShowInTaskbar=false,Topmost=true,Content=new Desk(),WindowStartupLocation=WindowStartupLocation.Manual,Width=1500,Height=860};
  desk.Show();var all=desk.Screens.All.OrderByDescending(s=>s.WorkingArea.Width).First();var wa=all.WorkingArea;desk.Position=new(wa.X+(wa.Width-1500)/2,wa.Y+(wa.Height-860)/2);await Task.Delay(600);
  var area=new PixelRect(desk.Position,new PixelSize(1500,860));Console.WriteLine($"screen {wa} scale {all.Scaling}");
- var still=new[]{(0,false),(60,false),(100,false),(60,true),(100,true)};
+ var still=new[]{(0,false,false),(60,false,false),(100,false,false),(60,true,false),(100,true,false),(60,true,true)};
  GlassWindow? w=null;
- foreach(var (see,right) in still){var ch=new GlassChoice{See=see,X=area.X+(right?area.Width-500:60),Y=area.Y+60};w=new GlassWindow(()=>Task.FromResult(j),ch,()=>{},()=>{});w.Show();await Task.Delay(1100);
+ foreach(var (see,right,open) in still){var ch=new GlassChoice{See=see,X=area.X+(right?area.Width-500:60),Y=area.Y+60};w=new GlassWindow(()=>Task.FromResult(j),ch,()=>{},()=>{});w.Show();await Task.Delay(900);if(open)foreach(var part in new[]{"Show the loaded","How the glass"}){Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(w).OfType<Button>().First(b=>(Avalonia.Automation.AutomationProperties.GetName(b)??"").StartsWith(part)).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));await Task.Delay(200);}await Task.Delay(300);
   using var s=ScreenBehind.Take(area)!;using var g=Glass(w);using(var c=new SKCanvas(s))c.DrawBitmap(g,w.Position.X-area.X,w.Position.Y-area.Y);
-  using var cut=new SKBitmap(560,220);using(var c=new SKCanvas(cut))c.DrawBitmap(s,-(w.Position.X-area.X-49),-(w.Position.Y-area.Y-46));Save(cut,$"still-{see}-{(right?"dark":"light")}.png");Console.WriteLine($"{see} behind={w.Behind!=null} light={w.Behind?.Light:0.00} area {area} at {w.Position} size {w.Bounds.Size} here {w.Here} asked {ch.X},{ch.Y}");w.Close();await Task.Delay(150);}
+  using var cut=new SKBitmap(560,open?295:220);using(var c=new SKCanvas(cut))c.DrawBitmap(s,-(w.Position.X-area.X-49),-(w.Position.Y-area.Y-46));Save(cut,$"still-{see}-{(right?"dark":"light")}{(open?"-open":"")}.png");Console.WriteLine($"{see} behind={w.Behind!=null} light={w.Behind?.Light:0.00} area {area} at {w.Position} size {w.Bounds.Size} here {w.Here} asked {ch.X},{ch.Y}");w.Close();await Task.Delay(150);}
  // what one look costs
  var sw=Stopwatch.StartNew();for(int i=0;i<30;i++)using(ScreenBehind.Take(new(area.X,area.Y,560,220))!){}Console.WriteLine($"look {sw.Elapsed.TotalMilliseconds/30:0.0} ms");
  // the move, with a picture of the demo dashboard in the place of its window
