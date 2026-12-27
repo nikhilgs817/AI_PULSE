@@ -123,11 +123,14 @@ async function snug() {
 }
 document.addEventListener('visibilitychange', () => { if (glass && !document.hidden) { glass = false; act('window', { state: 'glass-off' }).catch(() => {}); } });
 function small() { if (!pip) return; const r = pip.document.body.firstElementChild; r.dataset.t = S.theme; swap(r, N?.v ? mini() : ''); }
+/** Shows AI Pulse once which window this page is in, so nothing changes in its title when it moves later. */
+let me = '', met = null;
+const meet = () => met ??= (async () => { me = uid(); if (!await named(me, 'meet')) met = null; })();
 async function compact() {
   if (pip) return pip.close();
   if (S.compact) { const t = own; S.compact = false; keepOwn(''); if (t) await named(t, 'full'); return draw(true); }
   // On Windows a glass window of AI Pulse itself takes over, and this window waits behind it.
-  try { const t = uid(), was = document.title; naming = true; document.title = 'AI Pulse ' + t; try { if ((await act('window', { id: t, state: 'glass', light: S.theme === 'light', host: one() })).glass) { glass = true; return; } } finally { naming = false; document.title = was; } } catch {}
+  try { await meet(); if ((await act('window', { id: me, state: 'glass', host: one() })).glass) { glass = true; return; } } catch {}
   const alone = matchMedia('(display-mode: standalone)').matches;
   for (let i = 0; i < (alone ? 3 : 1); i++) { const t = uid(); if (await named(t, 'compact')) { S.compact = true; keepOwn(t); draw(true); return snug(); } }
   // In its own window it never opens a second one.
@@ -328,4 +331,4 @@ let resized; addEventListener('resize', () => { clearTimeout(resized); resized =
 const route = () => { pressed = null; const h = location.hash.slice(1); if (P[h] && h !== S.page) N ? visit(h) : S.page = h; }; addEventListener('hashchange', route);
 setInterval(() => { const r = id('rect'); if (r) { const s = (Date.now() - r.dataset.from) / 1000 | 0; r.textContent = `${s / 60 | 0}:${String(s % 60).padStart(2, '0')}`; } }, 1000);
 if (location.search === '?small') S.compact = true;
-route(); draw(); tick();
+route(); draw(); tick(); if (matchMedia('(display-mode: standalone)').matches) setTimeout(meet, 1500);

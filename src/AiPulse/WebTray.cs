@@ -19,13 +19,41 @@ internal static class Tray
         catch(Exception e)when(!Ready){Paths.Log("web-tray",e);work();}
         finally{Ready=false;}
     }
-    /// <summary>Shows the glass window, or brings the one that is open to the front.</summary>
-    internal static void ShowGlass(Func<GlassWindow> make)=>Dispatcher.UIThread.Post(()=>
+    static DashboardPicture? page;static bool moving;
+    /// <summary>
+    /// Shows the glass window, or brings the one that is open to the front. When it takes over from the dashboard,
+    /// the dashboard shrinks into it: <paramref name="from"/> is its picture and <paramref name="away"/> puts the real one away.
+    /// </summary>
+    internal static void ShowGlass(Func<GlassWindow> make,DashboardPicture? from=null,Func<Task>? away=null)=>Dispatcher.UIThread.Post(async()=>
     {
-        if(glass!=null){glass.Activate();return;}
-        try{glass=make();glass.Closed+=(_,_)=>glass=null;glass.Show();}catch(Exception e){glass=null;Paths.Log("glass",e);open?.Invoke();}
+        async Task Leave(){if(away!=null){await away();away=null;}}
+        if(glass!=null||moving){glass?.Activate();await Leave();return;}
+        moving=true;
+        try
+        {
+            page?.Picture.Dispose();page=from;var next=glass=make();next.Near=from?.Place;next.Closed+=(_,_)=>glass=null;
+            if(from==null||!Moves(next)){next.Show();await Leave();return;}
+            next.Hidden(true);next.Show();await next.Read();await Task.Yield();
+            await GlassMove.Run(next,from,true,Leave,()=>{next.Hidden(false);return Task.CompletedTask;});
+        }
+        catch(Exception e){Paths.Log("glass",e);if(glass is {} left)left.Hidden(false);else open?.Invoke();}
+        finally{moving=false;}
     });
-    internal static void CloseGlass(){if(Ready)Dispatcher.UIThread.Post(()=>glass?.Close());}
+    /// <summary>Lets the small window grow back into the dashboard. <paramref name="home"/> brings the real one back.</summary>
+    internal static void GrowBack(Func<Task> home)=>Dispatcher.UIThread.Post(async()=>
+    {
+        if(glass is not {} now||moving)return;moving=true;
+        try
+        {
+            if(page is {} to&&Moves(now)){try{await GlassMove.Run(now,to,false,()=>{now.Hidden(true);return Task.CompletedTask;},home);now.Close();return;}catch(Exception e)when(e is InvalidOperationException or ArgumentException){Paths.Log("glass-move",e);}}
+            now.Close();await home();
+        }
+        catch(Exception e){Paths.Log("glass",e);now.Close();}
+        finally{moving=false;page?.Picture.Dispose();page=null;}
+    });
+    /// <summary>Not when Windows is set to show no animations, and not between screens of a different scale.</summary>
+    static bool Moves(GlassWindow window)=>SmallWindow.Animations&&window.Screens.All.Select(s=>s.Scaling).Distinct().Count()<=1;
+    internal static void CloseGlass(){if(Ready)Dispatcher.UIThread.Post(()=>{if(!moving)glass?.Close();});}
     internal static NativeMenu Menu()
     {
         var menu=new NativeMenu();
