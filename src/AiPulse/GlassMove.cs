@@ -23,7 +23,6 @@ internal sealed record DashboardPicture(Bitmap Picture,PixelRect Place)
 /// </summary>
 internal sealed class GlassMove : Window
 {
-    static readonly System.Diagnostics.Stopwatch trace=System.Diagnostics.Stopwatch.StartNew();internal static void T(string w){if(Environment.GetEnvironmentVariable("AIPULSE_TRACE") is {} f)File.AppendAllText(f,$"{trace.ElapsedMilliseconds} {w}\n");}
     static readonly SplineEasing Glide=new(.3,.75,.1,1);
     internal static readonly TimeSpan Length=TimeSpan.FromMilliseconds(480);
     readonly Stage stage;
@@ -42,18 +41,18 @@ internal sealed class GlassMove : Window
     /// </summary>
     internal static async Task Run(GlassWindow glass,DashboardPicture page,bool toSmall,Func<Task> ready,Func<Task> arrived)
     {
-        T("run");var small=glass.Here;var look=glass.Now;double scale=glass.RenderScaling;
+        var small=glass.Here;var look=glass.Now;double scale=glass.RenderScaling;
         using var words=glass.Words();var move=new GlassMove(page.Place.Union(small),scale,page,small,words,look,!toSmall);
         try
         {
             move.stage.Set(toSmall?0:1,1);move.Show();move.Position=page.Place.Union(small).Position;
-            T("shown");await move.Frames(2);T("frames");await ready();T("away");
+            await move.Frames(2);await ready();
             var area=page.Place.Union(small);Backdrop? behind=null;
             // It covers what it has to look at, so it steps out of the picture for that moment.
             if((glass.Behind!=null||toSmall)&&ScreenBehind.LeaveOut(move,true)){await move.Frames(2);behind=await Task.Run(()=>{using var taken=ScreenBehind.Take(area);return taken==null?null:GlassLens.Soften(taken,area.Position,look.Blur,scale,0);});ScreenBehind.LeaveOut(move,false);}
-            T("behind");move.stage.Behind(behind);behind?.Drop();
+            move.stage.Behind(behind);behind?.Drop();
             await move.Frames(1);await move.Play(Length,t=>move.stage.Set(toSmall?t:1-t,1));
-            T("played");await arrived();T("arrived");
+            await arrived();
             // The real window is there now, so the picture of it can fade.
             await move.Play(TimeSpan.FromMilliseconds(toSmall?90:160),t=>move.stage.Set(toSmall?1:0,1-t));
         }

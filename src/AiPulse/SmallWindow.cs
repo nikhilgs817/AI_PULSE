@@ -31,11 +31,12 @@ internal static partial class SmallWindow
         if (found == IntPtr.Zero) return false;
         pages[id] = found; return true;
     }
-    /// <summary>Where the page's window is on the screen, without the invisible edge Windows adds. Null when it has none.</summary>
+    /// <summary>Where the page's window is on the screen, without the invisible edge Windows adds.
+    /// Null when it has none or when another window is in front, because then its picture would show that one.</summary>
     internal static Rect? Place(string id)
     {
         if (!Allowed(id)) throw new InvalidDataException("This window is not known.");
-        if (!OperatingSystem.IsWindows() || !pages.TryGetValue(id, out var window) || !IsWindow(window)) return null;
+        if (!OperatingSystem.IsWindows() || !pages.TryGetValue(id, out var window) || !IsWindow(window) || GetForegroundWindow() != window) return null;
         var before = SetThreadDpiAwarenessContext(-4);
         try { return DwmGetWindowAttribute(window, 9, out var place, Marshal.SizeOf<Rect>()) == 0 && place.Width > 200 && place.Height > 200 ? place : null; }
         finally { if (before != 0) SetThreadDpiAwarenessContext(before); }
@@ -171,6 +172,7 @@ internal static partial class SmallWindow
     [DllImport("user32.dll")] static extern bool IsWindow(IntPtr window);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int show);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Rect rect);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, nint after, int x, int y, int width, int height, uint flags);
