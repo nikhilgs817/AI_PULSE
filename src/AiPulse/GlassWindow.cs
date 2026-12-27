@@ -15,7 +15,7 @@ namespace AiPulse;
 /// <summary>How the glass window was left: how see-through, blurred or not, its form, its colours and its place on the screen.</summary>
 internal sealed class GlassChoice
 {
-    public int Clear {get;set;}=45;
+    public int Clear {get;set;}=35;
     public bool Blur {get;set;}=true;
     public bool Tall {get;set;}
     public bool Light {get;set;}
