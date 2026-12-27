@@ -20,5 +20,5 @@
   <ItemGroup><EmbeddedResource Include="Web/**" LogicalName="web/%(Filename)%(Extension)"/><EmbeddedResource Include="Assets/pulse.png" LogicalName="web/pulse.png"/></ItemGroup>
   <ItemGroup><InternalsVisibleTo Include="AiPulse.Tests"/></ItemGroup>
   <ItemGroup><Protobuf Include="Telemetry/Proto/**/*.proto" ProtoRoot="Telemetry/Proto" GrpcServices="None" /></ItemGroup>
-  <ItemGroup><Content Include="GeminiExtension/**" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+  <ItemGroup><Content Include="GeminiExtension/**" CopyToOutputDirectory="PreserveNewest" /><Content Include="../../docs/telemetry/Enable-OllamaCapture.ps1" Link="Enable-OllamaCapture.ps1" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
 </Project>

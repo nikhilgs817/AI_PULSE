@@ -18,7 +18,7 @@ const CH = {
   power: { t: 'Power', u: 'W', lines: [['gpu.power', 'GPU', 'violet'], ['cpu.power', 'CPU package', 'cyan']] },
   clock: { t: 'GPU clock', u: 'MHz', lines: [['gpu.clock', 'GPU core clock', 'violet']] },
   fan: { t: 'GPU fan', u: 'RPM', lines: [['gpu.fan', 'GPU fan', 'cyan']] },
-  net: { t: 'Network', u: 'MiB/s', lines: [['network.rx', 'Download', 'cyan'], ['network.tx', 'Upload', 'orange']] },
+  net: { t: 'Network', u: 'MiB/s', get lines() { const n = N?.network?.id || 'network'; return [[n + '.rx', 'Download', 'cyan'], [n + '.tx', 'Upload', 'orange']]; } },
   gpu: { t: 'GPU utilization', u: '%', top: () => 100, lines: [['gpu.load', 'GPU', 'violet']] },
   gputemp: { t: 'GPU temperature', u: '°C', auto: 1, lines: [['gpu.temperature', 'GPU core', 'violet']] },
   cpu: { t: 'CPU utilization', u: '%', top: () => 100, lines: [['cpu.load', 'CPU utilization', 'cyan']] },
@@ -33,16 +33,16 @@ const CH = {
   cluster: { t: 'CPU of the whole cluster', u: 'cores', plain: 1, get: () => { const c = ask(clusterUrl(), 20), d = c.data; return d?.history ? { lines: [line('CPU used', 'cyan', d.history)], step: 60 } : c; } },
 };
 const sumOf = (L, t, k) => L.reduce((a, r) => r.at === t ? a + r[k] : a, 0);
-const usageUrl = () => `usage?host=${enc(S.host || one())}&period=${S.period}&source=${enc(S.src)}`, clusterUrl = () => `cluster?url=${enc(S.prom || '')}&sec=${S.range}`;
+const usageUrl = () => `usage?host=${enc(S.host || one())}&period=${S.period}&source=${enc(S.src)}${only()}`, clusterUrl = () => `cluster?url=${enc(S.prom || '')}&sec=${S.range}`;
 const line = (n, c, pts) => ({ n, c, pts: pts.filter(x => x[1] != null).map(x => [x[0], x[1], x[2] ?? x[1], x[3] ?? x[1]]) });
 const windowOf = k => { const own = S.own[k]; return { sec: own || S.range, end: S.until || Math.floor(nowS()), live: !S.until }; };
 const every = w => w.live ? w.sec > 86400 ? 120 : w.sec > 7200 ? 45 : 15 : 600;
 const where = w => `host=${enc(one())}&sec=${w.sec}&to=${S.until}`;
 const calls = d => d.calls;
-function fromWork(w, f) { const c = ask('work?' + where(w), every(w)), d = c.data; return d ? { lines: f(d), step: d.step, buckets: 1 } : c; }
+function fromWork(w, f) { const c = ask('work?' + where(w) + only(), every(w)), d = c.data; return d ? { lines: f(d), step: d.step, buckets: 1 } : c; }
 /** Tokens per bucket. The largest five get a colour, the rest is one line called Others. */
 function split(w, by) {
-  return fromWork(w, d => { const times = []; for (let t = d.first; t <= d.end; t += d.step) times.push(t); return stacks(d.tokens.filter(r => !S.model || r.model === S.model), by, times); });
+  return fromWork(w, d => { const times = []; for (let t = d.first; t <= d.end; t += d.step) times.push(t); return stacks(d.tokens, by, times); });
 }
 /** One line for each source or model, always in the same colour while the names stay the same. The smallest are added up. */
 function stacks(rows, by, times) {
@@ -78,7 +78,9 @@ const withU = (v, u) => v == null ? '–' : val(v, u) + (u === '%' ? '%' : u ===
 // ---------- the panel around a chart ----------
 const OWN = [[0, 'Page'], [900, '15 min'], [3600, '1 hour'], [21600, '6 hours'], [86400, '24 hours'], [604800, '7 days'], [2592000, '30 days']];
 const plotBox = (k, h) => `<div class="plot" data-own="1" data-plot="${esc(k)}" id="pl-${esc(k)}" ${h ? `style="--h:${h}px"` : ''}><canvas></canvas><canvas></canvas></div><div class="leg" data-own="1" data-leg="${esc(k)}" id="lg-${esc(k)}"></div>`;
-const panel = (k, w = 1, tools = '') => { const c = spec(k), own = S.own[k] || 0; return `<section class="card ch w${w}" id="cp-${esc(k)}"><div class="hd"><h3>${esc(c.t)}</h3><span class="grow"></span>${tools || `<select class="sel s" aria-label="Time of ${esc(c.t)}" data-own-range="${esc(k)}" id="ow-${esc(k)}">${OWN.map(([v, t]) => `<option value="${v}" ${own === v ? 'selected' : ''}>${v ? t : 'Page · ' + shortRange()}</option>`).join('')}</select><button class="ib" id="bg-${esc(k)}" ${go('big', k)} aria-label="Open ${esc(c.t)} large" title="Open large, with the numbers">${I.grow}</button>`}</div>${plotBox(k)}</section>`; };
+const panel = (k, w = 1, tools = '') => { const c = spec(k), own = S.own[k] || 0; return `<section class="card ch w${w}" id="cp-${esc(k)}"><div class="hd"><h3>${esc(c.t)}</h3><span class="grow"></span>${k === 'net' && N?.network?.list.length > 1 ? adapters() : ''}${tools || `<select class="sel s" aria-label="Time of ${esc(c.t)}" data-own-range="${esc(k)}" id="ow-${esc(k)}">${OWN.map(([v, t]) => `<option value="${v}" ${own === v ? 'selected' : ''}>${v ? t : 'Page · ' + shortRange()}</option>`).join('')}</select><button class="ib" id="bg-${esc(k)}" ${go('big', k)} aria-label="Open ${esc(c.t)} large" title="Open large, with the numbers">${I.grow}</button>`}</div>${plotBox(k)}</section>`; };
+/** Which adapter the network chart shows. Automatic is the Wi-Fi that is connected. */
+const adapters = () => { const n = N.network; return `<select class="sel s" id="nic" data-nic="1" aria-label="Network adapter">${[['auto', 'Active Wi-Fi'], ['all', 'All adapters'], ...n.list.map(x => [x.id, x.name + (x.connected ? '' : ' (not connected)')])].map(([v, t]) => `<option value="${esc(v)}" ${n.chosen === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`; };
 const shortRange = () => S.until ? 'own time' : OWN.find(r => r[0] === S.range)?.[1] || span(S.range);
 // ---------- drawing ----------
 const STEPS = [60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 345600, 604800, 864000, 1209600, 2592000];

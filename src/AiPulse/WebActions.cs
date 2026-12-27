@@ -49,7 +49,7 @@ internal sealed partial class WebApi
                 Save();return Said("Saved");
             case "restore":
             {
-                MustOwn();string? chosen=S("path").Trim() is {Length:>0} other?(Demo?throw new WebDataException("The demo only knows its own copies."):Path.IsPathFullyQualified(other)&&File.Exists(other)?other:throw new WebDataException("This file was not found. Enter the whole path, for example D:\\Backups\\pulse.db.")):Storage.BackupFiles(BackupFolder).Select(b=>b.File).FirstOrDefault(f=>Path.GetFileName(f)==S("file"));
+                MustOwn();if(data is HubSource)throw new WebDataException("The hub keeps the history of every computer. Put a copy back on the hub itself, the guide shows how.");string? chosen=S("path").Trim() is {Length:>0} other?(Demo?throw new WebDataException("The demo only knows its own copies."):Path.IsPathFullyQualified(other)&&File.Exists(other)?other:throw new WebDataException("This file was not found. Enter the whole path, for example D:\\Backups\\pulse.db.")):Storage.BackupFiles(BackupFolder).Select(b=>b.File).FirstOrDefault(f=>Path.GetFileName(f)==S("file"));
                 if(chosen==null)throw new WebDataException("This backup is no longer there.");
                 await Task.Run(()=>Storage.VerifyBackup(chosen),ct);
                 if(Demo){jobs.Record("restore",new(J.Now,true,"Checked. The demo keeps its own data",0));return Said("The backup was checked and is good. The demo keeps its own data.");}
@@ -75,7 +75,7 @@ internal sealed partial class WebApi
             case "export":
             {
                 var (since,until,_,_)=Period(S("period")=="" ?"30d":S("period"),data.Settings.RetentionDays);string file=Path.Combine(Exports,$"usage-{Slug(data.Name(host))}-{DateTime.Now:yyyyMMdd-HHmmss}.csv");
-                await Task.Run(()=>data.Read(host,s=>{s.ExportUsage(file,since,until);return 0;}),ct);return new{text="Saved",file=Path.GetFileName(file)};
+                await Task.Run(()=>data.Read(host,s=>{s.ExportUsage(file,since,until,S("model"),S("agent"));return 0;}),ct);return new{text="Saved",file=Path.GetFileName(file)};
             }
             case "save-report":
             {
@@ -100,7 +100,7 @@ internal sealed partial class WebApi
             case "mark":
             {
                 MustOwn();string kind=S("kind"),text=S("text").ReplaceLineEndings(" ").Trim();if(kind is not ("Deployment" or "Crash" or "Maintenance" or "Note")||text.Length is 0 or >160)throw new InvalidDataException("Write a few words, up to 160 letters.");
-                data.Read(host,s=>{s.RecordOperation(new(J.Now,kind+" · "+text),false);return 0;});return Said("Marked");
+                data.Write(host,s=>{s.RecordOperation(new(J.Now,kind+" · "+text),false);return 0;});return Said("Marked");
             }
             case "sensors":MustOwn();if(data.Sensors is not {} sensors||!OperatingSystem.IsWindows())throw new WebDataException("Deep sensors are for Windows. Linux gives these readings by itself.");sensors.Enable();return Said("Windows asks for your permission");
             case "drive-connect":MustOwn();await disk.Connect(OpenPage,ct);return Said("Google Drive is connected");
@@ -118,6 +118,16 @@ internal sealed partial class WebApi
                 FleetFiles.Write(file,new HostAgentConfig{Name=name,PairingCode=ticket.Code,Connection=new(){Url=hub.Connection.Url,CertificateSha256=hub.Connection.CertificateSha256,NetworkType=hub.Connection.NetworkType}});
                 return new{text="The pairing file is ready",file=Path.GetFileName(file)};
             }
+            case "adapter":
+                if(S("id") is not ("auto" or "all") and var nic&&!NetworkMetrics.From(data.View(host).Snapshot.Readings).Any(n=>n.Id==nic))throw new WebDataException("This adapter is no longer there.");
+                choices.Adapter=S("id");Save();return Said("Saved");
+            case "tray":choices.Tray=body.Get("on").ValueKind==JsonValueKind.True;Save();return Said("Saved");
+            case "model-pull":return PullModel(S("model"));
+            case "model-pull-stop":pulling?.Cancel();return Said("Stopped");
+            case "capture-repair":return Said(await Repair(ct));
+            case "drive-client":return SaveDriveClient(S("id"),S("secret"));
+            case "restart":_=Task.Delay(400,CancellationToken.None).ContinueWith(_=>Restart());return Said("Restarting");
+            case "hub-create":case "hub-use":case "hub-connect":case "hub-alone":case "agent-install":case "service-remove":return await Fleet(action,body,ct);
             case "claude-connect":MustOwn();if(!Demo)ClaudeStatusLineSetup.Connect(ClaudeStatusLineSetup.SettingsPath(),Environment.ProcessPath!,true);return Said("Connected to Claude Code");
             case "stop":_=Task.Delay(300,CancellationToken.None).ContinueWith(_=>StopRequested?.Invoke());return Said("Closed");
             default:throw new InvalidDataException("Unknown action");
@@ -254,7 +264,14 @@ internal sealed partial class WebApi
             var view=data.View(data.DefaultHost);return new(view.Snapshot.SampledAt,view.Fresh,view.Fresh?"Working":"No new readings to check",0);
         }});
         list.AddRange(Collectors());
-        if(Owner)
+        bool hub=data is HubSource;
+        if(Owner&&hub)
+        {
+            var client=data.Hub!;
+            list.Add(new("backup",safe,"Back up the history","The hub copies the history of every computer by itself each day. This makes a copy now as well.",new("day",0,120),async ct=>{try{var done=await HubBackups.Run(client,ct);return $"Worked, {done.Hosts.Count} computer{(done.Hosts.Count==1?"":"s")}";}catch(InvalidDataException e){throw new WebDataException(e.Message);}catch(HttpRequestException){throw new WebDataException("The hub didn't answer.");}}){OnByDefault=true});
+            list.Add(new("hub-clean",tidy,"Clean up old readings and log lines","The hub does this for every computer, by the times in its settings.",new("hour"),Nothing){RunBy=()=>data.View(data.DefaultHost) is {Fresh:true} v?new(v.Snapshot.SampledAt,true,"The hub is working",0):null});
+        }
+        else if(Owner)
         {
             list.Add(new("backup",safe,"Back up the history",$"Checks each copy. Keeps {s.BackupPolicy.DailyCopies} daily and {s.BackupPolicy.WeeklyCopies} weekly.",new("day",0,120),ct=>Task.Run(()=>
             {
@@ -274,20 +291,28 @@ internal sealed partial class WebApi
             list.Add(new("old-clean",tidy,"Clean up old readings and log lines",$"Done by your current AI Pulse every hour while it is open. Details after 7 days, summaries after {s.RetentionDays} days, log lines after {s.LogRetentionDays} days.",new("hour"),Nothing){RunBy=Cleaned,Late=3*3600});
             if(data.Mode=="hub"&&s.HubCopyFolder is {Length:>0})list.Add(new("hub-copy",safe,"Copy the hub's backups to a second folder","Done by your current AI Pulse while it is open.",new("day",0,0),Nothing){Late=26*3600,RunBy=()=>data.Settings.HubCopyError is {Length:>0} error?new(0,false,error,0):DateTimeOffset.TryParse(data.Settings.LastHubCopy,out var at)?new(at.ToUnixTimeSeconds(),true,"Worked",0):null});
         }
+        if(Owner&&!hub)list.Add(new("shrink",hand,"Shrink old copies","Packs copies from older versions, compares each with the original, and only then removes the original. Newer copies are packed already.",never,ct=>Task.Run(()=>
+        {
+            var (before,after,converted)=data.Read(data.DefaultHost,x=>x.OptimizeStoredBackups(BackupFolder,data.Settings.BackupPolicy));
+            return converted==0?"Nothing to shrink":$"Worked, {converted} cop{(converted==1?"y":"ies")}, {DiskScanner.Bytes(Math.Max(0,before-after))} smaller";
+        },ct)){Hold=true,Button="Shrink"});
         list.Add(new("second",safe,"Copy backups to a second place","Protects you if the first drive fails. Set the folder below.",new("day",0,180),ct=>Task.Run(()=>
         {
             if(choices.CopyFolder=="")throw new WebDataException("Choose a folder for the second copy first.");
             if(Path.GetPathRoot(choices.CopyFolder) is {Length:>0} drive&&!Directory.Exists(drive))throw new WebDataException($"{drive} is not connected");
+            if(Owner&&hub){Directory.CreateDirectory(choices.CopyFolder);int copied=HubBackups.Copy(data.Hub!,choices.CopyFolder,ct).GetAwaiter().GetResult();return copied==0?"Already there":$"Worked, {copied} new cop{(copied==1?"y":"ies")}";}
             var newest=Storage.BackupFiles(BackupFolder).FirstOrDefault()??throw new WebDataException("There is no backup to copy yet.");Directory.CreateDirectory(choices.CopyFolder);
             string to=Path.Combine(choices.CopyFolder,Path.GetFileName(newest.File));if(File.Exists(to)&&File.Exists(to+".sha256"))return "Already there";
             File.Copy(newest.File,to+".part",true);File.Move(to+".part",to,true);File.Copy(newest.File+".sha256",to+".sha256",true);Storage.VerifyBackup(to);Storage.PruneBackups(choices.CopyFolder,data.Settings.BackupPolicy);return "Worked, "+DiskScanner.Bytes(newest.Bytes);
         },ct)));
         list.Add(new("restore-test",safe,"Test that a copy can be put back","Opens the newest copy in a separate folder and reads it. Your history is not touched.",new("month",0,240),ct=>Task.Run<string>(()=>
         {
-            var newest=Storage.BackupFiles(BackupFolder).FirstOrDefault();
+            // With a hub, the copies in the second folder are the ones this computer can open.
+            List<BackupEntry> Copies()=>Owner&&hub?!Directory.Exists(choices.CopyFolder)?[]:Directory.EnumerateDirectories(choices.CopyFolder).SelectMany(Storage.BackupFiles).OrderByDescending(b=>b.At).ToList():Storage.BackupFiles(BackupFolder);
+            var newest=Copies().FirstOrDefault();
             // On the first start both jobs are due at once, and the backup needs a moment.
-            for(int wait=0;newest==null&&Owner&&wait<120&&!ct.WaitHandle.WaitOne(1000);wait++)newest=Storage.BackupFiles(BackupFolder).FirstOrDefault();
-            if(newest==null)throw new WebDataException("There is no copy to test yet. Make an extra copy first.");
+            for(int wait=0;newest==null&&Owner&&!hub&&wait<120&&!ct.WaitHandle.WaitOne(1000);wait++)newest=Copies().FirstOrDefault();
+            if(newest==null)throw new WebDataException(Owner&&hub?"Set a folder for the second copy first. The test opens the newest copy there.":"There is no copy to test yet. Make an extra copy first.");
             string test=Path.Combine(Paths.Root,"restore-test");if(Directory.Exists(test))Directory.Delete(test,true);Directory.CreateDirectory(test);
             try
             {
@@ -401,6 +426,8 @@ internal sealed partial class WebApi
             case "backupDailyCopies":s.BackupDailyCopies=Math.Clamp(p.Value.GetInt32(),1,14);break;
             case "backupWeeklyCopies":s.BackupWeeklyCopies=Math.Clamp(p.Value.GetInt32(),0,12);break;
             case "backupBudgetMiB":s.BackupBudgetMiB=Math.Clamp(p.Value.GetInt32(),64,1_000_000);s.BackupBudgetMiB=s.BackupPolicy.BudgetMiB;break;
+            case "usageRoots":s.UsageRoots=Folders(p.Value.GetString()??"");break;
+            case "backupFolder":if(!Demo)s.BackupDirectory=BackupPlace(p.Value.GetString()??"");break;
             case "requestSensorsAtLaunch":s.RequestSensorsAtLaunch=p.Value.GetBoolean();break;
             case "explainCriticalIncidents":s.ExplainCriticalIncidents=p.Value.GetBoolean();break;
             default:throw new InvalidDataException("Unknown setting");

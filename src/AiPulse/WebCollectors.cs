@@ -31,7 +31,7 @@ internal sealed partial class WebApi
         yield return Count("tokens-claude","Count Claude Code tokens","From its session files on this computer, every few seconds. Prompts and answers are not kept.",900,"Claude Code");
         yield return Count("tokens-codex","Count Codex tokens","From its session files on this computer, every few seconds.",900,"Codex");
         yield return Count("tokens-antigravity","Count Antigravity tokens",Owner?"From the conversations it saves on this computer. Only counts, models and times are read.":"From the conversations it saves on this computer. It starts once this version does the collecting.",900,AntigravityUsage.Source);
-        yield return Count("tokens-ollama","Count Ollama tokens","Requests that go through the relay or the gateway. Requests that go around them can't be counted.",900,"Persistent Ollama capture","Ollama gateway","Ollama");
+        yield return Count("tokens-ollama","Count Ollama tokens","Requests that go through the relay or the gateway. Requests that go around them can't be counted.",900,"Persistent Ollama capture","Ollama gateway","Ollama") with{Check=CanRepair,Button="Repair",Work=Repair};
         yield return Count("tokens-tools","Receive counts from other tools","Tools that send OpenTelemetry to AI Pulse report their own tokens.",0,"OTLP receiver");
         foreach(var feed in quotas.Feeds())
             yield return new(feed.Id,Collecting,feed.Name,feed.About,never,_=>quotas.Check(feed.Id)){Always=true,Check=true,Button="Read now",Late=feed.Late,RunBy=()=>quotas.Feeds().First(f=>f.Id==feed.Id) is var f&&f.At==0&&!f.Ok?null:new(f.At,f.Ok,f.Text,0)};

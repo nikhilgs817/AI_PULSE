@@ -62,12 +62,17 @@ internal static class WebMode
             using var ended=new CancellationTokenSource();
             app.Lifetime.ApplicationStopping.Register(ended.Cancel);api.StopRequested+=()=>ended.Cancel();
             var shown=window&&!args.Contains("--after")?OpenWindow(url):null; // after a restart the window is still there
-            // With a window of its own the program ends soon after the last page is closed. Without one it runs until it is stopped.
+            void Wait()
+            {
+            // With a window of its own the program ends soon after the last page is closed, unless it stays by the clock. Without one it runs until it is stopped.
             while(!ended.IsCancellationRequested)
             {
                 ended.Token.WaitHandle.WaitOne(5000);
-                if(window&&J.Now-api.LastRequest>(shown==null?600:shown.HasExited?30:8*3600))break;
+                if(window&&!(Tray.Ready&&api.TrayOn)&&J.Now-api.LastRequest>(shown==null?600:shown.HasExited?30:8*3600))break;
             }
+            }
+            // The icon by the clock needs the main thread, so the waiting moves to another one.
+            if(OperatingSystem.IsWindows()&&(window||args.Contains("--tray")))Tray.Run(Wait,()=>OpenWindow(url),()=>OpenWindow(url+"?small"),ended.Cancel);else Wait();
             app.StopAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();app.DisposeAsync().AsTask().GetAwaiter().GetResult();
             return 0;
         }
@@ -110,7 +115,7 @@ internal static class WebMode
         {
             var bytes=Asset(file);app.MapGet(path,()=>Results.Bytes(bytes,type));
         }
-        app.MapGet("/health",()=>Results.Json(new{app="ai-pulse",version=Version,mode=api.Mode},Json));
+        app.MapGet("/health",()=>Results.Json(new{app="ai-pulse",version=Version,mode=api.Mode,tray=Tray.Ready},Json));
         app.MapGet("/api/{page}",async(string page,HttpContext context)=>Results.Json(await api.Get(page,context.Request.Query,context.RequestAborted),Json));
         app.MapPost("/api/do/{action}",async(string action,HttpContext context)=>
         {

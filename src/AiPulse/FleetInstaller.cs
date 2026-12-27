@@ -14,6 +14,20 @@ public static class FleetInstaller
             var info=new ProcessStartInfo("systemctl"){UseShellExecute=false,RedirectStandardOutput=true,CreateNoWindow=true,ArgumentList={"is-active","aipulse-"+role}};using var process=Process.Start(info)!;string result=process.StandardOutput.ReadToEnd().Trim();process.WaitForExit(2000);return result;
         }catch{return "Not installed / unavailable";}
     }
+    /// <summary>Starts the program again with administrator rights to install or remove a service. The system asks the person first.</summary>
+    internal static void Request(string role,string folder,bool remove=false)
+    {
+        var info=new ProcessStartInfo(Environment.ProcessPath!){UseShellExecute=true};
+        if(OperatingSystem.IsWindows())info.Verb="runas";
+        else{info=new ProcessStartInfo("pkexec"){UseShellExecute=false};info.ArgumentList.Add(Environment.ProcessPath!);}
+        foreach(var arg in new[]{remove?"--remove-fleet":"--install-fleet",role,"--source-config",folder,"--data-dir",Path.Combine(folder,"install-log")})info.ArgumentList.Add(arg);
+        if(!remove&&role=="agent"&&File.Exists(UsageRelay.ConfigFile))
+        {
+            info.ArgumentList.Add("--relay-config");
+            info.ArgumentList.Add(UsageRelay.ConfigFile);
+        }
+        Process.Start(info);
+    }
     public static void Remove(string role)
     {
         if(role is not ("hub" or "agent"))throw new ArgumentException("Choose hub or agent");

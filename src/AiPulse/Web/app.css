@@ -211,3 +211,10 @@ button.fig{transition:border-color .14s}button.fig:hover{border-color:var(--sel-
 @container app (max-width:760px){.shell,.shell.thin{height:100%}.pills>button{flex:none}.tb{flex:1 1 100%}.tb .pills{order:9;flex:1 1 100%}}
 @container app (max-width:760px){.nav1 li{flex:none}}
 .snug .t{font-size:12px}.snug .t th,.snug .t td{padding-left:3px;padding-right:3px}.snug .t td:first-child,.snug .t th:first-child{padding-left:13px}.snug .t td:last-child,.snug .t th:last-child{padding-right:11px}.snug .cb{min-width:44px}
+
+.chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-bottom:10px;font-size:12px;color:var(--muted)}.chips .btn{display:inline-flex;align-items:center;gap:5px;max-width:100%;border-color:var(--sel-line);background:var(--sel);color:var(--sel-ink)}.chips .btn svg{width:9px;height:9px;flex:none}
+.flt{display:inline-flex;align-items:center;gap:6px}.flt svg{width:13px;height:13px}.flt[aria-pressed=true]{border-color:var(--sel-line);background:var(--sel);color:var(--sel-ink)}
+.logv .pc{font-style:normal;color:var(--cyan)}.sheet h3{margin:6px 0 0}.sheet .filepick{width:max-content;max-width:100%;position:relative}.sheet .filepick input{position:absolute;inset:0;opacity:0;cursor:pointer}
+@container app (max-width:760px){.flt span{display:none}}
+#nic{width:auto;max-width:118px}ol.why[style] li{padding-left:4px}
+@container app (max-width:760px){header .prob,header .flt,header .search{flex:none}header .sel{min-width:0;flex:0 1 112px}.logo{flex:0 1 auto;min-width:0;height:18px}}

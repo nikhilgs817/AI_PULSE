@@ -84,7 +84,8 @@ internal sealed class DemoSource : WebSource
             new("cpu.temperature","CPU package",m.Cpu,"°C",38+cpu*.42,"Demo"),new("cpu.power","CPU package power",m.Cpu,"W",22+cpu*1.1,"Demo"),new("gpu.power","GPU power",m.Gpu,"W",28+gpu*(m.Id=="workstation"?3.6:.6),"Demo"),new("gpu.clock","GPU core clock",m.Gpu,"MHz",gpu>30?2610:480,"Demo"),new("gpu.fan","GPU fan",m.Gpu,"RPM",temp<50?0:700+temp*14,"Demo"),
             new("gpu.local","GPU local allocation",m.Gpu,"GiB",Math.Min(m.Vram,vram),"Demo"),new("gpu.local.total","GPU local capacity",m.Gpu,"GiB",m.Vram,"Demo"),new("gpu.shared","GPU shared allocation",m.Gpu,"GiB",.4+n*.1,"Demo"),new("gpu.shared.total","GPU shared capacity",m.Gpu,"GiB",m.Ram/2,"Demo"),
             new("ram.used","Physical memory used","System","GiB",ram,"Demo"),new("ram.total","Usable physical memory","System","GiB",m.Ram-.4,"Demo"),new("ram.available","Available memory","System","GiB",m.Ram-.4-ram,"Demo"),new("ram.load","Memory load","System","%",ram/(m.Ram-.4)*100,"Demo"),
-            new("network.rx","Download","Network","MiB/s",.4+n*2.2,"Demo"),new("network.tx","Upload","Network","MiB/s",.1+n*.3,"Demo"),
+            new("network.rx","Download","Network","MiB/s",.45+n*2.2+Smooth(t*.6+70,3)*.5,"Demo"),new("network.tx","Upload","Network","MiB/s",.12+n*.3+Smooth(t*.6+90,5)*.1,"Demo"),
+            new("nic.lan.up","Link connected","Ethernet","",0,"Demo"),new("nic.lan.wireless","Wi-Fi interface","Ethernet","",0,"Demo"),new("nic.usb.up","Link connected","Wi-Fi 2 (USB)","",1,"Demo"),new("nic.usb.wireless","Wi-Fi interface","Wi-Fi 2 (USB)","",m.Platform=="Windows"?1:0,"Demo"),new("nic.usb.speed","Link capacity","Wi-Fi 2 (USB)","Mbps",433,"Demo"),new("nic.usb.rx","Download","Wi-Fi 2 (USB)","MiB/s",.05+Smooth(t*.6+70,3)*.5,"Demo"),new("nic.usb.tx","Upload","Wi-Fi 2 (USB)","MiB/s",.02+Smooth(t*.6+90,5)*.1,"Demo"),
             new("nic.demo.up","Link connected","Wi-Fi","",1,"Demo"),new("nic.demo.wireless","Wi-Fi interface","Wi-Fi","",m.Id=="workstation"?1:0,"Demo"),new("nic.demo.speed","Link capacity","Wi-Fi","Mbps",1201,"Demo"),new("nic.demo.rx","Download","Wi-Fi","MiB/s",.4+n*2.2,"Demo"),new("nic.demo.tx","Upload","Wi-Fi","MiB/s",.1+n*.3,"Demo")
         ];
         foreach(var (drive,size,used) in m.Platform=="Windows"?new[]{("C:\\",1860.0,744.0),("D:\\",1820.0,123.0)}:[("/",930.0,212.0)])
@@ -154,7 +155,11 @@ internal sealed class DemoSource : WebSource
     {
         // One reading a minute for six hours, then one every two minutes for the rest of the day.
         for(long t=-1440;t<0;t+=t<-360?2:1)Sample(m,t);
-        if(m.Id!="workstation"){Seed(db,"Ollama",m.Id=="mini-server"?Small:Coder,"digest-writer",m,60_000,14);return;}
+        if(m.Id!="workstation"){Seed(db,"Ollama",m.Id=="mini-server"?Small:Coder,"digest-writer",m,60_000,14);
+            void Line(double minute,string level,string source,string text)=>db.PutLog(new((long)((origin+minute*60)*1000),level,source,text));
+            if(m.Id=="mini-server"){Line(-21,"INFO","Ollama","Request finished, 4,120 tokens in 9 s");Line(-31,"WARN","Ollama","Only 1.2 GiB of GPU memory left");Line(-262,"ERROR","Ollama","Error: connection closed by the client");Line(-410,"INFO","AI Pulse","Agent sent 1,440 readings");}
+            else{Line(-125,"WARN","System","The network link went down");Line(-126,"INFO","Ollama","Request finished, 2,050 tokens in 6 s");Line(-381,"ERROR","Ollama","Error: model needs more memory than is free");}
+            return;}
         Seed(db,"Claude Code","claude-sonnet-5-5","planner",m,1_840_000,60);Seed(db,"Claude Code","claude-haiku-5-5","docs-writer",m,120_000,20);Seed(db,"Codex","gpt-5.2-codex","reviewer",m,920_000,34);Seed(db,"Ollama",Coder,"planner",m,610_000,26);Seed(db,"Antigravity","gemini-3-pro","ui-tester",m,430_000,22);
         long now=origin;
         db.Session("planner","Claude Code","claude-sonnet-5-5","Working",now);db.Session("reviewer","Codex","gpt-5.2-codex","Working",now-60);db.Session("docs-writer","Claude Code","claude-haiku-5-5","Idle",now-48*60);

@@ -124,10 +124,10 @@ public sealed partial class MainWindow
         return null;
     }
 
-    static string? CaptureScript() =>
+    internal static string? CaptureScript() =>
         new[] { Path.Combine(AppContext.BaseDirectory, "Enable-OllamaCapture.ps1"), Path.Combine(AppContext.BaseDirectory, "docs", "telemetry", "Enable-OllamaCapture.ps1") }.FirstOrDefault(File.Exists);
 
-    static string RunCaptureRepair()
+    internal static string RunCaptureRepair()
     {
         string? script = CaptureScript();
         string? app = Environment.ProcessPath;

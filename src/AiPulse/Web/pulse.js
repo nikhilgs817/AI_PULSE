@@ -7,7 +7,7 @@ const load = (k, d) => { try { return localStorage.getItem('aipulse-' + k) ?? d;
 
 const S = {
   page: 'overview', host: load('host', ''), range: +load('range', 3600) || 3600, theme: load('theme', 'dark'), thin: load('thin', '') === '1', until: 0, find: false, loved: new Set(JSON.parse(load('loved', '[]'))), beat: '',
-  own: {}, off: new Set(), cur: null, drag: null, lit: null, back: null, big: '', compare: false, by: 'source', edit2: null, ag: 'now', days: '1', mt: 'speed', sto: '', path: [], period: load('period', '24h'), src: '', board: null, edit: false, focus: null, q: '', logs: '', model: '', agent: '', at: null,
+  own: {}, off: new Set(), cur: null, drag: null, lit: null, back: null, big: '', compare: false, by: 'source', edit2: null, ag: 'now', days: '1', mt: 'speed', sto: '', path: [], period: load('period', '24h'), src: '', board: null, edit: false, focus: null, q: '', logs: '', logsOn: '', model: '', agent: '', lab: '', at: null,
   menu: null, sheet: null, toast: null, compact: false, mv: load('tall', '') === '1', mo: false, sched: null, chat: [], asking: false, f: {}, pick: [], keep: {}, lost: false,
 };
 let N = null; // the newest answer to "what is true right now"
@@ -50,7 +50,7 @@ const until = t => { const s = t - nowS(); return s <= 0 ? 'now' : s < 86400 ? '
 const ln = (d, b = 20) => `<svg viewBox="0 0 ${b} ${b}" fill="none" stroke="currentColor" stroke-width="${b / 13}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`, p = d => ln(`<path d="${d}"/>`);
 const I = {
   overview: p('M2 2H8V8H2ZM12 2H18V8H12ZM2 12H8V18H2ZM12 12H18V18H12Z'), hardware: p('M5 5H15V15H5ZM8 1V5M12 1V5M8 15V19M12 15V19M1 8H5M1 12H5M15 8H19M15 12H19'), models: p('M10 1L19 6L10 11L1 6ZM1 10L10 15L19 10M1 14L10 19L19 14'), agents: p('M4 6H16V16H4ZM10 2V6M7 10H8M12 10H13M7 13H13M1 9V13M19 9V13'), usage: p('M10 1L18 5V15L10 19L2 15V5ZM6 7H14M10 7V14'), history: p('M3 6A8 8 0 1 1 2 12M3 1V6H8M10 5V10L14 12'), alerts: p('M10 2L19 18H1ZM10 7V12M10 14.500V15'), disk: p('M2 4H18V16H2ZM2 11H18M13 13.500H15'), automation: p('M16.500 7A7 7 0 0 0 4 5.500M3.500 13A7 7 0 0 0 16 14.500M4 2V6H8M16 18V14H12M8.500 7.500L12.500 10L8.500 12.500Z'), settings: ln('<path d="M3 6h8M15 6h2M3 14h2M9 14h8"/><circle cx="13" cy="6" r="2"/><circle cx="7" cy="14" r="2"/>'), dashboards: p('M2 3H18V17H2ZM2 7.500H18M8 7.500V17'), sensors: p('M1 10H5L7.500 4L12 16L14.500 10H19'), cluster: p('M7 2H13V7H7ZM1.500 13H7.500V18H1.500ZM12.500 13H18.500V18H12.500ZM10 7V10M4.500 13V10H15.500V13'), investigate: ln('<circle cx="8.500" cy="8.500" r="6"/><path d="M13 13L18 18M4.500 9H6.500L8 6L9.500 11L10.500 9H12.500"/>'), drive: p('M5.500 16A4 4 0 0 1 5 8A5.500 5.500 0 0 1 15.500 7.500A4.300 4.300 0 0 1 15 16Z'), compare: p('M10 2V18M7 5H2V15H7M13 5H18V15H13'),
-  lens: ln('<circle cx="8.500" cy="8.500" r="5.500"/><path d="M12.500 12.500L17.500 17.500"/>'), sun: ln('<circle cx="10" cy="10" r="3.500"/><path d="M10 1.500v2M10 16.500v2M1.500 10h2M16.500 10h2M4 4l1.400 1.400M14.600 14.600L16 16M4 16l1.400-1.400M14.600 5.400L16 4"/>'), moon: p('M17 11.500A7.500 7.500 0 1 1 8.500 3a6 6 0 0 0 8.500 8.500Z'), ask: p('M2 3H18V14H10L5 18V14H2ZM6 7H14M6 10H11'), small: p('M2 4H18V16H2ZM10 10H18'), down: p('M4 7L10 13L16 7'), x: p('M5 5L15 15M15 5L5 15'), left: p('M12 4L6 10L12 16'), right: p('M8 4L14 10L8 16'), wide: p('M2 10H18M5 6L1.500 10L5 14M15 6L18.500 10L15 14'), fold: p('M2 3H18V17H2ZM7 3V17M14 7.500L11.500 10L14 12.500'), tick: ln('<path d="M5 12.500l4.500 4.500L19 7.500"/>', 24), grow: p('M11 3H17V9M17 3L10 10M9 17H3V11'), turn: p('M6 2H14V18H6Z'), rot: p('M2 6H18V14H2Z'),
+  funnel: p('M2 3H18L12 10.500V17L8 15V10.500Z'), lens: ln('<circle cx="8.500" cy="8.500" r="5.500"/><path d="M12.500 12.500L17.500 17.500"/>'), sun: ln('<circle cx="10" cy="10" r="3.500"/><path d="M10 1.500v2M10 16.500v2M1.500 10h2M16.500 10h2M4 4l1.400 1.400M14.600 14.600L16 16M4 16l1.400-1.400M14.600 5.400L16 4"/>'), moon: p('M17 11.500A7.500 7.500 0 1 1 8.500 3a6 6 0 0 0 8.500 8.500Z'), ask: p('M2 3H18V14H10L5 18V14H2ZM6 7H14M6 10H11'), small: p('M2 4H18V16H2ZM10 10H18'), down: p('M4 7L10 13L16 7'), x: p('M5 5L15 15M15 5L5 15'), left: p('M12 4L6 10L12 16'), right: p('M8 4L14 10L8 16'), wide: p('M2 10H18M5 6L1.500 10L5 14M15 6L18.500 10L15 14'), fold: p('M2 3H18V17H2ZM7 3V17M14 7.500L11.500 10L14 12.500'), tick: ln('<path d="M5 12.500l4.500 4.500L19 7.500"/>', 24), grow: p('M11 3H17V9M17 3L10 10M9 17H3V11'), turn: p('M6 2H14V18H6Z'), rot: p('M2 6H18V14H2Z'),
 };
 const heart = on => `<span class="beat ${on ? 'on' : ''}" aria-hidden="true"><svg viewBox="0 0 48 48"><path pathLength="100" d="M8 24h7.500l5-13 7 26 5-13H40"/><path class="t" pathLength="100" d="M8 24h7.500l5-13 7 26 5-13H40"/></svg></span>`;
 const EQ = '<span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>';
@@ -99,8 +99,10 @@ const quiet = () => (N?.quiet || []).length > 0;
 /** Where the timeline ends: now, or the end of a time the person chose. */
 const endS = () => S.until || nowS();
 const RANGES = [[900, '15 min'], [3600, '1 hour'], [21600, '6 hours'], [86400, '24 hours'], [604800, '7 days'], [2592000, '30 days']];
+/** The model and agent every page is limited to. */
+const only = () => `&model=${enc(S.model)}&agent=${enc(S.agent)}`;
 /** Which model was loaded when, and the busy spells of the chosen time. */
-const lanes = () => { const W = ['history', 'investigate'].includes(S.page); return ask(`lanes?host=${enc(one())}&sec=${S.range}&to=${S.until}&model=${enc(W ? S.model : '')}&agent=${enc(W ? S.agent : '')}`, S.until ? 600 : S.range > 86400 ? 120 : 30); };
+const lanes = () => ask(`lanes?host=${enc(one())}&sec=${S.range}&to=${S.until}${only()}`, S.until ? 600 : S.range > 86400 ? 120 : 30);
 /** Busy spells: spikes of several readings at the same time are one spell. */
 function spells() {
   const out = [], order = { 'gpu.load': 0, 'gpu.temperature': 1, 'cpu.load': 2 };
