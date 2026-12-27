@@ -25,6 +25,8 @@ internal abstract class WebSource : IDisposable
     internal virtual bool IsLocal(string host)=>host==DefaultHost;
     internal abstract WebView View(string host);
     internal abstract T Read<T>(string host,Func<Storage,T> work);
+    /// <summary>For the few things a person writes into the history, such as a mark.</summary>
+    internal virtual T Write<T>(string host,Func<Storage,T> work)=>Read(host,work);
     /// <summary>Why settings, rules and backups of the source cannot be changed here. Null when they can.</summary>
     internal virtual string? Locked=>null;
     internal virtual string Note=>"";
@@ -34,13 +36,22 @@ internal abstract class WebSource : IDisposable
     /// <summary>The computers in one place, when the readings come from a hub.</summary>
     internal virtual HttpClient? Hub=>null;
     internal virtual SensorBridge? Sensors=>null;
+    /// <summary>The jobs of AgentJobs that can be started from here now. Null when this source never can.</summary>
+    internal virtual IReadOnlyList<string>? Startable=>null;
+    internal virtual Task<string> RunJob(string job,CancellationToken ct)=>throw new WebDataException("This one runs by itself.");
     internal abstract void Start();
     /// <summary>The rules and incidents. Null when this source cannot say.</summary>
     internal abstract Task<AlertingView?> Alerting(CancellationToken ct);
     internal virtual Task<string> ChangeAlerting(AlertingChange change,CancellationToken ct)=>throw new InvalidOperationException(Locked);
     internal virtual Task<Investigation> Investigate(string host,InvestigationQuery query,CancellationToken ct)=>Task.Run(()=>Read(host,s=>s.Investigate(query,ct)),ct);
     internal virtual Task<List<HostLog>> Logs(string host,LogQuery query,CancellationToken ct)=>
-        Task.Run(()=>Read(host,s=>s.SearchLogs(query,ct)).Select(e=>new HostLog(host,Name(host),e)).ToList(),ct);
+        Task.Run(()=>Found(host,query,ct),ct);
+    /// <summary>The newest lines of one computer or, with all, of every computer that can be read.</summary>
+    protected List<HostLog> Found(string host,LogQuery query,CancellationToken ct)=>(host=="all"?Hosts.Select(h=>h.Id):[host]).SelectMany(id=>
+    {
+        try{return Read(id,s=>s.SearchLogs(query,ct)).Select(e=>new HostLog(id,Name(id),e));}
+        catch(WebDataException)when(host=="all"){return [];}
+    }).OrderByDescending(l=>l.Entry.TimeMs).Take(query.Limit).ToList();
     internal virtual Task<List<HostSpan>> Trace(string host,string trace,CancellationToken ct)=>
         Task.Run(()=>Read(host,s=>s.TraceSpans(trace,ct)).Select(s=>new HostSpan(host,Name(host),s)).ToList(),ct);
     internal virtual Task<ImmutableArray<ChartSeries>> Series(string host,long start,long end,MetricHistoryLine[] lines,CancellationToken ct)=>
@@ -69,6 +80,8 @@ internal abstract class WebSource : IDisposable
             if(settings is {FleetDashboard:true,FleetConnectionFile:{} file}&&Peek<FleetConnection>(file) is {} connection)return new HubSource(sourceRoot,settings,connection);
             if(File.Exists(Path.Combine(sourceRoot,"data","pulse.db")))return new AttachedSource(sourceRoot,settings??new());
         }
+        var mine=Paths.Load();
+        if(mine is {FleetDashboard:true,FleetConnectionFile:{} own}&&Peek<FleetConnection>(own) is {} saved)return new HubSource(Paths.Root,mine,saved,owner:true);
         return new OwnSource();
     }
 }
@@ -196,6 +209,9 @@ internal sealed class AttachedSource : WebSource
 /// </summary>
 internal sealed class HubSource : WebSource
 {
+    /// <summary>Set when this app looks after the connection itself. It then keeps the copy of each computer's history up to date.</summary>
+    readonly FleetDashboard? sync;
+    long turnAt;
     readonly string cache;
     readonly AppSettings settings;
     readonly HttpClient client;
@@ -206,11 +222,11 @@ internal sealed class HubSource : WebSource
     Task? loop;
     List<HostSummary> hosts=[];
     long contact;
-    internal HubSource(string root,AppSettings settings,FleetConnection connection)
+    internal HubSource(string root,AppSettings settings,FleetConnection connection,bool owner=false)
     {
         this.settings=settings;this.connection=connection;client=FleetFiles.Client(connection);client.Timeout=TimeSpan.FromSeconds(20);
         cache=Path.Combine(root,"fleet-cache",J.Hash(connection.Url)[..16]);hosts=Peek<List<HostSummary>>(Path.Combine(cache,"hosts.json"))??[];
-        probe=new(()=>settings,models:false);
+        probe=new(()=>settings,models:false);if(owner)sync=new(connection){SelectedHost=settings.SelectedHostId??""};
     }
     internal override string Mode=>"hub";
     internal override AppSettings Settings=>settings;
@@ -218,7 +234,7 @@ internal sealed class HubSource : WebSource
     internal HttpClient Client=>client;
     internal override HttpClient Hub=>client;
     internal FleetConnection Connection=>connection;
-    internal override string? Locked=>"This works after the switch. Until then your current AI Pulse and its hub keep their own settings, rules and backups.";
+    internal override string? Locked=>sync!=null?null:"This works after the switch. Until then your current AI Pulse and its hub keep their own settings, rules and backups.";
     internal override string Note=>Connected?"":"The hub isn't answering. These are the last readings this computer kept.";
     internal override string DefaultHost=>Hosts.FirstOrDefault(h=>h.Id==settings.SelectedHostId)?.Id??Hosts.FirstOrDefault(h=>IsLocal(h.Id))?.Id??Hosts.FirstOrDefault()?.Id??"";
     internal override bool IsLocal(string host)=>string.Equals(Name(host),Environment.MachineName,StringComparison.OrdinalIgnoreCase);
@@ -227,13 +243,14 @@ internal sealed class HubSource : WebSource
     internal override GpuThrottle? Throttle=>probe.Throttle;
     internal override void Start()
     {
-        probe.Start();
+        probe.Start();sync?.Start();
         loop=Task.Run(async()=>
         {
             while(!stop.IsCancellationRequested)
             {
                 try
                 {
+                    NextHost();
                     hosts=await client.GetFromJsonAsync<List<HostSummary>>("/fleet/v1/hosts",stop.Token)??[];contact=J.Now;
                     await Parallel.ForEachAsync(hosts.Where(h=>h.Status!="Revoked"),new ParallelOptions{MaxDegreeOfParallelism=4,CancellationToken=stop.Token},async(h,ct)=>
                     {
@@ -249,11 +266,44 @@ internal sealed class HubSource : WebSource
             }
         });
     }
+    /// <summary>The history of one computer is copied at a time. The next one follows when this one is complete, or after five minutes.</summary>
+    void NextHost()
+    {
+        if(sync==null)return;long now=J.Now;var ids=sync.Hosts.Where(h=>h.Status!="Revoked").Select(h=>h.Id).ToList();if(ids.Count==0)return;
+        int at=ids.IndexOf(sync.SelectedHost);if(at>=0&&now-turnAt<(sync.CatchingUp?300:6))return;
+        sync.SelectedHost=ids[(at+1)%ids.Count];turnAt=now;
+    }
+    internal override T Write<T>(string host,Func<Storage,T> work)=>sync==null?throw new WebDataException(Locked!):work(sync.HostStore(Checked(host)));
+    internal override async Task<string> ChangeAlerting(AlertingChange change,CancellationToken ct)
+    {
+        if(sync==null)throw new InvalidOperationException(Locked);
+        try{return(await sync.ChangeAlerting(change,ct)).Message;}catch(HttpRequestException){throw new WebDataException("The hub didn't answer. Nothing was changed.");}
+    }
+    internal override IReadOnlyList<string>? Startable=>sync==null?null:states.TryGetValue(DefaultHost,out var s)?s.Data.Jobs:[];
+    internal override async Task<string> RunJob(string job,CancellationToken ct)
+    {
+        string host=DefaultHost,name=Name(host);AgentTask task;
+        try
+        {
+            using var sent=await client.PostAsJsonAsync("/fleet/v1/run/"+Checked(host),new AgentTaskAsk(job),ct);
+            if(!sent.IsSuccessStatusCode)throw new WebDataException(sent.StatusCode==System.Net.HttpStatusCode.NotFound?"The hub is an older version. Update it, then try again.":$"{name} can't do this now.");
+            task=await sent.Content.ReadFromJsonAsync<AgentTask>(ct)??throw new WebDataException("The hub gave no answer.");
+        }
+        catch(HttpRequestException){throw new WebDataException("The hub didn't answer.");}
+        for(long from=J.Now;J.Now-from<600;)
+        {
+            await Task.Delay(1000,ct);
+            if(!states.TryGetValue(host,out var state))continue;
+            if(state.Data.Done.FirstOrDefault(d=>d.Id==task.Id) is {} done)return done.Ok?done.Text:throw new WebDataException(done.Text);
+            if(!state.Live&&J.Now-from>60)throw new WebDataException($"{name} stopped answering. It does this once it is back.");
+        }
+        return $"Started on {name}, and still running after 10 minutes";
+    }
     string Checked(string id)=>Guid.TryParseExact(id,"N",out _)?id:throw new InvalidDataException("Unknown computer");
     internal override T Read<T>(string host,Func<Storage,T> work)
     {
         string file=Path.Combine(cache,Checked(host),"pulse.db");
-        if(!File.Exists(file))throw new WebDataException("Your current AI Pulse has not copied this computer's history yet. Open it there once and choose this computer.");
+        if(!File.Exists(file))throw new WebDataException(sync!=null?"The history of this computer is still being copied from the hub.":"Your current AI Pulse has not copied this computer's history yet. Open it there once and choose this computer.");
         using var store=Storage.OpenReadOnly(file,settings.RetentionDays);return work(store);
     }
     internal override WebView View(string host)
@@ -273,7 +323,7 @@ internal sealed class HubSource : WebSource
     internal override Task<Investigation> Investigate(string host,InvestigationQuery query,CancellationToken ct)=>
         Ask(()=>client.PostAsJsonAsync("/fleet/v1/investigate/"+Checked(host),query,ct),()=>Read(host,s=>s.Investigate(query,ct)));
     internal override Task<List<HostLog>> Logs(string host,LogQuery query,CancellationToken ct)=>
-        Ask(()=>client.PostAsJsonAsync("/fleet/v1/logs",query with{Host=host},ct),()=>Read(host,s=>s.SearchLogs(query,ct)).Select(e=>new HostLog(host,Name(host),e)).ToList());
+        Ask(()=>client.PostAsJsonAsync("/fleet/v1/logs",query with{Host=host=="all"?"":host},ct),()=>Found(host,query,ct));
     internal override Task<List<HostSpan>> Trace(string host,string trace,CancellationToken ct)=>
         Ask(()=>client.GetAsync("/fleet/v1/trace/"+trace,ct),()=>Read(host,s=>s.TraceSpans(trace,ct)).Select(s=>new HostSpan(host,Name(host),s)).ToList());
     internal override async Task<ImmutableArray<ChartSeries>> Series(string host,long start,long end,MetricHistoryLine[] lines,CancellationToken ct)=>
@@ -283,7 +333,7 @@ internal sealed class HubSource : WebSource
         try{using var response=await client.GetAsync("/fleet/v1/alerting",ct);return response.IsSuccessStatusCode?await response.Content.ReadFromJsonAsync<AlertingView>(ct):null;}
         catch(Exception e)when(e is HttpRequestException or TaskCanceledException or JsonException){return null;}
     }
-    public override void Dispose(){stop.Cancel();try{loop?.Wait(3000);}catch(AggregateException){}probe.Dispose();client.Dispose();}
+    public override void Dispose(){stop.Cancel();try{loop?.Wait(3000);}catch(AggregateException){}sync?.Dispose();probe.Dispose();client.Dispose();}
 }
 
 /// <summary>This app records and looks after its own data, as it does after the switch or on a new computer.</summary>
@@ -306,13 +356,20 @@ internal sealed class OwnSource : WebSource
     internal override GpuThrottle? Throttle=>monitor.GpuThrottle;
     internal override List<VllmMetrics.Server> Vllm=>monitor.Vllm.Servers;
     internal override SensorBridge Sensors=>monitor.SensorBridge;
+    internal override IReadOnlyList<string> Startable=>AgentJobs.All.Where(j=>Settings.ReadAgentUsage||AgentJobs.SourceOf(j)==null).ToList();
+    internal override Task<string> RunJob(string job,CancellationToken ct)=>monitor.RunJob(job,ct);
     internal override void Start()
     {
-        monitor.Start();if(OperatingSystem.IsWindows()&&Settings.RequestSensorsAtLaunch)monitor.SensorBridge.Enable();
+        monitor.Start();
+        // Once allowed, no question comes at the start. Without the permission, only a person who chose it is asked.
+        if(OperatingSystem.IsWindows()&&(SensorBridge.Allowed||Settings.RequestSensorsAtLaunch))monitor.SensorBridge.Enable();
+        long sensorsTried=J.Now;
         loop=Task.Run(async()=>
         {
             while(!stop.IsCancellationRequested)
             {
+                // The deep sensors come back by themselves after sleep, or when their helper ends.
+                if(OperatingSystem.IsWindows()&&!monitor.SensorBridge.Connected&&J.Now-sensorsTried>=60){sensorsTried=J.Now;if(SensorBridge.DriverInstalled&&SensorBridge.Allowed)monitor.SensorBridge.Connect();}
                 try{alerts.Tick([new(Host,monitor.HostName,monitor.Fresh,monitor.LastSample>0||J.Now-started>60,monitor.Readings,()=>monitor.Store)],J.Now);}
                 catch(Exception e){Paths.Log("web-alerts",e);}
                 try{await Task.Delay(2000,stop.Token);}catch(OperationCanceledException){break;}

@@ -15,7 +15,7 @@ public sealed partial class MainWindow
     internal enum Health { Receiving, Waiting, Stale, Broken, Unavailable }
 
     // Sources refreshed on a timer; the others only report when traffic arrives, so silence is not staleness.
-    static bool Polled(string source) => source is "Persistent Ollama capture" or "Ollama request log" or "Ollama coverage" or "Codex" or "Claude Code" || source.StartsWith("vLLM /metrics");
+    static bool Polled(string source) => source is "Persistent Ollama capture" or "Ollama request log" or "Ollama coverage" or "Codex" or "Claude Code" or AntigravityUsage.Source || source.StartsWith("vLLM /metrics");
 
     internal static Health Classify(UsageSourceState s, long now)
     {
@@ -124,10 +124,10 @@ public sealed partial class MainWindow
         return null;
     }
 
-    static string? CaptureScript() =>
+    internal static string? CaptureScript() =>
         new[] { Path.Combine(AppContext.BaseDirectory, "Enable-OllamaCapture.ps1"), Path.Combine(AppContext.BaseDirectory, "docs", "telemetry", "Enable-OllamaCapture.ps1") }.FirstOrDefault(File.Exists);
 
-    static string RunCaptureRepair()
+    internal static string RunCaptureRepair()
     {
         string? script = CaptureScript();
         string? app = Environment.ProcessPath;

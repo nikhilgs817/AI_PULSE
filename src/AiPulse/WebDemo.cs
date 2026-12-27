@@ -48,12 +48,31 @@ internal sealed class DemoSource : WebSource
         });
         alerts=new(Paths.Root,new MemorySecrets(),new AlertSender(null){Silent=true});
     }
+    /// <summary>An invented Kubernetes cluster in the shape of a Prometheus answer, so the Cluster page can be seen without one.</summary>
+    internal static object Cluster(int seconds)
+    {
+        long now=J.Now;object Row(string key,double value,params (string,string)[] labels)=>new{key,labels=labels.ToDictionary(l=>l.Item1,l=>l.Item2),value=Math.Round(value,2)};
+        List<object> nodes=[],pods=[],gpus=[];(string Name,double Cpu,double Memory)[] list=[("gpu-node-1",32,128),("gpu-node-2",32,128),("cpu-node-1",16,64),("cpu-node-2",16,64)];
+        for(int i=0;i<list.Length;i++){var n=list[i];var l=("node",n.Name);double live=Smooth(now/60.0+i*40,i);nodes.Add(Row("ready",i==3?0:1,l));nodes.Add(Row("cpu",n.Cpu*(.22+live*.5),l));nodes.Add(Row("cpu_capacity",n.Cpu,l));nodes.Add(Row("memory",n.Memory*(.35+Noise(i,3)*.5),l));nodes.Add(Row("memory_capacity",n.Memory,l));if(i<2){gpus.Add(Row("nvidia_load",40+live*55,("Hostname",n.Name),("gpu","0")));gpus.Add(Row("nvidia_temp",55+live*24,("Hostname",n.Name),("gpu","0")));gpus.Add(Row("nvidia_memory",14+i*5,("Hostname",n.Name),("gpu","0")));}}
+        (string Space,string App,int Count)[] apps=[("inference","vllm-chat",3),("inference","embedder",2),("agents","planner",4),("agents","tool-runner",5),("data","vector-db",3),("data","postgres",1),("monitoring","prometheus",2),("monitoring","collector",4),("web","gateway",3),("web","portal",2)];int k=0;
+        foreach(var a in apps)for(int i=0;i<a.Count;i++,k++){var l=new[]{("namespace",a.Space),("pod",$"{a.App}-{i}"),("container",a.App)};bool bad=k==11;pods.Add(Row("ready",bad?0:1,l));if(bad)pods.Add(Row("crash",1,l));pods.Add(Row("restarts",bad?17:Math.Floor(Noise(k,5)*2.2),l));pods.Add(Row("cpu",bad?0:.05+Noise(k,6)*1.9,l));pods.Add(Row("memory",bad?0:.2+Noise(k,7)*5,l));}
+        int step=Math.Max(60,seconds/360);
+        return new{url="",connected=true,demo=true,names=ClusterMetrics.Node.Concat(ClusterMetrics.Workload).Concat(ClusterMetrics.Gpu).DistinctBy(m=>m.Key).ToDictionary(m=>m.Key,m=>new{m.Label,m.Unit}),groups=new[]{new{Name="Nodes",Error=(string?)null,rows=nodes},new{Name="Pods and containers",Error=(string?)null,rows=pods},new{Name="GPU devices",Error=(string?)null,rows=gpus}},
+            history=Enumerable.Range(0,seconds/step).Select(i=>now-seconds+(long)i*step).Select(t=>new[]{(double)t,Math.Round(28+Smooth(t/900.0,2)*22+Smooth(t/180.0,4)*4,2)})};
+    }
     double Minute(long time)=>(time-origin)/60.0;
     static bool Off(Machine m,double minute)=>m.Id=="lab-node"&&minute>-124;
     static double Noise(double n,int seed){double x=Math.Sin(n*127.1+seed*311.7)*43758.5453;return x-Math.Floor(x);}
     static double Smooth(double t,int seed){double a=Math.Floor(t),f=t-a,u=f*f*(3-2*f);return Noise(a,seed)*(1-u)+Noise(a+1,seed)*u;}
-    static double Heat(Machine m,double t){double v=0;foreach(var (a,b,p) in m.Busy)if(t>a)v=Math.Max(v,p*(1-Math.Exp(-(t-a)/1.2))*(t>b?Math.Exp(-(t-b)/1.4):1));return v;}
-    static double Held(Machine m,double t){double v=0;foreach(var (a,b,_) in m.Busy)if(t>a-.7&&t<b+5)v=Math.Max(v,Math.Min(1,(t-a+.7)/.8));return v;}
+    /// <summary>When the graphics card was busy: the listed times of the last day, and a few invented ones on each day before.</summary>
+    static IEnumerable<(double From,double To,double Load)> Busy(Machine m,double t)
+    {
+        if(t>=-1440){foreach(var b in m.Busy)yield return b;yield break;}
+        int day=(int)Math.Floor(t/1440),seed=m.Name.Length;
+        for(int i=0;i<4;i++){double a=day*1440+i*300+Noise(day*4+i,seed)*180;if(Noise(day*4+i,seed+2)>.3)yield return(a,a+30+Noise(day*4+i,seed+1)*100,55+Noise(day*4+i,seed+3)*33);}
+    }
+    static double Heat(Machine m,double t){double v=0;foreach(var (a,b,p) in Busy(m,t))if(t>a)v=Math.Max(v,p*(1-Math.Exp(-(t-a)/1.2))*(t>b?Math.Exp(-(t-b)/1.4):1));return v;}
+    static double Held(Machine m,double t){double v=0;foreach(var (a,b,_) in Busy(m,t))if(t>a-.7&&t<b+5)v=Math.Max(v,Math.Min(1,(t-a+.7)/.8));return v;}
     internal List<Reading> Readings(Machine m,long time)
     {
         double t=Minute(time),n=Smooth(t*.9+5000,m.Name.Length),heat=Heat(m,t),warm=0,big=m.Id=="workstation"?18.6:m.Id=="mini-server"?.9:5.2;
@@ -65,7 +84,8 @@ internal sealed class DemoSource : WebSource
             new("cpu.temperature","CPU package",m.Cpu,"°C",38+cpu*.42,"Demo"),new("cpu.power","CPU package power",m.Cpu,"W",22+cpu*1.1,"Demo"),new("gpu.power","GPU power",m.Gpu,"W",28+gpu*(m.Id=="workstation"?3.6:.6),"Demo"),new("gpu.clock","GPU core clock",m.Gpu,"MHz",gpu>30?2610:480,"Demo"),new("gpu.fan","GPU fan",m.Gpu,"RPM",temp<50?0:700+temp*14,"Demo"),
             new("gpu.local","GPU local allocation",m.Gpu,"GiB",Math.Min(m.Vram,vram),"Demo"),new("gpu.local.total","GPU local capacity",m.Gpu,"GiB",m.Vram,"Demo"),new("gpu.shared","GPU shared allocation",m.Gpu,"GiB",.4+n*.1,"Demo"),new("gpu.shared.total","GPU shared capacity",m.Gpu,"GiB",m.Ram/2,"Demo"),
             new("ram.used","Physical memory used","System","GiB",ram,"Demo"),new("ram.total","Usable physical memory","System","GiB",m.Ram-.4,"Demo"),new("ram.available","Available memory","System","GiB",m.Ram-.4-ram,"Demo"),new("ram.load","Memory load","System","%",ram/(m.Ram-.4)*100,"Demo"),
-            new("network.rx","Download","Network","MiB/s",.4+n*2.2,"Demo"),new("network.tx","Upload","Network","MiB/s",.1+n*.3,"Demo"),
+            new("network.rx","Download","Network","MiB/s",.45+n*2.2+Smooth(t*.6+70,3)*.5,"Demo"),new("network.tx","Upload","Network","MiB/s",.12+n*.3+Smooth(t*.6+90,5)*.1,"Demo"),
+            new("nic.lan.up","Link connected","Ethernet","",0,"Demo"),new("nic.lan.wireless","Wi-Fi interface","Ethernet","",0,"Demo"),new("nic.usb.up","Link connected","Wi-Fi 2 (USB)","",1,"Demo"),new("nic.usb.wireless","Wi-Fi interface","Wi-Fi 2 (USB)","",m.Platform=="Windows"?1:0,"Demo"),new("nic.usb.speed","Link capacity","Wi-Fi 2 (USB)","Mbps",433,"Demo"),new("nic.usb.rx","Download","Wi-Fi 2 (USB)","MiB/s",.05+Smooth(t*.6+70,3)*.5,"Demo"),new("nic.usb.tx","Upload","Wi-Fi 2 (USB)","MiB/s",.02+Smooth(t*.6+90,5)*.1,"Demo"),
             new("nic.demo.up","Link connected","Wi-Fi","",1,"Demo"),new("nic.demo.wireless","Wi-Fi interface","Wi-Fi","",m.Id=="workstation"?1:0,"Demo"),new("nic.demo.speed","Link capacity","Wi-Fi","Mbps",1201,"Demo"),new("nic.demo.rx","Download","Wi-Fi","MiB/s",.4+n*2.2,"Demo"),new("nic.demo.tx","Upload","Wi-Fi","MiB/s",.1+n*.3,"Demo")
         ];
         foreach(var (drive,size,used) in m.Platform=="Windows"?new[]{("C:\\",1860.0,744.0),("D:\\",1820.0,123.0)}:[("/",930.0,212.0)])
@@ -135,12 +155,16 @@ internal sealed class DemoSource : WebSource
     {
         // One reading a minute for six hours, then one every two minutes for the rest of the day.
         for(long t=-1440;t<0;t+=t<-360?2:1)Sample(m,t);
-        if(m.Id!="workstation"){Seed(db,"Ollama",m.Id=="mini-server"?Small:Coder,"digest-writer",m,60_000,14);return;}
-        Seed(db,"Claude Code","claude-sonnet-5-5","planner",m,1_840_000,60);Seed(db,"Claude Code","claude-haiku-5-5","docs-writer",m,120_000,20);Seed(db,"Codex","gpt-5.2-codex","reviewer",m,920_000,34);Seed(db,"Ollama",Coder,"planner",m,610_000,26);
+        if(m.Id!="workstation"){Seed(db,"Ollama",m.Id=="mini-server"?Small:Coder,"digest-writer",m,60_000,14);
+            void Line(double minute,string level,string source,string text)=>db.PutLog(new((long)((origin+minute*60)*1000),level,source,text));
+            if(m.Id=="mini-server"){Line(-21,"INFO","Ollama","Request finished, 4,120 tokens in 9 s");Line(-31,"WARN","Ollama","Only 1.2 GiB of GPU memory left");Line(-262,"ERROR","Ollama","Error: connection closed by the client");Line(-410,"INFO","AI Pulse","Agent sent 1,440 readings");}
+            else{Line(-125,"WARN","System","The network link went down");Line(-126,"INFO","Ollama","Request finished, 2,050 tokens in 6 s");Line(-381,"ERROR","Ollama","Error: model needs more memory than is free");}
+            return;}
+        Seed(db,"Claude Code","claude-sonnet-5-5","planner",m,1_840_000,60);Seed(db,"Claude Code","claude-haiku-5-5","docs-writer",m,120_000,20);Seed(db,"Codex","gpt-5.2-codex","reviewer",m,920_000,34);Seed(db,"Ollama",Coder,"planner",m,610_000,26);Seed(db,"Antigravity","gemini-3-pro","ui-tester",m,430_000,22);
         long now=origin;
         db.Session("planner","Claude Code","claude-sonnet-5-5","Working",now);db.Session("reviewer","Codex","gpt-5.2-codex","Working",now-60);db.Session("docs-writer","Claude Code","claude-haiku-5-5","Idle",now-48*60);
-        db.Session("refactor-api","Codex","gpt-5.2-codex","Finished",now-58*60);db.Session("test-fixer","Claude Code","claude-sonnet-5-5","Finished",now-130*60);
-        foreach(var (source,detail,seen) in new[]{("Claude Code","Exact counts from its session files",120L),("Codex","Exact counts from its session files",360L),("Ollama","Requests sent through the gateway",180L)})db.SourceState(source,"Receiving",detail,now-seen);
+        db.Session("ui-tester","Antigravity","gemini-3-pro","Idle",now-9*60);db.Session("refactor-api","Codex","gpt-5.2-codex","Finished",now-58*60);db.Session("test-fixer","Claude Code","claude-sonnet-5-5","Finished",now-130*60);
+        foreach(var (source,detail,seen) in new[]{("Claude Code","Exact counts from its session files",120L),("Codex","Exact counts from its session files",360L),("Ollama","Requests sent through the gateway",180L),("Antigravity","Counts from 12 saved conversations",540L),("OTLP receiver","Accepted a metrics export",240L)})db.SourceState(source,"Receiving",detail,now-seen);
         db.SourceState("Copilot","Not configured","Not found on this computer");
         for(int i=0;i<11;i++)db.RecordAgentSpawn(i%3==0?"Codex":"Claude Code","demo-"+i,now-i*2900);
         for(int i=0;i<46;i++)db.RecordClaudeCost(new("cost-"+i,now-i*1700,i%4==0?"claude-haiku-5-5":"claude-sonnet-5-5","planner","prompt-"+i/3,.05+Noise(i,4)*.16));

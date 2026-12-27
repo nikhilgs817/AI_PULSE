@@ -15,7 +15,13 @@ internal sealed class WebChoices
     public string EvalsModel {get;set;}="";
     public string EvalsSuite {get;set;}="";
     public string Prometheus {get;set;}="";
+    /// <summary>The network adapter of the chart: auto, all or its id. Nothing yet means as the settings say.</summary>
+    public string? Adapter {get;set;}
+    /// <summary>Stay by the clock when the window is closed. Nothing yet means yes when this app does the recording.</summary>
+    public bool? Tray {get;set;}
     public JsonElement? Boards {get;set;}
+    /// <summary>The Windows tasks on the hub. Nothing yet means they were never looked for.</summary>
+    public List<string>? Tasks {get;set;}
 }
 
 /// <summary>Turns the data source into what the pages show, and carries out what their buttons ask for.</summary>
@@ -34,6 +40,8 @@ internal sealed partial class WebApi : IDisposable
     internal string Mode=>data.Mode;
     internal long LastRequest=J.Now;
     internal event Action? StopRequested;
+    /// <summary>Stay by the clock when the window is closed.</summary>
+    internal bool TrayOn=>choices.Tray??(Owner&&!Demo);
     bool Demo=>data.Mode=="demo";
     bool Owner=>data.Locked==null;
 
@@ -42,9 +50,9 @@ internal sealed partial class WebApi : IDisposable
         this.data=data;this.sourceRoot=sourceRoot;
         try{choices=File.Exists(choicesFile)?FleetFiles.Read<WebChoices>(choicesFile):new();}
         catch(Exception e)when(e is JsonException or InvalidDataException){Paths.Log("web-choices",e);File.Move(choicesFile,choicesFile+".damaged",true);choices=new();}
-        quotas=new(Demo,()=>data.Settings.ReadAgentUsage);disk=new(Demo,data.Settings,sourceRoot);jobs=new(Paths.Root,Jobs());
+        quotas=new(Demo,()=>data.Settings.ReadAgentUsage);disk=new(Demo,data.Settings,sourceRoot);jobs=new(Paths.Root,Jobs());if(Demo)tasks=new DemoTasks();
     }
-    internal void Start(){quotas.Start();jobs.Start();}
+    internal void Start(){quotas.Start();ListTasks();jobs.Start();}
     /// <summary>Writes down that this start finished a restart or put a copy back.</summary>
     internal void Came(string job,string text)=>jobs.Record(job,new(J.Now,true,text,0));
     void Save(){lock(choices)FleetFiles.Write(choicesFile,choices);}
@@ -65,22 +73,29 @@ internal sealed partial class WebApi : IDisposable
         string one=host=="all"?data.DefaultHost:host;long now=J.Now;
         return page switch
         {
-            "now"=>await Now(host,one,ct),
+            "now"=>await Now(host,one,S("model"),S("agent"),ct),
+            "filters"=>await Cached("filters "+host,20,()=>Task.Run(()=>Filters(host))),
+            "computers"=>await Task.Run(Computers,ct),
             "lanes"=>await Cached($"lanes {one} {N("sec",3600)} {N("to",0)} {S("model")} {S("agent")}",25,()=>Lanes(one,Math.Clamp(N("sec",3600),300,Storage.MaxInvestigation-60),N("to",0),S("model"),S("agent"))),
+            "plot"=>await Cached($"plot {one} {q["ids"].FirstOrDefault()} {N("sec",3600)} {N("to",0)}",8,()=>Plot(one,q["ids"].FirstOrDefault()??"",Math.Clamp(N("sec",3600),300,365*86400L),N("to",0))),
+            "held"=>await Cached($"held {one} {N("sec",3600)} {N("to",0)}",15,()=>Held(one,Math.Clamp(N("sec",3600),300,31*86400L),N("to",0))),
+            "marks"=>await Marks(one,Math.Clamp(N("sec",3600),300,365*86400L),N("to",0),ct),
+            "work"=>await Cached($"work {one} {N("sec",3600)} {N("to",0)} {S("model")} {S("agent")}",15,()=>Task.Run(()=>Work(one,Math.Clamp(N("sec",3600),300,365*86400L),N("to",0),S("model"),S("agent")))),
             "series"=>await SensorSeries(one,S("id"),Math.Clamp(N("sec",3600),300,365*86400L),N("to",0),ct),
             "at"=>await At(one,Math.Max(1,N("from",now-3600)),Math.Min(now,N("to",now)),N("focus",0),S("metric"),S("model"),S("agent"),ct),
-            "logs"=>await data.Logs(one,new(Math.Max(1,N("from",now-86400)),Math.Min(now,N("to",now)),S("text"),S("level"),S("source"),Limit:(int)Math.Clamp(N("limit",200),1,500)),ct),
+            "logs"=>await data.Logs(host,new(Math.Max(1,N("from",now-86400)),Math.Min(now,N("to",now)),S("text"),S("level"),S("source"),Limit:(int)Math.Clamp(N("limit",200),1,500)),ct),
             "trace"=>await data.Trace(one,S("id"),ct),
             "hardware"=>await Task.Run(()=>HardwarePage(one),ct),
             "cluster"=>await Cluster(S("url",choices.Prometheus!=""?choices.Prometheus:data.Settings.ClusterPrometheusUrl),(int)Math.Clamp(N("sec",3600),300,7*86400),ct),
-            "models"=>await Cached("models "+one,4,()=>Task.Run(()=>ModelsPage(one))),
-            "agents"=>await Cached("agents "+one,4,()=>Task.Run(()=>AgentsPage(one,(int)N("days",1),S("q"),S("model"),S("agent")))),
+            "models"=>await Cached($"models {one} {S("model")} {S("agent")}",4,()=>Task.Run(()=>ModelsPage(one,S("model"),S("agent")))),
+            "agents"=>await Cached($"agents {one} {N("days",1)} {S("q")} {S("model")} {S("agent")}",4,()=>Task.Run(()=>AgentsPage(one,(int)N("days",1),S("q"),S("model"),S("agent")))),
             "labs"=>LabsPage(one),
-            "usage"=>await Cached($"usage {host} {S("period","24h")} {S("source")} {S("model")}",8,()=>Task.Run(()=>UsagePage(host,S("period","24h"),S("source"),S("model")))),
+            "usage"=>await Cached($"usage {host} {S("period","24h")} {S("source")} {S("model")} {S("agent")}",8,()=>Task.Run(()=>UsagePage(host,S("period","24h"),S("source"),S("model"),S("agent")))),
             "alerts"=>await AlertsPage(one,ct),
             "storage"=>disk.View(S("root"),q["path"].FirstOrDefault()??""),
             "automation-review"=>new{id=S("id",""),files=jobs.Preview(S("id",""))},
             "automation"=>new{jobs=jobs.View(),backups=Backups(),data.Mode,data.Locked,choices.CopyFolder,choices.ReportDays,exports=Exports,restore=Owner,waiting=jobs.NeedsYou,folder=BackupFolder},
+            "tasks"=>await Task.Run(TaskList,ct),
             "settings"=>SettingsPage(),
             "compare"=>await Task.Run(()=>Compare(one),ct),
             // The boards of the other AI Pulse are offered too, so nobody has to build theirs again.
@@ -96,30 +111,35 @@ internal sealed partial class WebApi : IDisposable
     static object Vitals(Dictionary<string,double?> v)=>new{gpu=Pick(v,"gpu.load","gpu.engine"),temp=Pick(v,"gpu.temperature"),vram=Pick(v,"gpu.local"),vramMax=Pick(v,"gpu.local.total"),shared=Pick(v,"gpu.shared"),cpu=Pick(v,"cpu.load"),cpuTemp=Pick(v,"cpu.temperature"),
         ram=Pick(v,"ram.used"),ramMax=Pick(v,"ram.total"),ramFree=Pick(v,"ram.available")??(Pick(v,"ram.total")-Pick(v,"ram.used")),power=Pick(v,"gpu.power"),rx=Pick(v,"network.rx"),tx=Pick(v,"network.tx")};
     static List<object> Loaded(WebView view)=>view.Snapshot.Models.OrderByDescending(m=>m.GpuGiB??m.MemoryGiB??0).Select(m=>(object)new{m.Host,m.Name,m.State,memory=m.MemoryGiB,gpu=m.GpuGiB,m.Quantization,m.Context,active=view.Snapshot.ActiveRequests.GetValueOrDefault(m.Name),cpuShare=ModelResidency.CpuShare(m)}).ToList();
-    async Task<object> Now(string host,string one,CancellationToken ct)
+    async Task<object> Now(string host,string one,string model,string agent,CancellationToken ct)
     {
         if(one=="")return new{Mode,version=WebMode.Version,note="The hub knows no computers yet.",hosts=Array.Empty<object>()};
         var view=data.View(one);var v=Values(view);var alerting=await data.Alerting(ct);
         var open=alerting?.Incidents.Where(i=>i.End==0).ToList()??[];
         object? today=null;string? tokensError=null;
-        try{today=await Cached("today "+one,10,()=>Task.Run(()=>Today(one)));}catch(Exception e)when(e is WebDataException or Microsoft.Data.Sqlite.SqliteException or InvalidOperationException){tokensError=e is WebDataException?e.Message:"The token history could not be read just now.";}
+        try{today=await Cached($"today {one} {model} {agent}",10,()=>Task.Run(()=>Today(one,model,agent)));}catch(Exception e)when(e is WebDataException or Microsoft.Data.Sqlite.SqliteException or InvalidOperationException){tokensError=e is WebDataException?e.Message:"The token history could not be read just now.";}
         return new
         {
             Mode,version=WebMode.Version,data.Note,data.Locked,now=J.Now,hosts=data.Hosts,host,one,local=data.IsLocal(one),view.Fresh,at=view.Snapshot.SampledAt,view.Snapshot.Health,view.Snapshot.Cpu,view.Snapshot.Gpu,cores=view.Snapshot.LogicalProcessors,platform=view.Snapshot.Platform,
-            v=Vitals(v),s=host=="all"?null:v.Where(x=>x.Value!=null).ToDictionary(x=>x.Key,x=>Math.Round(x.Value!.Value,2)),loaded=Loaded(view),modelStatus=view.Snapshot.ModelStatus,
+            v=Vitals(v),s=host=="all"?null:v.Where(x=>x.Value!=null).ToDictionary(x=>x.Key,x=>Math.Round(x.Value!.Value,2)),loaded=Loaded(view),modelStatus=view.Snapshot.ModelStatus,network=Networks(view),
             apps=view.Snapshot.AgentApps.Select(a=>new{name=a.App,a.Cpu,memory=a.MemoryMiB,count=a.Processes.Count}).OrderByDescending(a=>a.memory),
             limits=quotas.View(),open=open.Select(Incident),alertsKnown=alerting!=null,quiet=alerting?.Windows.Where(w=>(w.Host==""||w.Host==one)&&AlertRules.Covers(w,J.Now)).Select(w=>new{w.Id,w.Name,w.End,w.Days}),tempLimit=TempLimit(alerting,one),today,tokensError,autoExplain=Owner&&data.Settings.ExplainCriticalIncidents,lab=labs.Current is {} lab?new{lab.Name,lab.StartMs}:null,waiting=jobs.NeedsYou,test=test,
-            all=host!="all"?null:data.Hosts.Select(h=>{var w=data.View(h.Id);return new{h.Id,w.Fresh,v=Vitals(Values(w)),loaded=Loaded(w),w.Snapshot.Gpu};})
+            all=data.Hosts.Select(h=>{var w=data.View(h.Id);return new{h.Id,w.Fresh,v=Vitals(Values(w)),loaded=Loaded(w),w.Snapshot.Gpu};})
         };
     }
     /// <summary>The line on the temperature lane: the strictest rule for this computer, or the warning level from the settings.</summary>
     double TempLimit(AlertingView? view,string host)=>view?.Rules.Where(r=>r.Enabled&&(r.Host==""||r.Host==host)).SelectMany(r=>r.Groups.SelectMany(g=>g)).Where(c=>c.Metric=="gpu.temperature"&&c.Operator=="Above").Select(c=>(double?)c.Threshold).Min()??data.Settings.TemperatureWarning;
-    object Today(string host)=>data.Read(host,s=>
+    object Today(string host,string model,string agent)=>data.Read(host,s=>
     {
-        long now=J.Now,start=Budgets.StartOfLocalDay(DateTimeOffset.Now);var t=s.CompactActivity(start,now);var sum=TokenSummary.From(s.TokenBreakdown(start),s.CounterTotals(start,now));var spawned=s.AgentSpawns(start,now);var decode=s.LatestOllamaDecode(start,now);
-        return (object)new{tokens=t.Tokens,local=t.OnPrem,tools=t.Tools,vllm=sum.VllmCounters,agents=t.ActiveAgents,spawns=spawned.Sum(x=>x.Count),spawnsBy=spawned,cost=s.ClaudeCostSince(start),decode=decode is {} d?new{d.Model,d.Rate,d.Time}:null,
-            failed=s.Traces(start*1000).Count(Storage.RequestFailed),budgetTokens=data.Settings.DailyTokenBudget,budgetCost=data.Settings.DailyCostBudgetUsd,sessions=s.Sessions(start:now-86400,end:now).Take(8).Select(Session)};
+        long now=J.Now,start=Budgets.StartOfLocalDay(DateTimeOffset.Now);var t=s.CompactActivity(start,now,model,agent);var sum=TokenSummary.From(s.TokenBreakdown(start,null,model,agent),Counters(s,start,now,model,agent));var spawned=s.AgentSpawns(start,now).Where(x=>agent==""||x.Source==agent).ToList();
+        if(model!=""||agent!=""){long mine=sum.LocalRequests??0,theirs=sum.ToolRequests??0;t=t with{Tokens=mine+theirs,OnPrem=mine,Tools=theirs};}var decode=s.LatestOllamaDecode(start,now);
+        return (object)new{tokens=t.Tokens,local=t.OnPrem,tools=t.Tools,vllm=sum.VllmCounters,agents=t.ActiveAgents,spawns=spawned.Sum(x=>x.Count),spawnsBy=spawned,cost=Cost(s,start,long.MaxValue,model,agent),decode=decode is {} d?new{d.Model,d.Rate,d.Time}:null,
+            failed=s.Traces(start*1000).Where(x=>Fits(x,model,agent)).Count(Storage.RequestFailed),budgetTokens=data.Settings.DailyTokenBudget,budgetCost=data.Settings.DailyCostBudgetUsd,sessions=s.Sessions(1,"",now-86400,now,model,agent).Take(8).Select(Session)};
     });
+    static bool Fits(RequestTrace t,string model,string agent)=>(model==""||t.Model==model)&&(agent==""||t.Agent==agent||t.Source==agent);
+    static List<TokenCounterTotal> Counters(Storage s,long since,long until,string model,string agent)=>agent!=""?[]:s.CounterTotals(since,until).Where(c=>model==""||c.Model==model).ToList();
+    /// <summary>Claude Code reports its cost by model, not by agent. Null says that it isn't known.</summary>
+    static double? Cost(Storage s,long since,long until,string model,string agent)=>agent is not ("" or "Claude Code")?null:model==""?s.ClaudeCostSince(since,until):s.ClaudeCostBy("model",since,500,until).Where(c=>c.Key==model).Sum(c=>c.Cost);
     static object Session(SessionInfo s)=>new{s.Id,s.Source,s.Model,s.State,seen=s.LastSeen,tokens=s.Input+s.Output,s.Cached,working=s.State is "Working" or "Recent activity"&&J.Now-s.LastSeen<=300};
     static object Incident(AlertIncident i)=>new{i.Id,i.RuleId,i.Rule,i.HostId,i.Host,i.Severity,i.Start,i.End,i.Summary,i.Evidence,i.EvidenceReady,i.Explanation,i.ExplainedBy,i.Held,i.Deliveries};
 
@@ -150,6 +170,41 @@ internal sealed partial class WebApi : IDisposable
         long end=to<=0?J.Now:Math.Clamp(to,1,J.Now);var lines=await data.Series(host,end-seconds,end,[new("x",id,"",id=="gpu.load"?"gpu.engine":null)],ct);
         return new{start=end-seconds,end,points=lines.Length==0?new List<object>():Series(lines[0].Points)};
     }
+    /// <summary>Several readings on one time axis, each point as time, average, highest and lowest. One request fills a whole chart or a table of small lines.</summary>
+    async Task<object> Plot(string host,string ids,long seconds,long to)
+    {
+        var wanted=ids.Split(',',StringSplitOptions.RemoveEmptyEntries).Select(Uri.UnescapeDataString).Distinct().ToArray();
+        if(wanted.Length is 0 or >60||wanted.Any(i=>i.Length>512))throw new InvalidDataException("Choose between 1 and 60 readings.");
+        long end=to<=0?J.Now:Math.Clamp(to,1,J.Now),start=Math.Max(0,end-seconds);
+        var lines=await data.Series(host,start,end,wanted.Select(i=>new MetricHistoryLine(i,i,"",i=="gpu.load"?"gpu.engine":null)).ToArray(),stop.Token);
+        return new{start,end,step=Storage.HistoryBucket(start,end),series=lines.ToDictionary(l=>l.Name,l=>l.Points.Select(p=>new[]{p.Time,Math.Round(p.Average,2),Math.Round(p.Maximum,2),Math.Round(p.Minimum,2)}))};
+    }
+    /// <summary>Graphics memory by model, so a chart shows which model filled the card.</summary>
+    async Task<object> Held(string host,long seconds,long to)
+    {
+        long end=to<=0?J.Now:Math.Clamp(to,1,J.Now),start=Math.Max(0,end-seconds);
+        var ids=data.Read(host,s=>s.WorkloadModels(start)).Union(data.View(host).Snapshot.Models.Select(m=>m.Name)).Distinct().Take(12).ToArray();
+        var lines=ids.Length==0?[]:await data.Series(host,start,end,ids.Select(n=>new MetricHistoryLine(n,Storage.ModelGpu+n,"",Storage.ModelMemory+n)).ToArray(),stop.Token);
+        return new{start,end,step=Storage.HistoryBucket(start,end),series=lines.Where(l=>l.Points.Any(p=>p.Maximum>0)).ToDictionary(l=>l.Name,l=>Series(l.Points))};
+    }
+    /// <summary>What the charts mark: recorded events, and the times an alert was open.</summary>
+    async Task<object> Marks(string host,long seconds,long to,CancellationToken ct)
+    {
+        long end=to<=0?J.Now:Math.Clamp(to,1,J.Now),start=Math.Max(0,end-seconds);var alerting=await data.Alerting(ct);
+        var events=await Task.Run(()=>data.Read(host,s=>s.Journal(start,end)),ct);
+        return new{events=events.OrderBy(e=>e.Time).Select(e=>new{e.Time,e.Title}),problems=alerting?.Incidents.Where(i=>i.HostId==host&&i.Start<=end&&(i.End==0||i.End>=start)).Select(i=>new{i.Id,i.Rule,i.Severity,i.Start,i.End,i.Summary,metric=alerting.Rules.FirstOrDefault(r=>r.Id==i.RuleId)?.Groups.SelectMany(g=>g).FirstOrDefault()?.Metric}),
+            limits=alerting?.Rules.Where(r=>r.Enabled&&(r.Host==""||r.Host==host)).SelectMany(r=>r.Groups.SelectMany(g=>g).Where(c=>c.Operator!="Missing").Select(c=>new{r.Name,r.Severity,c.Metric,c.Operator,c.Threshold,c.Seconds}))};
+    }
+    /// <summary>Tokens and requests over time: tokens by source and by model, and how fast and how well the requests were answered.</summary>
+    object Work(string host,long seconds,long to,string model,string agent)
+    {
+        long end=to<=0?J.Now:Math.Clamp(to,1,J.Now),start=Math.Max(0,end-seconds);
+        int step=seconds switch{<=1800=>60,<=7200=>300,<=6*3600=>900,<=2*86400=>3600,<=8*86400=>6*3600,<=120*86400=>86400,_=>7*86400};long offset=(long)DateTimeOffset.Now.Offset.TotalSeconds;
+        var (rows,traces)=data.Read(host,s=>(s.UsageSplit(start,end,step,offset,model,agent),s.Traces(start*1000,end*1000).Where(t=>Fits(t,model,agent)).ToList()));
+        var calls=traces.Where(t=>t.Outcome!="Agent run").GroupBy(t=>(t.EndMs/1000+offset)/step*step-offset).OrderBy(g=>g.Key).Select(g=>new{at=g.Key,requests=g.Count(),failed=g.Count(Storage.RequestFailed),ttft=LabMath.Percentile(g.Select(t=>t.TtftSeconds),50),ttft95=LabMath.Percentile(g.Select(t=>t.TtftSeconds),95),rate=LabMath.Percentile(g.Select(t=>t.GenerateRate),50),
+            models=g.GroupBy(t=>t.Model).ToDictionary(m=>m.Key,m=>m.Count())});
+        return new{start,end,step,first=(start+offset)/step*step-offset,tokens=rows.Select(r=>new{r.At,r.Source,r.Model,r.Input,r.Output}),calls};
+    }
     async Task<object> At(string host,long from,long to,long focus,string metric,string model,string agent,CancellationToken ct)
     {
         var found=await data.Investigate(host,new(from,to,focus==0?null:focus,metric,model,agent),ct);
@@ -170,15 +225,17 @@ internal sealed partial class WebApi : IDisposable
         {
             view.Fresh,view.Snapshot.Cpu,view.Snapshot.Gpu,view.Snapshot.Health,v=Vitals(v),
             disks=rows.Where(r=>r.Id.StartsWith("disk.",StringComparison.Ordinal)&&r.Id.EndsWith(".size",StringComparison.Ordinal)).Select(r=>new{name=r.Device,size=r.Value,free=v.GetValueOrDefault(r.Id[..^5]+".free")}),
-            networks=NetworkMetrics.From(view.Fresh?rows:[]).Select(n=>new{n.Name,n.Wireless,n.Connected,n.LinkMbps,down=n.DownloadMiBs*NetworkMetrics.MiBToMegabits,up=n.UploadMiBs*NetworkMetrics.MiBToMegabits}),
+            networks=NetworkMetrics.From(view.Fresh?rows:[]).Select(n=>new{n.Id,n.Name,n.Wireless,n.Connected,n.LinkMbps,down=n.DownloadMiBs*NetworkMetrics.MiBToMegabits,up=n.UploadMiBs*NetworkMetrics.MiBToMegabits}),
             processes=view.Snapshot.Processes.OrderByDescending(p=>p.MemoryMiB).Take(200).Select(p=>new{p.Id,p.Name,p.Cpu,memory=p.MemoryMiB}),processesAt=view.Snapshot.ProcessSampleTime==default?0:new DateTimeOffset(view.Snapshot.ProcessSampleTime,TimeSpan.Zero).ToUnixTimeSeconds(),view.Snapshot.UnreadableProcesses,
             apps=view.Snapshot.AgentApps.Select(a=>new{name=a.App,a.Cpu,memory=a.MemoryMiB,count=a.Processes.Count}),inventory=view.Snapshot.Inventory,
             gpuProcesses=local?data.GpuProcesses.Select(p=>new{p.Pid,p.Name,memory=p.MemoryMiB}):null,throttle=local&&data.Throttle is {} t?new{t.Active,t.Reasons}:null,
+            deep=DeepSensors(view.Snapshot),deepButton=data.Startable==null||!data.IsLocal(host)?null:data is OwnSource&&!SensorBridge.Allowed?"Allow":"Try now",
             sensors=rows.Where(r=>!r.Id.StartsWith("workload.",StringComparison.Ordinal)).OrderBy(r=>r.Device).ThenBy(r=>r.Name).Select(r=>(object)new{r.Id,r.Name,r.Device,r.Unit,value=v.GetValueOrDefault(r.Id),r.Source}).Concat(sensors)
         };
     }
     async Task<object> Cluster(string url,int seconds,CancellationToken ct)
     {
+        if(Demo&&url=="")return DemoSource.Cluster(seconds);
         if(url=="")return new{url,connected=false};
         if(!ClusterMetrics.TryEndpoint(url,out var address))throw new InvalidDataException("Use an https address, or http on this computer, without a user name.");
         long now=J.Now;
@@ -189,10 +246,10 @@ internal sealed partial class WebApi : IDisposable
         var names=ClusterMetrics.Node.Concat(ClusterMetrics.Workload).Concat(ClusterMetrics.Gpu).DistinctBy(m=>m.Key).ToDictionary(m=>m.Key,m=>new{m.Label,m.Unit});
         return new{url,connected=true,names,groups=all.Take(3).Select(b=>new{b.Name,b.Error,rows=b.Series.Select(s=>new{key=s.Labels.GetValueOrDefault("aipulse_metric"),labels=s.Labels.Where(l=>l.Key!="aipulse_metric").ToDictionary(),value=s.Points.LastOrDefault()?.Value})}),history=all[3].Series.FirstOrDefault()?.Points.Select(p=>new[]{p.Timestamp,p.Value})};
     }
-    object ModelsPage(string host)
+    object ModelsPage(string host,string model,string agent)
     {
         var view=data.View(host);long now=J.Now;
-        var (traces,events,largest,rates,used)=data.Read(host,s=>(s.Traces((now-86400)*1000),s.Journal(now-86400,now,limit:200),s.LargestPrompt(now-86400),s.UsageSince(now-86400,"Ollama"),s.TokenBreakdown(now-30*86400).GroupBy(b=>b.Model).ToDictionary(g=>g.Key,g=>g.Sum(b=>b.Total))));
+        var (traces,events,largest,rates,used)=data.Read(host,s=>(s.Traces((now-86400)*1000).Where(t=>Fits(t,model,agent)).ToList(),s.Journal(now-86400,now,limit:200),s.LargestPrompt(now-86400),s.UsageSince(now-86400,"Ollama"),s.TokenBreakdown(now-30*86400).GroupBy(b=>b.Model).ToDictionary(g=>g.Key,g=>g.Sum(b=>b.Total))));
         var calls=traces.Where(t=>t.Outcome!="Agent run").ToList();
         double? Middle(IEnumerable<double?> x,double p=50)=>LabMath.Percentile(x,p);
         return new
@@ -202,20 +259,20 @@ internal sealed partial class WebApi : IDisposable
             requests=calls.OrderByDescending(t=>t.EndMs).Take(60).Select(t=>new{t.Id,t.Source,t.Model,t.Agent,start=t.StartMs,end=t.EndMs,ttft=t.TtftSeconds,rate=t.GenerateRate,load=t.LoadSeconds,input=t.PromptTokens,output=t.OutputTokens,status=t.HttpStatus,t.Outcome,failed=Storage.RequestFailed(t)}),
             // How full the context of each loaded model was at its last request.
             context=view.Snapshot.Models.Where(m=>m.Context>0).Select(m=>{var last=calls.Where(t=>t.Model==m.Name||t.Model+":latest"==m.Name).MaxBy(t=>t.EndMs);return new{m.Name,m.Host,size=m.Context,used=last==null?(long?)null:last.PromptTokens+last.OutputTokens,at=last?.EndMs/1000,cut=last!=null&&last.PromptTokens>=m.Context*.98};}),
-            events=events.OrderByDescending(e=>e.Time).Take(60),vllm=data.IsLocal(host)?data.Vllm:null,gpuTotal=Pick(Values(view),"gpu.local.total")
+            events=events.Where(e=>model==""||e.Model==""||e.Model==model).OrderByDescending(e=>e.Time).Take(60),vllm=data.IsLocal(host)?data.Vllm:null,gpuTotal=Pick(Values(view),"gpu.local.total")
         };
     }
     object AgentsPage(string host,int days,string search,string model,string agent)
     {
         var view=data.View(host);long now=J.Now,since=now-Math.Clamp(days,1,90)*86400L;
-        var (sessions,traces,distributed,spawns)=data.Read(host,s=>(s.Sessions(1,search,since,now,model,agent),s.Traces((now-6*3600)*1000),s.Distributed((now-86400)*1000),s.AgentSpawns(Budgets.StartOfLocalDay(DateTimeOffset.Now),now)));
+        var (sessions,traces,distributed,spawns)=data.Read(host,s=>(s.Sessions(1,search,since,now,model,agent),s.Traces((now-6*3600)*1000).Where(t=>Fits(t,model,agent)).ToList(),s.Distributed((now-86400)*1000),s.AgentSpawns(Budgets.StartOfLocalDay(DateTimeOffset.Now),now).Where(x=>agent==""||x.Source==agent).ToList()));
         // Requests of one agent less than two minutes apart are one stretch of work.
         var work=traces.Where(t=>t.Agent!=""||t.Source!="").GroupBy(t=>t.Agent!=""?t.Agent:t.Source).Select(g=>
         {
             var spans=new List<long[]>();foreach(var t in g.OrderBy(t=>t.StartMs))if(spans.Count>0&&t.StartMs-spans[^1][1]<120_000)spans[^1][1]=Math.Max(spans[^1][1],t.EndMs);else spans.Add([t.StartMs,t.EndMs]);
             return new{name=g.Key,app=g.First().Source,requests=g.Count(),tokens=g.Sum(t=>t.PromptTokens+t.OutputTokens),failed=g.Count(Storage.RequestFailed),spans};
         }).OrderByDescending(g=>g.spans[^1][1]).Take(12);
-        return new{sessions=sessions.Select(Session),work,from=(now-6*3600)*1000,to=now*1000,spawns,runs=distributed.GroupBy(t=>t.Run).Select(g=>new{id=g.Key,name=g.OrderBy(t=>t.StartMs).First().Agent,services=g.Select(t=>t.Source.Replace("OTLP · ","")).Distinct(),start=g.Min(t=>t.StartMs),end=g.Max(t=>t.EndMs),spans=g.Count(),failed=g.Any(Storage.RequestFailed)}).OrderByDescending(r=>r.start).Take(30),
+        return new{sessions=sessions.Select(Session),work,from=(now-6*3600)*1000,to=now*1000,spawns,runs=distributed.GroupBy(t=>t.Run).Where(g=>g.Any(t=>(model==""||t.Model==model))&&g.Any(t=>agent==""||t.Agent==agent)).Select(g=>new{id=g.Key,name=g.OrderBy(t=>t.StartMs).First().Agent,services=g.Select(t=>t.Source.Replace("OTLP · ","")).Distinct(),start=g.Min(t=>t.StartMs),end=g.Max(t=>t.EndMs),spans=g.Count(),failed=g.Any(Storage.RequestFailed)}).OrderByDescending(r=>r.start).Take(30),
             apps=view.Snapshot.AgentApps.Select(a=>new{name=a.App,a.Cpu,memory=a.MemoryMiB,count=a.Processes.Count}).OrderByDescending(a=>a.memory),view.Snapshot.AgentStatus};
     }
     /// <summary>A named period, or "custom:from:to" in Unix seconds.</summary>
@@ -230,17 +287,19 @@ internal sealed partial class WebApi : IDisposable
         var (since,step,unit)=period switch{"today"=>(today,3600,"hour"),"24h"=>(now-86400,3600,"hour"),"7d"=>(now-7*86400,86400,"day"),"30d"=>(now-30*86400,86400,"day"),"90d"=>(now-90*86400,86400,"day"),"180d"=>(now-180*86400,7*86400,"week"),"365d"=>(now-365*86400L,7*86400,"week"),"all"=>(now-retention*86400L,retention>120?7*86400:86400,retention>120?"week":"day"),_=>throw new InvalidDataException("Unknown period")};
         return (since,now,step,unit);
     }
-    object UsagePage(string host,string period,string source,string model)
+    object UsagePage(string host,string period,string source,string model,string agent)
     {
         var (since,until,step,unit)=Period(period,data.Settings.RetentionDays);long now=J.Now;var missing=new List<string>();
-        var rows=new List<TokenBreakdown>();var counters=new List<TokenCounterTotal>();var buckets=new Dictionary<long,long[]>();var states=new List<UsageSourceState>();var cost=0.0;List<CostGroup> byModel=[],byPrompt=[];var spawns=new List<AgentSpawnCount>();
+        var rows=new List<TokenBreakdown>();var counters=new List<TokenCounterTotal>();var buckets=new Dictionary<long,long[]>();var split=new List<(long At,string Source,string Model,long Input,long Output)>();var states=new List<UsageSourceState>();double? cost=null;List<CostGroup> byModel=[],byPrompt=[];var spawns=new List<AgentSpawnCount>();
         foreach(var id in host=="all"?data.Hosts.Select(h=>h.Id).ToList():[host])
             try
             {
                 data.Read(id,s=>
                 {
-                    rows.AddRange(s.TokenBreakdown(since,until));counters.AddRange(s.CounterTotals(since,until));states.AddRange(s.SourceStates());cost+=s.ClaudeCostSince(since,until);byModel.AddRange(s.ClaudeCostBy("model",since,until:until));byPrompt.AddRange(s.ClaudeCostBy("prompt",since,until:until));spawns.AddRange(s.AgentSpawns(since,until));
-                    foreach(var (at,input,output) in s.UsageBuckets(since,until,step,(long)DateTimeOffset.Now.Offset.TotalSeconds,source,model)){if(!buckets.TryGetValue(at,out var b))buckets[at]=b=new long[2];b[0]+=input;b[1]+=output;}
+                    rows.AddRange(s.TokenBreakdown(since,until,model,agent));counters.AddRange(Counters(s,since,until,model,agent));states.AddRange(s.SourceStates());if(Cost(s,since,until,model,agent) is {} spent)cost=(cost??0)+spent;spawns.AddRange(s.AgentSpawns(since,until).Where(x=>agent==""||x.Source==agent));
+                    if(agent is "" or "Claude Code"){byModel.AddRange(s.ClaudeCostBy("model",since,until:until).Where(c=>model==""||c.Key==model));if(model=="")byPrompt.AddRange(s.ClaudeCostBy("prompt",since,until:until));}
+                    split.AddRange(s.UsageSplit(since,until,step,(long)DateTimeOffset.Now.Offset.TotalSeconds,model,agent));
+                    foreach(var (at,input,output) in s.UsageBuckets(since,until,step,(long)DateTimeOffset.Now.Offset.TotalSeconds,source,model,agent)){if(!buckets.TryGetValue(at,out var b))buckets[at]=b=new long[2];b[0]+=input;b[1]+=output;}
                     return 0;
                 });
             }
@@ -250,10 +309,10 @@ internal sealed partial class WebApi : IDisposable
         for(long t=(since+offset)/step*step-offset;t<until;t+=step){var b=buckets.GetValueOrDefault(t);bars.Add(new{at=t,input=b?[0]??0,output=b?[1]??0});}
         object Row(TokenBreakdown r)=>new{r.Source,r.Model,r.Input,r.Output,r.Cached,r.CacheWrite,r.Reasoning,r.Uncached,r.Records,r.Incomplete,r.Total,kind=r.Instrumented?"traces":r.OnPrem?"local":"tools"};
         var measured=rows.Where(r=>!r.Instrumented).ToList();
-        return new{since,until,unit,step,bars,missing,total=measured.Sum(r=>r.Total),input=measured.Sum(r=>r.Input),output=measured.Sum(r=>r.Output),cached=measured.Sum(r=>r.Cached),requests=measured.Sum(r=>r.Records),local=summary.LocalRequests,tools=summary.ToolRequests,vllm=summary.VllmCounters,rows=rows.Select(Row),
+        return new{since,until,unit,step,bars,split=split.GroupBy(r=>(r.At,r.Source,r.Model)).Select(g=>new{g.Key.At,g.Key.Source,g.Key.Model,input=g.Sum(r=>r.Input),output=g.Sum(r=>r.Output)}),missing,total=measured.Sum(r=>r.Total),input=measured.Sum(r=>r.Input),output=measured.Sum(r=>r.Output),cached=measured.Sum(r=>r.Cached),requests=measured.Sum(r=>r.Records),local=summary.LocalRequests,tools=summary.ToolRequests,vllm=summary.VllmCounters,rows=rows.Select(Row),
             sources=measured.GroupBy(r=>r.Source).Select(g=>new{name=g.Key,total=g.Sum(r=>r.Total),records=g.Sum(r=>r.Records),incomplete=g.Sum(r=>r.Incomplete)}).OrderByDescending(s=>s.total),counters=counters.GroupBy(c=>(c.Instance,c.Model)).Select(g=>new{g.Key.Instance,g.Key.Model,input=g.Where(c=>c.Kind=="input").Sum(c=>c.Tokens),output=g.Where(c=>c.Kind=="output").Sum(c=>c.Tokens)}),
             cost,costByModel=Join(byModel),costByPrompt=Join(byPrompt),spawns=spawns.GroupBy(s=>s.Source).Select(g=>new{source=g.Key,count=g.Sum(x=>x.Count)}),coverage=states.OrderBy(s=>s.Source).Select(s=>new{s.Source,s.State,s.Detail,seen=s.LastObserved,health=MainWindow.Classify(s,now).ToString()}),coverageText=MainWindow.CoverageSummary(states.Select(s=>MainWindow.Classify(s,now))),
-            budgetTokens=data.Settings.DailyTokenBudget,budgetCost=data.Settings.DailyCostBudgetUsd,claude=Demo?"Connected":ClaudeStatusLineSetup.Inspect(ClaudeStatusLineSetup.SettingsPath()).ToString()};
+            canRepair=CanRepair,repaired,budgetTokens=data.Settings.DailyTokenBudget,budgetCost=data.Settings.DailyCostBudgetUsd,claude=Demo?"Connected":ClaudeStatusLineSetup.Inspect(ClaudeStatusLineSetup.SettingsPath()).ToString()};
         static IEnumerable<object> Join(List<CostGroup> g)=>g.GroupBy(c=>c.Key).Select(x=>new{key=x.Key,cost=x.Sum(c=>c.Cost),requests=x.Sum(c=>c.Requests),seen=x.Max(c=>c.LastSeen)}).OrderByDescending(x=>x.cost).Take(10);
     }
     async Task<object> AlertsPage(string host,CancellationToken ct)
@@ -274,9 +333,9 @@ internal sealed partial class WebApi : IDisposable
     object SettingsPage()
     {
         var s=data.Settings;
-        return new{data.Mode,data.Locked,version=WebMode.Version,ai=choices.Ai,keys=WebAi.Providers.ToDictionary(p=>p,WebAi.HasKey),canSaveKeys=OperatingSystem.IsWindows(),bridge=AiBridge.Connected,localModels=data.Hosts.Any(h=>data.IsLocal(h.Id))?data.View(data.Hosts.First(h=>data.IsLocal(h.Id)).Id).Snapshot.Installed.Where(m=>!m.Name.Contains("embed",StringComparison.OrdinalIgnoreCase)).Select(m=>m.Name).Distinct():[],hosts=data.Hosts,
-            monitor=new{s.RetentionDays,s.LogRetentionDays,s.CollectLogs,s.ReadAgentUsage,s.EnableGateway,s.GatewayPort,s.TelemetryPort,s.OllamaUrl,s.VllmEndpoints,s.RemoteEndpoints,s.DailyTokenBudget,s.DailyCostBudgetUsd,s.TemperatureWarning,s.StartAtLogin,s.MetricsPilotPort,s.UsageRoots,s.BackupDailyCopies,s.BackupWeeklyCopies,s.BackupBudgetMiB,s.WifiInterfaceId,s.RequestSensorsAtLaunch,s.ExplainCriticalIncidents,backupFolder=s.BackupDirectory??""},
-            hub=data.Hub!=null,readers=data.View(data.DefaultHost).Snapshot.Collectors.Select(c=>new{c.Name,ok=J.Now<=c.NextAttempt+60&&c.LastError==null,last=c.LastCompleted}),folder=Paths.Root,source=Owner?"":sourceRoot};
+        return new{data.Mode,data.Locked,version=WebMode.Version,ai=choices.Ai,small=SmallModels(),pull,tray=TrayOn,canTray=Demo||OperatingSystem.IsWindows(),keys=WebAi.Providers.ToDictionary(p=>p,WebAi.HasKey),driveClient=data.Settings.DriveClientId,canSaveKeys=OperatingSystem.IsWindows(),bridge=AiBridge.Connected,localModels=data.Hosts.Any(h=>data.IsLocal(h.Id))?data.View(data.Hosts.First(h=>data.IsLocal(h.Id)).Id).Snapshot.Installed.Where(m=>!m.Name.Contains("embed",StringComparison.OrdinalIgnoreCase)).Select(m=>m.Name).Distinct():[],hosts=data.Hosts,
+            monitor=new{s.RetentionDays,s.LogRetentionDays,s.CollectLogs,s.ReadAgentUsage,s.EnableGateway,s.GatewayPort,s.TelemetryPort,s.OllamaUrl,s.VllmEndpoints,s.RemoteEndpoints,s.DailyTokenBudget,s.DailyCostBudgetUsd,s.TemperatureWarning,s.StartAtLogin,s.MetricsPilotPort,s.UsageRoots,backupNow=BackupFolder,s.BackupDailyCopies,s.BackupWeeklyCopies,s.BackupBudgetMiB,s.WifiInterfaceId,s.RequestSensorsAtLaunch,s.ExplainCriticalIncidents,backupFolder=s.BackupDirectory??""},
+            hub=data.Hub!=null||Demo,readers=data.View(data.DefaultHost).Snapshot.Collectors.Select(c=>new{c.Name,ok=J.Now<=c.NextAttempt+60&&c.LastError==null,last=c.LastCompleted}),folder=Paths.Root,source=Owner?"":sourceRoot};
     }
     public void Dispose(){stop.Cancel();jobs.Dispose();quotas.Dispose();disk.Dispose();ai.Dispose();testing?.Cancel();}
 }
@@ -292,12 +351,23 @@ public sealed partial class Storage
             using var r=c.ExecuteReader();var names=new List<string>();while(r.Read()){string id=r.GetString(0);names.Add(id[(id.IndexOf(':')+1)..]);}return names.Distinct().ToList();
         }
     }
-    /// <summary>Tokens per hour, day or week in local time. Trace-based sources are left out, as in every total.</summary>
-    internal List<(long At,long Input,long Output)> UsageBuckets(long since,long until,int step,long offset,string source,string model)
+    /// <summary>The same meaning of model and agent as in every total.</summary>
+    const string ByAgent=" AND (@p4='' OR model=@p4) AND (@p5='' OR session=@p5 OR source=@p5 OR EXISTS(SELECT 1 FROM request_traces t WHERE t.id=usage.id AND t.agent=@p5))";
+    /// <summary>Tokens per step, source and model in local time, for a stacked chart. Trace-based sources are left out, as in every total.</summary>
+    internal List<(long At,string Source,string Model,long Input,long Output)> UsageSplit(long since,long until,int step,long offset,string model="",string agent="")
     {
         lock(gate)
         {
-            using var c=Command("SELECT (time+@p2)/@p3*@p3-@p2,sum(input),sum(output) FROM usage WHERE time>=@p0 AND time<=@p1 AND source NOT LIKE '%OTLP%' AND (@p4='' OR source=@p4) AND (@p5='' OR model=@p5) GROUP BY 1 ORDER BY 1",since,until,offset,(long)step,source,model);
+            using var c=Command("SELECT (time+@p2)/@p3*@p3-@p2,source,model,sum(input),sum(output) FROM usage WHERE time>=@p0 AND time<=@p1 AND source NOT LIKE '%OTLP%'"+ByAgent+" GROUP BY 1,2,3 ORDER BY 1",since,until,offset,(long)step,model,agent);
+            using var r=c.ExecuteReader();var rows=new List<(long,string,string,long,long)>();while(r.Read())rows.Add((r.GetInt64(0),r.GetString(1),r.GetString(2),r.GetInt64(3),r.GetInt64(4)));return rows;
+        }
+    }
+    /// <summary>Tokens per hour, day or week in local time. Trace-based sources are left out, as in every total.</summary>
+    internal List<(long At,long Input,long Output)> UsageBuckets(long since,long until,int step,long offset,string source,string model,string agent="")
+    {
+        lock(gate)
+        {
+            using var c=Command("SELECT (time+@p2)/@p3*@p3-@p2,sum(input),sum(output) FROM usage WHERE time>=@p0 AND time<=@p1 AND source NOT LIKE '%OTLP%' AND (@p6='' OR source=@p6)"+ByAgent+" GROUP BY 1 ORDER BY 1",since,until,offset,(long)step,model,agent,source);
             using var r=c.ExecuteReader();var rows=new List<(long,long,long)>();while(r.Read())rows.Add((r.GetInt64(0),r.GetInt64(1),r.GetInt64(2)));return rows;
         }
     }

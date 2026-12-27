@@ -44,6 +44,38 @@ def main(exe: str) -> None:
             assert call(bad)[0]["isError"], bad
         print("PASS: invalid arguments are explained instead of failing the connection")
 
+        # The Automation Hub: Command Center lists every job, and can start one that also runs by itself.
+        opened = subprocess.Popen([exe, "--data-dir", folder, "--no-window", "--port", "11470"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            for _ in range(60):
+                time.sleep(1)
+                jobs = {j["id"]: j for j in call(tool("cc_jobs"))[0]["structuredContent"]["jobs"]} if (Path(folder) / "web.port").exists() else {}
+                if "hub-tokens-claude" in jobs:
+                    break
+            wanted = {"hub-tokens-" + n for n in ("claude", "codex", "antigravity", "ollama", "tools")} | {"hub-deep-sensors", "hub-alert-rules", "hub-readings"}
+            assert wanted <= jobs.keys(), wanted - jobs.keys()
+            talk = subprocess.Popen([exe, "--mcp", "--data-dir", folder], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+            def ask(message):
+                talk.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, **message}) + "\n")
+                talk.stdin.flush()
+                return json.loads(talk.stdout.readline())["result"]["structuredContent"]
+
+            for name in ("hub-tokens-claude", "hub-tokens-antigravity", "hub-tokens-tools"):
+                run = ask(tool("cc_job_run", job=name))["run"]
+                for _ in range(60):
+                    time.sleep(1)
+                    state = ask(tool("cc_job_status", run=run))
+                    if state["state"] not in ("running", "queued"):
+                        break
+                assert state["state"] in ("ok", "done", "succeeded"), state
+                print("PASS: Command Center started", name, "-", state.get("result"))
+            talk.stdin.close()
+            talk.wait(20)
+        finally:
+            opened.terminate()
+            opened.wait(20)
+
 
 if __name__ == "__main__":
     main(sys.argv[1])

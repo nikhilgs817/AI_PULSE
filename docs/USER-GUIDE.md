@@ -97,7 +97,7 @@ Sensors owns live measurements and sensor access. Its search filters device, sen
 
 Browse each exposed sensor with device, value, unit and source. This includes per-core load, clocks, temperatures, powers, fans and storage readings when supported. Top processes show CPU as a percentage of total host capacity and working-set memory. Working sets can overlap shared pages and should not be summed as exact physical usage.
 
-A sensor library can provide more readings after deep access is enabled. GPU and CPU temperatures are not interchangeable. The app rejects invalid temperatures and out-of-range GPU-load values rather than displaying them as healthy. The sensor-access card identifies a missing PawnIO driver, disconnected helper or connected-but-unsupported CPU sensor. **Connect deep sensors** opens the Windows administrator prompt. GPU VR SoC remains distinct from GPU core temperature.
+A sensor library can provide more readings after deep access is enabled. GPU and CPU temperatures are not interchangeable. The app rejects invalid temperatures and out-of-range GPU-load values rather than displaying them as healthy. The sensor-access card identifies a missing PawnIO driver, disconnected helper or connected-but-unsupported CPU sensor. **Connect deep sensors** opens the Windows administrator prompt the first time only. GPU VR SoC remains distinct from GPU core temperature.
 
 ## Models
 
@@ -190,7 +190,7 @@ Connect a [Prometheus endpoint](K3S.md) for cluster monitoring. The [monitoring 
 - **Read local usage metadata:** enables/disables future local log ingestion; existing retained records remain until retention/removal.
 - **Launch at sign-in:** registers a per-user startup entry. It does not create a privileged service.
 - **History retention:** 7–365 days, default 90. Increasing cannot recover deleted hardware readings; available older agent records are re-imported with deduplication. Reducing removes older live data during the next hourly cleanup. Longer retention and its backups use more disk space.
-- **Ask for deep-sensor permission at launch:** optional, off by default. Windows still requires your approval; it does not silently elevate or install a privileged service.
+- **Ask for deep-sensor permission at launch:** optional, off by default. It matters only until you allow the deep sensors once; after that they start without a question.
 - **Temperature warning:** threshold sustained for 30 seconds.
 - **Back up now / Restore:** create a verified snapshot or choose one to restore. Restore restarts the app after confirmation and retains the old database.
 - **Backup restore points and storage budget:** default 3 daily + 4 weekly archives within 512 MiB where possible. Snapshots are compacted and compressed; the latest is always retained even if oversized. These limits do not shorten your monitoring history. **Optimize existing backups** verifies and losslessly converts legacy snapshots before rotation. Restore accepts `.db.gz` and legacy `.db` with their checksum sidecars.

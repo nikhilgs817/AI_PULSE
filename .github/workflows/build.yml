@@ -63,12 +63,14 @@ jobs:
         shell: pwsh
         run: |
           Copy-Item ./build/win-x64/AiPulse.exe './build/win-x64/AI Pulse demo.exe'
-          $p=Start-Process './build/win-x64/AI Pulse demo.exe' -ArgumentList '--demo --no-window --port 11462' -WindowStyle Hidden -PassThru
+          $p=Start-Process './build/win-x64/AI Pulse demo.exe' -ArgumentList '--demo --no-window --tray --port 11462' -WindowStyle Hidden -PassThru
           $ok=$false;$clock=[Diagnostics.Stopwatch]::StartNew()
           foreach($i in 1..30){try{$now=Invoke-RestMethod http://127.0.0.1:11462/api/now;$ok=$now.hosts.Count -ge 3;if($ok){break}}catch{};Start-Sleep 1}
           if(!$ok){throw 'The new interface did not start'}
           Write-Host "Ready after $([int]$clock.Elapsed.TotalSeconds) seconds"
-          foreach($page in 'hardware?host=workstation&tab=live','usage?period=24h','automation','alerts','settings'){Invoke-RestMethod "http://127.0.0.1:11462/api/$page" | Out-Null}
+          $tray=$false;foreach($i in 1..10){$tray=(Invoke-RestMethod http://127.0.0.1:11462/health).tray;if($tray){break};Start-Sleep 1}
+          if(!$tray){throw 'No icon by the clock'}
+          foreach($page in 'hardware?host=workstation&tab=live','filters?host=workstation','computers','usage?period=24h','automation','alerts','settings'){Invoke-RestMethod "http://127.0.0.1:11462/api/$page" | Out-Null}
           if((Invoke-WebRequest http://127.0.0.1:11462/ -UseBasicParsing).StatusCode -ne 200){throw 'No page'}
           Stop-Process -Id $p.Id
           $p.WaitForExit()
@@ -105,9 +107,28 @@ jobs:
             (Get-Service AIPULSEAgent).WaitForStatus('Running',[TimeSpan]::FromSeconds(20))
             $p=Start-Process ./build/win-x64/AiPulse.exe -ArgumentList ('--check-fleet --hub-connection "'+$connection+'" --data-dir "'+$agent+'"') -WindowStyle Hidden -Wait -PassThru
             if($p.ExitCode -ne 0){throw 'Boot agent did not reach the hub'}
+            $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+            $p=Start-Process ./build/win-x64/AiPulse.exe -ArgumentList ('--allow-usage --usage-user '+$sid+' --usage-root "'+$env:USERPROFILE+'\.claude\projects" --data-dir "'+$config+'"') -WindowStyle Hidden -Wait -PassThru
+            if($p.ExitCode -ne 0){throw 'Token counting could not be turned on'}
+            (Get-Service AIPULSEAgent).WaitForStatus('Running',[TimeSpan]::FromSeconds(20))
+            $saved=Get-Content "$env:ProgramData\AIPULSE\agent\agent.json" -Raw | ConvertFrom-Json
+            if($saved.WindowsUserSid -ne $sid -or $saved.UsageRoots.Count -ne 1 -or !$saved.HostId){throw 'The agent settings are wrong after turning counting on'}
           } finally {
             foreach($role in @('agent','hub')){$p=Start-Process ./build/win-x64/AiPulse.exe -ArgumentList ('--remove-fleet '+$role+' --data-dir "'+$config+'"') -WindowStyle Hidden -Wait -PassThru}
           }
+      - name: Verify the deep sensor helper that starts without a question
+        shell: pwsh
+        run: |
+          $folder=Join-Path $PWD 'build/sensor-check';$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+          $p=Start-Process ./build/win-x64/AiPulse.exe -ArgumentList ('--install-sensor-task '+$sid+' --data-dir "'+$folder+'"') -WindowStyle Hidden -Wait -PassThru
+          if($p.ExitCode -ne 0){Get-Content (Join-Path $folder 'startup-error.txt');throw 'The sensor task was not made'}
+          $task=Get-ScheduledTask 'AI Pulse sensors'
+          if($task.Principal.UserId -notin 'SYSTEM','S-1-5-18' -or $task.Triggers.Count -ne 0){throw 'The sensor task has the wrong account or a start time'}
+          $p=Start-Process ./build/win-x64/AiPulse.exe -ArgumentList ('--sensor-check --data-dir "'+$folder+'"') -WindowStyle Hidden -Wait -PassThru
+          Get-Content (Join-Path $folder 'sensor-check.txt'),(Join-Path $folder 'startup-error.txt') -ErrorAction SilentlyContinue
+          if($p.ExitCode -ne 0){Get-ScheduledTaskInfo 'AI Pulse sensors';throw 'The sensor helper sent nothing'}
+          $p=Start-Process ./build/win-x64/AiPulse.exe -ArgumentList ('--remove-sensor-task --data-dir "'+$folder+'"') -WindowStyle Hidden -Wait -PassThru
+          if(Get-ScheduledTask 'AI Pulse sensors' -ErrorAction SilentlyContinue){throw 'The sensor task is still there'}
       - name: Verify the Command Center investigation tools
         run: python tests/mcp_smoke.py "$PWD/build/win-x64/AiPulse.exe"
         shell: bash
@@ -323,7 +344,7 @@ jobs:
       - name: Package DEB and validate installation
         run: |
           python3 scripts/package_linux.py
-          sudo apt-get install -y ./build/releases/ai-pulse_7.1.0_amd64.deb
+          sudo apt-get install -y ./build/releases/ai-pulse_8.0.0_amd64.deb
           ai-pulse --self-test --data-dir build/installed-test
           xvfb-run -a ai-pulse --data-dir build/installed-gui --capture --exit-after 1
           test -s build/installed-gui/compact-live.png
@@ -335,8 +356,8 @@ jobs:
           chmod +x tools/appimagetool.AppImage
           cd tools && ./appimagetool.AppImage --appimage-extract && cd ..
           APPIMAGETOOL="$PWD/tools/squashfs-root/AppRun" bash scripts/package-appimage.sh
-          chmod +x build/releases/AI-Pulse-7.1.0-x86_64.AppImage
-          build/releases/AI-Pulse-7.1.0-x86_64.AppImage --appimage-extract-and-run --self-test --data-dir build/appimage-test
+          chmod +x build/releases/AI-Pulse-8.0.0-x86_64.AppImage
+          build/releases/AI-Pulse-8.0.0-x86_64.AppImage --appimage-extract-and-run --self-test --data-dir build/appimage-test
           (cd build/releases && sha256sum *.deb *.AppImage > SHA256SUMS-linux.txt)
       - uses: actions/upload-artifact@v4
         with:

@@ -19,14 +19,35 @@ internal static class WebMode
     internal const int DefaultPort=11450;
     static readonly JsonSerializerOptions Json=new(JsonSerializerDefaults.Web);
     /// <summary>The program may carry its mode in its name, so a double-click needs no shortcut.</summary>
-    internal static bool Wanted(string[] args)=>args.Contains("--web")||args.Contains("--demo")||args.Length==0&&Path.GetFileNameWithoutExtension(Environment.ProcessPath??"") is "AI Pulse new look" or "AI Pulse demo";
+    internal static bool Wanted(string[] args)=>args.Contains("--web")||args.Contains("--demo")||Opens(args);
+    static bool Named(string[] args,string name)=>args.Length==0&&Path.GetFileNameWithoutExtension(Environment.ProcessPath??"")==name;
+    /// <summary>AI Pulse opened the ordinary way. Anything else on the command line is a tool, a test or the classic window.</summary>
+    internal static bool Opens(string[] args)
+    {
+        for(int i=0;i<args.Length;i++)
+            if(args[i] is "--data-dir" or "--port" or "--after"){if(++i==args.Length)return false;}
+            else if(args[i] is not ("--no-window" or "--tray"))return false;
+        return true;
+    }
+    /// <summary>Shows the interface that already runs on this folder. False when there is none.</summary>
+    internal static bool Show(string root)
+    {
+        try
+        {
+            string url="http://127.0.0.1:"+int.Parse(File.ReadAllText(Path.Combine(root,"web.port")).Trim())+"/";
+            using var http=new HttpClient(new SocketsHttpHandler{UseProxy=false}){Timeout=TimeSpan.FromSeconds(4)};
+            if(JsonDocument.Parse(http.GetStringAsync(url+"health").GetAwaiter().GetResult()).RootElement.Str("app")!="ai-pulse")return false;
+            OpenWindow(url);return true;
+        }
+        catch(Exception e)when(e is IOException or UnauthorizedAccessException or FormatException or HttpRequestException or TaskCanceledException or JsonException){return false;}
+    }
     static string? Value(string[] args,string name){int i=Array.IndexOf(args,name);return i<0?null:i+1<args.Length&&!args[i+1].StartsWith("--",StringComparison.Ordinal)?args[i+1]:throw new ArgumentException("Pass "+name+" followed by a value.");}
 
     internal static int Run(string[] args)
     {
-        bool demo=args.Contains("--demo")||args.Length==0&&Path.GetFileNameWithoutExtension(Environment.ProcessPath??"")=="AI Pulse demo";
-        string source=Path.GetFullPath(Value(args,"--source")??Paths.DefaultRoot);
-        string root=demo?Path.Combine(Path.GetTempPath(),"ai-pulse-demo-"+Environment.ProcessId):Path.GetFullPath(Value(args,"--data-dir")??Path.TrimEndingDirectorySeparator(Paths.DefaultRoot)+" new look");
+        bool demo=args.Contains("--demo")||Named(args,"AI Pulse demo"),own=!demo&&Opens(args)&&!Named(args,"AI Pulse new look");
+        string source=Path.GetFullPath(Value(args,own?"--data-dir":"--source")??Paths.DefaultRoot);
+        string root=own?source:demo?Path.Combine(Path.GetTempPath(),"ai-pulse-demo-"+Environment.ProcessId):Path.GetFullPath(Value(args,"--data-dir")??Path.TrimEndingDirectorySeparator(Paths.DefaultRoot)+" new look");
         int port=int.TryParse(Value(args,"--port"),out int wanted)&&wanted is >0 and <=65535?wanted:DefaultPort;bool window=!args.Contains("--no-window");
         if(demo)foreach(var old in Directory.EnumerateDirectories(Path.GetTempPath(),"ai-pulse-demo-*"))
             // A demo that was ended by force leaves its folder behind. Its number is the process that made it.
@@ -34,7 +55,7 @@ internal static class WebMode
         Paths.Initialize(["--data-dir",root]);
         // After a restart the program before this one still has to let go of the folder and the port.
         if(int.TryParse(Value(args,"--after"),out int before))try{using var old=Process.GetProcessById(before);old.WaitForExit(15000);}catch(ArgumentException){}
-        FileStream? held=null;
+        FileStream? held=null,instance=null;
         try
         {
             try{held=new FileStream(Path.Combine(root,"web.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);}
@@ -44,6 +65,10 @@ internal static class WebMode
                 if(window&&File.Exists(Path.Combine(root,"web.port")))OpenWindow("http://127.0.0.1:"+File.ReadAllText(Path.Combine(root,"web.port")).Trim()+"/");
                 return 0;
             }
+            // The classic window and this one never look after the same history at once.
+            if(root==source)
+                try{instance=new FileStream(Path.Combine(root,"instance.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);}
+                catch(IOException){if(InstanceActivation.TryShow())return 0;throw;}
             string next=Path.Combine(root,"restore-next.txt");
             string? restored=null;
             if(File.Exists(next)){string backup=File.ReadAllText(next);File.Delete(next);Storage.RestoreClosedDatabase(backup,Paths.Database);restored=Path.GetFileName(backup);}
@@ -62,18 +87,23 @@ internal static class WebMode
             using var ended=new CancellationTokenSource();
             app.Lifetime.ApplicationStopping.Register(ended.Cancel);api.StopRequested+=()=>ended.Cancel();
             var shown=window&&!args.Contains("--after")?OpenWindow(url):null; // after a restart the window is still there
-            // With a window of its own the program ends soon after the last page is closed. Without one it runs until it is stopped.
+            void Wait()
+            {
+            // With a window of its own the program ends soon after the last page is closed, unless it stays by the clock. Without one it runs until it is stopped.
             while(!ended.IsCancellationRequested)
             {
                 ended.Token.WaitHandle.WaitOne(5000);
-                if(window&&J.Now-api.LastRequest>(shown==null?600:shown.HasExited?30:8*3600))break;
+                if(window&&!(Tray.Ready&&api.TrayOn)&&J.Now-api.LastRequest>(shown==null?600:shown.HasExited?30:8*3600))break;
             }
+            }
+            // The icon by the clock needs the main thread, so the waiting moves to another one.
+            if(OperatingSystem.IsWindows()&&(window||args.Contains("--tray")))Tray.Run(Wait,()=>OpenWindow(url),()=>OpenWindow(url+"?small"),ended.Cancel);else Wait();
             app.StopAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();app.DisposeAsync().AsTask().GetAwaiter().GetResult();
             return 0;
         }
         finally
         {
-            held?.Dispose();
+            instance?.Dispose();held?.Dispose();
             if(demo)try{Directory.Delete(root,true);}catch(Exception e)when(e is IOException or UnauthorizedAccessException){}
         }
     }
@@ -106,11 +136,11 @@ internal static class WebMode
                 context.Response.StatusCode=known?400:500;await context.Response.WriteAsJsonAsync(new{error=known?e.Message:e is InvalidOperationException?e.Message:"This could not be read just now."},Json);
             }
         });
-        foreach(var (path,file,type) in new[]{("/","index.html","text/html; charset=utf-8"),("/app.css","app.css","text/css; charset=utf-8"),("/pulse.css","pulse.css","text/css; charset=utf-8"),("/pulse.js","pulse.js","text/javascript; charset=utf-8"),("/pages.js","pages.js","text/javascript; charset=utf-8"),("/app.js","app.js","text/javascript; charset=utf-8"),("/red-hat-display.woff2","red-hat-display.woff2","font/woff2"),("/red-hat-text.woff2","red-hat-text.woff2","font/woff2"),("/fonts-license.txt","FONTS-LICENSE.txt","text/plain; charset=utf-8"),("/icon.png","pulse.png","image/png")})
+        foreach(var (path,file,type) in new[]{("/","index.html","text/html; charset=utf-8"),("/app.css","app.css","text/css; charset=utf-8"),("/wordmark.png","wordmark.png","image/png"),("/charts.js","charts.js","text/javascript; charset=utf-8"),("/pulse.js","pulse.js","text/javascript; charset=utf-8"),("/pages.js","pages.js","text/javascript; charset=utf-8"),("/app.js","app.js","text/javascript; charset=utf-8"),("/icon.png","pulse.png","image/png")})
         {
             var bytes=Asset(file);app.MapGet(path,()=>Results.Bytes(bytes,type));
         }
-        app.MapGet("/health",()=>Results.Json(new{app="ai-pulse",version=Version,mode=api.Mode},Json));
+        app.MapGet("/health",()=>Results.Json(new{app="ai-pulse",version=Version,mode=api.Mode,tray=Tray.Ready},Json));
         app.MapGet("/api/{page}",async(string page,HttpContext context)=>Results.Json(await api.Get(page,context.Request.Query,context.RequestAborted),Json));
         app.MapPost("/api/do/{action}",async(string action,HttpContext context)=>
         {

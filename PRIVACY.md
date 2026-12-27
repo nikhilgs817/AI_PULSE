@@ -4,7 +4,7 @@ AIPULSE has no advertising, usage analytics or account sign-in. It stores hardwa
 
 ## AI tools and local gateway
 
-The supported Codex/Claude Code readers parse allowlisted usage metadata from readable local files. They do not persist prompts, replies or tool-body content. Windows service metadata access is scoped to the configured signed-in user's permissions; it waits when that user is unavailable. AIPULSE does not collect AI provider account passwords or subscription billing data.
+The supported Codex, Claude Code and Antigravity readers parse allowlisted usage metadata (counts, model names and times) from readable local files. They do not persist prompts, replies or tool-body content. Windows service metadata access is scoped to the configured signed-in user's permissions; it waits when that user is unavailable. A service counts tokens only after you turn that on, and Windows asks for administrator approval first. AIPULSE does not collect AI provider account passwords or subscription billing data.
 
 The optional loopback Ollama gateway forwards the request/response bytes needed for inference to the configured Ollama server. Those bytes can contain prompts and generated content, but only allowlisted usage metadata is persisted by AIPULSE. Its default destination is local. An operator choosing a remote model endpoint is responsible for that server's policy. AIPULSE is independent of Ollama, OpenAI and Anthropic; their software and services have their own privacy policies.
 

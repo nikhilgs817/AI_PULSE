@@ -108,6 +108,7 @@ public sealed partial class FleetHub : IDisposable
     public static void ValidateSnapshot(HostSnapshot s)
     {
         if(s.Collectors==null||s.Collectors.Count>64||s.Collectors.Any(c=>c==null||string.IsNullOrEmpty(c.Name)||c.Name.Length>100||c.LastError?.Length>120||c.NextAttempt is <0 or >253402300799L||c.LastCompleted is <0 or >253402300799L))throw new InvalidDataException("Invalid collectors");
+        if(s.Jobs==null||s.Jobs.Count>50||s.Jobs.Any(j=>j is null or {Length:>60})||s.Done==null||s.Done.Count>50||s.Done.Any(d=>d?.Id is null or {Length:>40}||d.Text is null or {Length:>400}))throw new InvalidDataException("Invalid jobs");
         if(s.AgentSentAt is <0 or >253402300799L||s.SampledAt is <0 or >253402300799L||s.Readings.Count>5000||s.Models.Count>1000||s.Installed.Count>5000||s.Inventory.Count>5000||s.Processes.Count>1000||s.AgentApps.Sum(a=>a.Processes.Count)>10000||s.ModelStatus.Count>100||s.ActiveRequests.Count>1000||s.ActiveRequests.Values.Any(n=>n<0||n>100000)||s.LogicalProcessors is <1 or >65536)throw new InvalidDataException("Invalid snapshot bounds");
         if(s.SampledAt>0)Storage.ValidateEvent(new(1,"sample",JsonSerializer.Serialize(new SamplePayload(J.Now,s.Readings))));
         // Re-serialization size also bounds nested names and arrays before persistence/querying.
@@ -306,7 +307,8 @@ public sealed partial class FleetHub : IDisposable
         app.MapGet("/fleet/v1/state/{id}",(string id)=>View(id,0,true) is {} view?Results.Ok(view):Results.NotFound());
         app.MapGet("/fleet/v1/hosts/{id}",(string id,long? after)=>View(id,Math.Max(0,after??0)) is {} view?Results.Ok(view):Results.NotFound());
         app.MapPost("/fleet/v1/revoke/{id}",(string id)=>Revoke(id)?Results.Ok():Results.NotFound());
-        app.MapPost("/fleet/v1/live",(HttpContext c,HostSnapshot s)=>{Live((RegisteredHost)c.Items["host"]!,s);return Results.Ok();});
+        app.MapPost("/fleet/v1/live",(HttpContext c,HostSnapshot s)=>{var host=(RegisteredHost)c.Items["host"]!;Live(host,s);return Results.Ok(Waiting(host));});
+        app.MapPost("/fleet/v1/run/{id}",(string id,AgentTaskAsk ask)=>Ask(id,ask.Job));
         app.MapPost("/fleet/v1/ingest",(HttpContext c,IngestBatch b)=>Ingest((RegisteredHost)c.Items["host"]!,b));
         using var maintenanceStop=CancellationTokenSource.CreateLinkedTokenSource(ct);
         var maintenance=Task.Run(async()=>{while(!maintenanceStop.IsCancellationRequested){try{await Task.Delay(TimeSpan.FromHours(1),maintenanceStop.Token);Maintain();}catch(OperationCanceledException){}catch(Exception e){Paths.Log("hub-maintenance",e);}}});

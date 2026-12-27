@@ -1,4 +1,4 @@
-#define AppVersion "7.1.0"
+#define AppVersion "8.0.0"
 #ifndef SourceDir
   #define SourceDir "..\build\win-x64"
 #endif
@@ -44,6 +44,7 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 
 [Icons]
 Name: "{group}\AI Pulse"; Filename: "{app}\AiPulse.exe"; Parameters: "{code:GetDataArguments}"
+Name: "{group}\AI Pulse, earlier window"; Filename: "{app}\AiPulse.exe"; Parameters: "--classic {code:GetDataArguments}"
 Name: "{group}\Uninstall AI Pulse"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\AI Pulse"; Filename: "{app}\AiPulse.exe"; Parameters: "{code:GetDataArguments}"; Tasks: desktopicon
 

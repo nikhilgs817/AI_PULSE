@@ -182,9 +182,63 @@ public sealed class WebTests : IDisposable
             Assert.Equal(HttpStatusCode.Forbidden,await Send(HttpMethod.Get,"/api/now",("Origin","https://attacker.example")));
             Assert.Equal(HttpStatusCode.Forbidden,await Send(HttpMethod.Post,"/api/do/stop"));
             Assert.Equal(HttpStatusCode.BadRequest,await Send(HttpMethod.Get,"/api/report?file=..%2Fsettings.json"));
-            foreach(var file in new[]{"/pulse.js","/pages.js","/app.js","/app.css","/pulse.css","/icon.png"})Assert.Equal(HttpStatusCode.OK,await Send(HttpMethod.Get,file));
+            foreach(var file in new[]{"/pulse.js","/charts.js","/pages.js","/app.js","/app.css","/wordmark.png","/icon.png"})Assert.Equal(HttpStatusCode.OK,await Send(HttpMethod.Get,file));
         }
         finally{await app.StopAsync();await app.DisposeAsync();}
+    }
+    static async Task Serve(WebSource data,string current,Func<Func<string,Task<JsonElement>>,Func<string,object,Task<(bool Ok,string Text)>>,Task> check)
+    {
+        using var api=new WebApi(data,current);var app=WebMode.Build(api,Port());await app.StartAsync();
+        try
+        {
+            using var http=new HttpClient{BaseAddress=new(app.Urls.First())};
+            await check(path=>http.GetFromJsonAsync<JsonElement>("/api/"+path),async(action,body)=>
+            {
+                using var ask=new HttpRequestMessage(HttpMethod.Post,"/api/do/"+action){Content=JsonContent.Create(body)};ask.Headers.Add("X-AI-Pulse","1");
+                using var answer=await http.SendAsync(ask);return(answer.IsSuccessStatusCode,await answer.Content.ReadAsStringAsync());
+            });
+        }
+        finally{await app.StopAsync();await app.DisposeAsync();}
+    }
+
+    [Fact]
+    public async Task OneFilterCountsTheSameOnEveryPageAndLogsCoverAllComputers()
+    {
+        Paths.Initialize(["--data-dir",Path.Combine(root,"demo")]);using var data=WebSource.Create(root,true);data.Start();
+        await Serve(data,root,async(get,act)=>
+        {
+            var filters=await get("filters?host=workstation");string model=filters.GetProperty("models")[0].GetString()!;Assert.True(filters.GetProperty("labs").GetArrayLength()>0);
+            long all=(await get("usage?period=30d&host=workstation")).GetProperty("total").GetInt64(),sum=0;
+            foreach(var m in filters.GetProperty("models").EnumerateArray())sum+=(await get($"usage?period=30d&host=workstation&model={Uri.EscapeDataString(m.GetString()!)}")).GetProperty("total").GetInt64();
+            Assert.True(all>0);Assert.InRange(sum,1,all);
+            Assert.All((await get($"agents?host=workstation&days=30&q=&model={Uri.EscapeDataString(model)}")).GetProperty("sessions").EnumerateArray(),s=>Assert.Equal(model,s.GetProperty("model").GetString()));
+            long now=J.Now;var logs=await get($"logs?host=all&from={now-86400}&to={now}&text=&level=&limit=300");
+            Assert.True(logs.EnumerateArray().Select(l=>l.GetProperty("hostId").GetString()).Distinct().Count()>1);
+            var net=(await get("now?host=workstation")).GetProperty("network");string other=net.GetProperty("list").EnumerateArray().First(n=>n.GetProperty("id").GetString()!=net.GetProperty("id").GetString()).GetProperty("id").GetString()!;
+            Assert.True((await act("adapter",new{id=other,host="workstation"})).Ok);Assert.Equal(other,(await get("now?host=workstation")).GetProperty("network").GetProperty("id").GetString());
+            Assert.False((await act("adapter",new{id="no-such-adapter",host="workstation"})).Ok);
+        });
+    }
+
+    [Fact]
+    public async Task FoldersSignInAndPairingFilesAreCheckedBeforeTheyAreSaved()
+    {
+        string own=Path.Combine(root,"own");Paths.Initialize(["--data-dir",own]);using var data=WebSource.Create(own,false);
+        await Serve(data,own,async(get,act)=>
+        {
+            Task<(bool Ok,string Text)> Save(string key,string value)=>act("monitor",new{settings=new Dictionary<string,string>{[key]=value}});
+            Assert.False((await Save("backupFolder","copies")).Ok);Assert.False((await Save("usageRoots","logs/codex")).Ok);
+            string copies=Path.Combine(root,"copies");Assert.True((await Save("backupFolder",copies)).Ok);Assert.Equal(copies,data.Settings.BackupDirectory);
+            Assert.True((await Save("usageRoots",root+"\n\n"+copies)).Ok);Assert.Equal([root,copies],data.Settings.UsageRoots);
+            Assert.False((await act("drive-client",new{id="not-a-client",secret="abc"})).Ok);
+            const string secret="a-made-up-secret";
+            if(!OperatingSystem.IsWindows())Assert.False((await act("drive-client",new{id="1-demo.apps.googleusercontent.com",secret})).Ok);
+            Assert.DoesNotContain(Directory.GetFiles(own,"*.json",SearchOption.AllDirectories),f=>File.ReadAllText(f).Contains(secret));
+            Assert.False((await act("agent-install",new{pairing="not a pairing file",history=false,tokens=false})).Ok);
+            Assert.False((await act("hub-connect",new{url="http://192.0.2.10:11440",fingerprint="",token="x",network="Internet"})).Ok);
+            Assert.False(data.Settings.FleetDashboard);
+            Assert.Contains((await get("automation")).GetProperty("jobs").EnumerateArray(),j=>j.GetProperty("id").GetString()=="shrink");
+        });
     }
     static int Port(){using var l=new System.Net.Sockets.TcpListener(IPAddress.Loopback,0);l.Start();return ((IPEndPoint)l.LocalEndpoint).Port;}
 }

@@ -11,6 +11,7 @@ public sealed class AgentUsage(Storage db,List<string>? configuredRoots=null,Met
     int nextFile;
     int readErrors;
     int parseErrors;
+    readonly AntigravityUsage antigravity=new(db);
     readonly object importGate=new();
     const string SpawnImportVersion="agent-spawn-import-v1";
     public void SetRetention(int days)
@@ -31,7 +32,44 @@ public sealed class AgentUsage(Storage db,List<string>? configuredRoots=null,Met
     T ReadUser<T>(Func<T> work)=>access==null?work():access.Read(work);
     public void Poll(CancellationToken ct=default)
     {lock(importGate)try{PollCore(ct);}catch(MetadataUserUnavailableException e){Status=e.Message;}}
-    void PollCore(CancellationToken ct)
+    /// <summary>Goes through every saved session of one tool now, instead of a few at a time. Returns how many there are and how many had something new.</summary>
+    internal (int Files,int News) CountAll(string source,CancellationToken ct)
+    {
+        if(source==AntigravityUsage.Source)
+        {
+            lock(importGate){antigravity.News=0;PollAntigravity(ct);}
+            // The lock is let go between rounds, so the usual count is not held up.
+            for(int left=int.MaxValue,stuck=0;;)
+            {
+                ct.ThrowIfCancellationRequested();
+                lock(importGate)
+                {
+                    // A conversation in use right now is read by the next usual count.
+                    stuck=antigravity.Waiting<left?0:stuck+1;left=antigravity.Waiting;
+                    if(left==0||stuck>2)return(antigravity.Files,antigravity.News);
+                    PollAntigravity(ct);
+                }
+            }
+        }
+        List<string> mine;lock(importGate){nextScan=DateTime.MinValue;nextFile=0;PollCore(ct,scanOnly:true);mine=files.Where(f=>Codex(f)==(source=="Codex")).ToList();}
+        int news=0;
+        foreach(var file in mine)
+        {
+            long first=db.Checkpoint(file).Offset,before;
+            do
+            {
+                ct.ThrowIfCancellationRequested();before=db.Checkpoint(file).Offset;
+                try{lock(importGate)ReadNew(file,ct);}
+                catch(Exception e)when(e is IOException or UnauthorizedAccessException or JsonException){Paths.Log("usage-reader",e);break;}
+            }while(db.Checkpoint(file).Offset!=before);
+            if(before!=first)news++;
+        }
+        lock(importGate)PollCore(ct);
+        return(mine.Count,news);
+    }
+    static bool Codex(string file)=>file.Contains(Path.DirectorySeparatorChar+"sessions"+Path.DirectorySeparatorChar)&&!file.Contains(Path.DirectorySeparatorChar+".claude"+Path.DirectorySeparatorChar);
+    void PollAntigravity(CancellationToken ct)=>antigravity.Poll(AntigravityUsage.Roots(configuredRoots??[],Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)),ct,access==null?null:work=>access.Read(work));
+    void PollCore(CancellationToken ct,bool scanOnly=false)
     {
         ct.ThrowIfCancellationRequested();
         if(db.SyncState(SpawnImportVersion)!="yes")
@@ -64,6 +102,7 @@ public sealed class AgentUsage(Storage db,List<string>? configuredRoots=null,Met
                 return found.OrderByDescending(File.GetLastWriteTimeUtc).ToList();
             });nextScan=DateTime.UtcNow.AddSeconds(30);
         }
+        if(scanOnly)return;
         // Revisit hottest files each pass and rotate the backlog. Keep work bounded so sampling stays responsive.
         var selected=files.Take(4).Concat(files.Skip(nextFile).Take(4)).Distinct().ToArray();nextFile=files.Count==0?0:(nextFile+4)%files.Count;
         readErrors=0;parseErrors=0;
@@ -81,6 +120,7 @@ public sealed class AgentUsage(Storage db,List<string>? configuredRoots=null,Met
             var c=db.TokenCoverage(J.Now).FirstOrDefault(c=>c.Source==source);
             db.SourceState(source,readErrors>0||parseErrors>0?"Read errors":c==null?"No observations":J.Now-c.LastSeen>3600?"No recent records":"Receiving",source=="Claude Code"?"Session JSONL metadata only. Desktop Chat/Cowork may not expose exact token counts. "+Status:Status,c?.LastSeen??0);
         }
+        PollAntigravity(ct);
         db.SourceState("Claude desktop Chat","No token ledger","Chat usage is not exposed by this local session importer. Subscription percentages are not token counts.");
         if(!db.SourceStates().Any(s=>s.Source=="Claude Cowork"&&s.LastObserved>0))db.SourceState("Claude Cowork","Needs exporter","Desktop/cloud Cowork is separate from Code. Official OTLP export requires eligible Team/Enterprise admin setup; local process activity is not token usage.");
     }
@@ -104,7 +144,7 @@ public sealed class AgentUsage(Storage db,List<string>? configuredRoots=null,Met
         if(block.Reset)state=new();if(block.Read<=0)return;
         long offset=block.Offset;var bytes=block.Bytes;int read=block.Read,length=block.Length;int last=Array.LastIndexOf(bytes,(byte)'\n',read-1,read);
         if(last<0){if(length>=4*1024*1024){state.SkippingOversizedLine=true;db.Checkpoint(file,offset+read,JsonSerializer.Serialize(state));}return;}
-        bool codex=file.Contains(Path.DirectorySeparatorChar+"sessions"+Path.DirectorySeparatorChar)&&!file.Contains(Path.DirectorySeparatorChar+".claude"+Path.DirectorySeparatorChar);
+        bool codex=Codex(file);
         int start=state.SkippingOversizedLine?Array.IndexOf(bytes,(byte)'\n',0,read)+1:0;state.SkippingOversizedLine=false;
         for(int i=start;i<=last;i++)if(bytes[i]==10)
         {
@@ -124,7 +164,7 @@ public sealed class AgentUsage(Storage db,List<string>? configuredRoots=null,Met
         // Bound its heartbeat to observation time. Usage and provider event times stay untouched.
         var age=DateTime.UtcNow-modified;if(age<TimeSpan.FromSeconds(-60)||age>TimeSpan.FromMinutes(5))return;
         var state=JsonSerializer.Deserialize<ParseState>(db.Checkpoint(file).State);if(state==null||state.Session=="")return;
-        bool codex=file.Contains(Path.DirectorySeparatorChar+"sessions"+Path.DirectorySeparatorChar)&&!file.Contains(Path.DirectorySeparatorChar+".claude"+Path.DirectorySeparatorChar);
+        bool codex=Codex(file);
         db.Session(state.Session,codex?"Codex":"Claude Code",state.Model,"Recent activity",Math.Min(J.Now,new DateTimeOffset(modified).ToUnixTimeSeconds()));
     }
     public static void Parse(JsonElement j,bool codex,ParseState s,string fallback,Storage db)
