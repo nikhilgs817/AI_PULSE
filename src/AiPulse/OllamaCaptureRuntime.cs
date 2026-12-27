@@ -49,7 +49,8 @@ internal static class OllamaRuntimeProbe
     internal const string ReadKeyHeader = "X-AIPULSE-Read-Key";
     internal const string LedgerHeader = "X-AIPULSE-Store";
     internal const string RuntimePath = "/aipulse/runtime";
-    static readonly HttpClient client = new(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false })
+    // No connection is kept: while the relay restarts, a new one reaches Ollama itself, and a kept one would stay there.
+    static readonly HttpClient client = new(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, PooledConnectionLifetime = TimeSpan.Zero })
     {
         Timeout = TimeSpan.FromSeconds(1.5),
         MaxResponseContentBufferSize = 1024 * 1024

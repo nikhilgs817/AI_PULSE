@@ -111,7 +111,7 @@ public static class UsageRelay
 public sealed class UsageRelayClient(Storage db) : IDisposable
 {
     const string Source = "Persistent Ollama capture";
-    readonly HttpClient client = new(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false })
+    readonly HttpClient client = new(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, PooledConnectionLifetime = TimeSpan.Zero })
     {
         Timeout = TimeSpan.FromSeconds(4),
         MaxResponseContentBufferSize = 2 * 1024 * 1024
