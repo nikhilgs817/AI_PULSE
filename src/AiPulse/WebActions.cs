@@ -360,9 +360,7 @@ internal sealed partial class WebApi
         {
             if(Demo)return $"Version {WebMode.Version} is the newest (demo)";
             using var http=new HttpClient{Timeout=TimeSpan.FromSeconds(20)};http.DefaultRequestHeaders.UserAgent.ParseAdd("ai-pulse");
-            using var answer=await http.GetAsync("https://api.github.com/repos/nikhilgs817/AI_PULSE/releases/latest",ct);if(!answer.IsSuccessStatusCode)throw new WebDataException("GitHub didn't answer. Try again later.");
-            using var doc=JsonDocument.Parse(await answer.Content.ReadAsStringAsync(ct));string tag=doc.RootElement.Str("tag_name").TrimStart('v');
-            return System.Version.TryParse(tag,out var newest)&&System.Version.TryParse(WebMode.Version,out var have)&&newest>have?$"Version {tag} is available":$"Version {WebMode.Version} is the newest";
+            return await UpdateCheck.Ask(http,WebMode.Version,choices.Previews,ct);
         }){Button="Check"});
         list.Add(new("sweep",hand,"Test how many requests a model can take",choices.SweepModel==""?"Sends more and more requests together. The GPU is busy for about a minute.":$"Runs again with {choices.SweepModel}. The GPU is busy for about a minute.",never,ct=>Test("sweep",choices.SweepModel,"",ct)){Opens=()=>choices.SweepModel==""?"tests":null});
         list.Add(new("evals",hand,"Test if the answers stayed good",choices.EvalsModel==""?"Asks your own questions and compares the answers with the ones you expect.":$"Asks {choices.EvalsSuite} again with {choices.EvalsModel}.",never,ct=>Test("evals",choices.EvalsModel,choices.EvalsSuite,ct)){Opens=()=>choices.EvalsModel==""?"tests":null});

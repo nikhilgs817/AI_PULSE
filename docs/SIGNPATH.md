@@ -30,7 +30,7 @@ Returned files must have a valid Authenticode chain, the configured signer, a ti
 
 The portable ZIP is created after application signing. `SIGNING-VERIFICATION.json` records signed file hashes, signer/timestamp identity, final Windows package hashes, repository, commit and run ID. Checksums are generated last. The Windows install/uninstall test runs against the signed result.
 
-After the complete Windows/Ubuntu build succeeds, create a draft targeting that exact full commit. Run **Publish verified release artifacts** with its run ID, tag and `require_signed_windows=true`. Publication checks the verification receipt and all uploaded asset digests. An explicitly unsigned preview requires setting this flag to false and labeling the release accordingly. Existing published releases cannot be modified by this workflow.
+After the complete Windows/Ubuntu build succeeds, create a draft targeting that exact full commit. Run **Publish verified release artifacts** with its run ID, tag and `require_signed_windows=true`. Publication checks the verification receipt and all uploaded asset digests. An unsigned release requires setting this flag to false. Publication marks every release as a normal release, not a pre-release, so that the update check and `releases/latest` find it. Existing published releases cannot be modified by this workflow.
 
 ## Limits and recovery
 

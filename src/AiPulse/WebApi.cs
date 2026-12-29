@@ -11,6 +11,8 @@ internal sealed class WebChoices
     public AiChoice Ai {get;set;}=new();
     public string CopyFolder {get;set;}="";
     public int ReportDays {get;set;}=90;
+    /// <summary>"Look for a new version" also counts previews.</summary>
+    public bool Previews {get;set;}
     public string SweepModel {get;set;}="";
     public string EvalsModel {get;set;}="";
     public string EvalsSuite {get;set;}="";

@@ -67,12 +67,16 @@ class PublicationTests(unittest.TestCase):
         return json.dumps(value)
 
     def execute(self):
+        self.files['SHA256SUMS.txt'] = Path('build/release-upload/SHA256SUMS.txt')
         with patch.dict(os.environ, self.env), patch('sys.argv', [str(SCRIPT), 'publish']), patch('subprocess.check_output', side_effect=self.api), patch('subprocess.run', side_effect=lambda command, **kw: self.calls.append(command)):
             runpy.run_path(str(SCRIPT), run_name='__main__')
 
     def test_accepts_matching_successful_signed_build(self):
         self.stage(); self.execute()
         self.assertEqual(len(self.calls), 2)
+        listed = Path('build/release-upload/SHA256SUMS.txt').read_text().splitlines()
+        self.assertEqual(len(listed), 5)
+        self.assertIn('--prerelease=false', self.calls[1])
 
     def test_rejects_wrong_commit(self):
         self.run['head_sha'] = 'c' * 40; self.stage()
