@@ -1,0 +1,85 @@
+name: Upgrade test on clean machines
+# Run after a release is published: it installs the published files on new Windows and Ubuntu machines.
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: Release to update from and go back to
+        required: true
+        default: v7.1.0
+      to:
+        description: Release under test
+        required: true
+permissions:
+  contents: read
+env:
+  GH_TOKEN: ${{ github.token }}
+  FROM: ${{ inputs.from }}
+  TO: ${{ inputs.to }}
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download both releases and check their checksums
+        shell: pwsh
+        run: |
+          foreach($tag in $env:FROM,$env:TO){
+            gh release download $tag --dir "build/$tag" --pattern 'AI-Pulse-Setup-*.exe' --pattern 'SHA256SUMS-windows.txt'
+            if($LASTEXITCODE){throw "Download of $tag failed"}
+            $setup=Get-Item "build/$tag/AI-Pulse-Setup-*.exe"
+            $line=Get-Content "build/$tag/SHA256SUMS-windows.txt" | Where-Object { $_ -like "*$($setup.Name)" }
+            if($line.Split()[0] -ne (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()){throw "Checksum of $tag does not match"}
+          }
+      - name: Install, open the demo, update, go back and uninstall
+        shell: pwsh
+        run: |
+          $app=Join-Path $PWD 'build/app';$data=Join-Path $PWD 'build/history';$db=Join-Path $data 'data/pulse.db'
+          function Run($file,$arguments){$p=Start-Process $file -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru;if($p.ExitCode -ne 0){throw "$file $arguments ended with $($p.ExitCode)"}}
+          function Install($tag){Run (Get-Item "build/$tag/AI-Pulse-Setup-*.exe").FullName ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="'+$app+'" /DATA_DIR="'+$data+'"');Write-Host "Installed $((Get-Item "$app/AiPulse.exe").VersionInfo.FileVersion)"}
+          function Remove-App{Run "$app/unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART';Start-Sleep 5;if(Test-Path "$app/AiPulse.exe"){throw 'The app is still there'}}
+          function Record($seconds){Run "$app/AiPulse.exe" ('--collect --seconds '+$seconds+' --data-dir "'+$data+'"')}
+          function History($action,$list){python scripts/history_check.py $action $db "build/$list";if($LASTEXITCODE){throw 'History check failed'}}
+
+          Install $env:TO
+          $demo=Start-Process "$app/AiPulse.exe" -ArgumentList '--demo --no-window --tray --port 11462' -WindowStyle Hidden -PassThru
+          $ok=$false;foreach($i in 1..30){try{$ok=(Invoke-RestMethod http://127.0.0.1:11462/api/now).hosts.Count -ge 3}catch{};if($ok){break};Start-Sleep 1}
+          if(!$ok){throw 'The demo did not open'}
+          Stop-Process -Id $demo.Id;$demo.WaitForExit();Remove-App
+
+          Install $env:FROM;Record 60;History save before.json
+          Install $env:TO;History check before.json;Record 30;History check before.json;History save updated.json
+          Install $env:FROM;History check updated.json;Record 20;History check updated.json
+          Remove-App;History check updated.json
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download both releases and check their checksums
+        run: |
+          for tag in "$FROM" "$TO"; do
+            gh release download "$tag" --dir "build/$tag" --pattern '*.deb' --pattern '*.AppImage' --pattern 'SHA256SUMS-linux.txt'
+            (cd "build/$tag" && sha256sum -c SHA256SUMS-linux.txt)
+          done
+      - name: Install, open the demo, update, go back and uninstall
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libx11-6 libice6 libsm6 libfontconfig1
+          data="$PWD/build/history"; db="$data/data/pulse.db"
+          install() { sudo apt-get install -y --allow-downgrades "$PWD/build/$1/"*.deb; dpkg-query -W ai-pulse; }
+          record() { ai-pulse --collect --seconds "$1" --data-dir "$data"; }
+          history() { python3 scripts/history_check.py "$1" "$db" "build/$2"; }
+
+          install "$TO"
+          ai-pulse --demo --no-window --port 11462 &
+          for i in $(seq 30); do curl -fs http://127.0.0.1:11462/api/now | grep -q hosts && break; sleep 1; done
+          curl -fs http://127.0.0.1:11462/api/now | grep -q hosts
+          kill %1; wait || true
+          chmod +x "build/$TO/"*.AppImage
+          "build/$TO/"*.AppImage --appimage-extract-and-run --self-test --data-dir "$PWD/build/appimage-test"
+          sudo apt-get remove -y ai-pulse
+
+          install "$FROM"; record 60; history save before.json
+          install "$TO"; history check before.json; record 30; history check before.json; history save updated.json
+          install "$FROM"; history check updated.json; record 20; history check updated.json
+          sudo apt-get remove -y ai-pulse; history check updated.json

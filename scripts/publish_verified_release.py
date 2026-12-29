@@ -64,10 +64,16 @@ if require_signed:
     package_names = {f'AI-Pulse-Setup-{version}-x64.exe', f'AI-Pulse-{version}-win-x64-portable.zip'}
     assert set(receipt['Packages']) == package_names
     assert all(receipt['Packages'][name] == digests[name] for name in package_names)
+# One list of every checksum, beside the two per system that Command Center reads.
+combined = Path('build/release-upload/SHA256SUMS.txt')
+combined.write_text(''.join(f'{digests[p.name]}  {p.name}\n' for p in sorted(files, key=lambda p: p.name) if not p.name.startswith('SHA256SUMS-')), encoding='utf-8', newline='\n')
+digests[combined.name] = hashlib.sha256(combined.read_bytes()).hexdigest()
+files.append(combined)
+expected.add(combined.name)
 subprocess.run(['gh', 'release', 'upload', tag, '--clobber', *map(str, files)], check=True)
 uploaded = api('releases/' + str(release['id']))
 assert len(uploaded['assets']) == len(expected)
 for asset in uploaded['assets']:
     assert asset['state'] == 'uploaded' and asset['digest'] == 'sha256:' + digests[asset['name']]
-subprocess.run(['gh', 'release', 'edit', tag, '--draft=false', '--prerelease'], check=True)
+subprocess.run(['gh', 'release', 'edit', tag, '--draft=false', '--prerelease=false', '--latest'], check=True)
 print('Published verified release files:', uploaded['html_url'], flush=True)

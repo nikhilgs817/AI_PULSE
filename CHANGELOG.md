@@ -2,6 +2,14 @@
 
 Every release says why it exists, what changed and what it does not do. The table at the end of the [README](README.md#release-revision-history) is the short version. Dates are when the version reached the source. [GitHub Releases](https://github.com/nikhilgs817/AI_PULSE/releases) lists the published downloads.
 
+## 8.0.1 - 2026-12-28 - Look for a new version works
+
+- **Why.** "Look for a new version" failed every time with "GitHub didn't answer". It asked GitHub for the latest release, which leaves out previews, and every release so far is a preview.
+- **It reads the list of releases** and names the newest version number. Previews are left out unless `"previews": true` is set in `web.json`, in AI Pulse's data folder.
+- **Two different answers.** "No release yet" when there is nothing to offer, and "GitHub can't be reached" when there is no answer.
+- **Upgrade.** Install over 8.0.0. Nothing else changes.
+- **Not done.** There is no switch for previews on any page.
+
 ## 8.0.0 - 2026-12-27 - One place to run everything
 
 - **Why.** The window had 14 pages, and finding out why a GPU was hot meant visiting several of them. Work that ran in the background could not be seen or started. Windows asked for a permission each time the deep sensors were needed.

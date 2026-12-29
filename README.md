@@ -52,7 +52,7 @@ Choose a matching build from [GitHub Releases](https://github.com/nikhilgs817/AI
 
 The app bundles its .NET runtime, interface and SQLite database engine. **You do not install Python, Docker, .NET or a database server to use it.** Ubuntu still relies on standard OS libraries, resolved by the package manager. The database is created automatically on first launch.
 
-Windows packages are unsigned. Devices with Application Control can reject the application even after its installer succeeds; the portable ZIP is subject to the same policy. Use a build approved by the device administrator if blocked. Do not disable security protections to install this preview. Ubuntu packages do not require Windows code signing.
+Windows packages are unsigned. Devices with Application Control can reject the application even after its installer succeeds; the portable ZIP is subject to the same policy. Use a build approved by the device administrator if blocked. Do not disable security protections to install this app. Ubuntu packages do not require Windows code signing.
 
 If this repository is private, release downloads require repository access. You can also share a downloaded installer directly; it contains no personal usage data.
 
@@ -165,6 +165,7 @@ This table follows source revisions, including previews. [GitHub Releases](https
 
 | Version | What changed |
 |---|---|
+| [8.0.1](CHANGELOG.md) | "Look for a new version" works again, and says when there is no release and when GitHub can't be reached. |
 | [8.0.0](docs/NEW-LOOK.md) | A new interface in the same look, an Automation Hub where every background job can be seen and started, also from Command Center, and deep sensors that ask for permission only once. |
 | [7.1.0](docs/DATA-AND-BACKUPS.md#hub-backups) | Restore a computer's Hub history without losing what came after, keep a second copy on another drive, and change Hub backups from Settings. |
 | [7.0.2](docs/DATA-AND-BACKUPS.md#central-service-data) | The Hub keeps several days and weeks of backups instead of only the newest, with an adjustable limit. |

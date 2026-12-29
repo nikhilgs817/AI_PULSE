@@ -87,3 +87,7 @@ Agent resource checks cover process-tree ownership, descendants beyond the top-2
 ## Central monitoring evolution
 
 The accepted [hub and Host Agent architecture](FLEET-ARCHITECTURE.md) and [ADR-0001](adr/0001-central-hub-and-host-agents.md) describe the next service-based design. The released desktop collector remains local-only until those service, sync and pairing gates pass. [Monitoring research](MONITORING-RESEARCH.md) explains the Overview/chart/metric choices.
+
+## Upgrade test
+
+After publishing, run **Upgrade test on clean machines** with the old and new tags. On a new Windows and a new Ubuntu machine it installs, opens the demo, updates, goes back and uninstalls, and fails if a recorded reading is lost.
