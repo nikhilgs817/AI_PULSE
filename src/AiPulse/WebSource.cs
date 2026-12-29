@@ -24,6 +24,8 @@ internal abstract class WebSource : IDisposable
     /// <summary>True when this is the computer AI Pulse runs on, so local tools such as nvidia-smi describe it.</summary>
     internal virtual bool IsLocal(string host)=>host==DefaultHost;
     internal abstract WebView View(string host);
+    /// <summary>Model calls running on this computer right now. Empty when this source cannot see them.</summary>
+    internal virtual List<InFlightRequest> LiveRequests(string host)=>View(host).Snapshot.InFlight??[];
     internal abstract T Read<T>(string host,Func<Storage,T> work);
     /// <summary>For the few things a person writes into the history, such as a mark.</summary>
     internal virtual T Write<T>(string host,Func<Storage,T> work)=>Read(host,work);
@@ -153,6 +155,8 @@ internal sealed class AttachedSource : WebSource
     AppSettings settings;
     (long Time,List<Reading> Rows) newest=(0,[]);
     Task? loop;
+    readonly HttpClient relayHttp=new(new SocketsHttpHandler{AllowAutoRedirect=false,UseProxy=false}){Timeout=TimeSpan.FromSeconds(2),MaxResponseContentBufferSize=64*1024};
+    List<InFlightRequest> flight=[];
     internal AttachedSource(string root,AppSettings settings){this.root=root;this.settings=settings;probe=new(()=>this.settings,models:true);}
     internal override string Mode=>"attached";
     internal override AppSettings Settings=>settings;
@@ -171,7 +175,7 @@ internal sealed class AttachedSource : WebSource
         {
             while(!stop.IsCancellationRequested)
             {
-                try{settings=Peek<AppSettings>(Path.Combine(root,"settings.json"))??settings;newest=Read(Host,s=>s.LatestReadings());}
+                try{settings=Peek<AppSettings>(Path.Combine(root,"settings.json"))??settings;newest=Read(Host,s=>s.LatestReadings());flight=ReadRelayFlight();}
                 catch(Exception e)when(e is SqliteException or InvalidOperationException or IOException){Paths.Log("web-latest",e);}
                 probe.NeedSensors=!OtherRuns;
                 try{await Task.Delay(2000,stop.Token);}catch(OperationCanceledException){break;}
@@ -188,8 +192,23 @@ internal sealed class AttachedSource : WebSource
         {
             Name=Environment.MachineName,Cpu=cpu,Gpu=gpu,SampledAt=other?newest.Time:probe.SampledAt,Health=other?"Reading the same data as your current AI Pulse":Note,ReadAgentUsage=settings.ReadAgentUsage,RetentionDays=settings.RetentionDays,
             LastBackup=settings.LastBackup,BackupError=settings.LastBackupError,Readings=rows,Inventory=probe.Inventory,Processes=probe.Processes,AgentApps=probe.Apps,ProcessSampleTime=probe.ProcessTime,UnreadableProcesses=probe.Unreadable,
-            Models=probe.Ollama.Models,Installed=probe.Ollama.Installed,ModelStatus=probe.Ollama.Status
+            Models=probe.Ollama.Models,Installed=probe.Ollama.Installed,ModelStatus=probe.Ollama.Status,InFlight=flight
         },other||J.Now-probe.SampledAt<=8);
+    }
+    internal override List<InFlightRequest> LiveRequests(string host)=>flight;
+    List<InFlightRequest> ReadRelayFlight()
+    {
+        var config=Peek<UsageRelayConfig>(Path.Combine(root,"usage-relay.json"));
+        if(config==null||config.ListenPort is <1024 or >65535||config.ReadKey.Length!=64)return [];
+        try
+        {
+            using var request=new HttpRequestMessage(HttpMethod.Get,"http://127.0.0.1:"+config.ListenPort+"/aipulse/metadata");
+            request.Headers.TryAddWithoutValidation(OllamaRuntimeProbe.ReadKeyHeader,config.ReadKey);
+            using var response=relayHttp.Send(request);
+            if(!response.IsSuccessStatusCode||!response.Headers.TryGetValues(UsageRelay.InFlightHeader,out var flightHeader))return [];
+            return JsonSerializer.Deserialize<List<InFlightRequest>>(flightHeader.First())?.Where(r=>AgentLabel.Clean(r.Agent)==r.Agent||r.Agent=="").Take(50).ToList()??[];
+        }
+        catch(Exception e)when(e is HttpRequestException or TaskCanceledException or JsonException or IOException){return [];}
     }
     internal override Task<AlertingView?> Alerting(CancellationToken ct)=>Task.FromResult<AlertingView?>(StoredAlerts(root));
     /// <summary>The rules and incidents another AI Pulse saved. Its secrets are never read.</summary>
@@ -200,7 +219,7 @@ internal sealed class AttachedSource : WebSource
             incidents.Where(i=>i.End==0).Select(i=>new AlertRuleStatus(i.RuleId,i.HostId,"Firing",true)).ToList(),false);
     }
     sealed class AlertFile{public List<AlertDefinition> Rules {get;set;}=[];public List<AlertChannel> Channels {get;set;}=[];public List<SilenceWindow> Windows {get;set;}=[];}
-    public override void Dispose(){stop.Cancel();try{loop?.Wait(3000);}catch(AggregateException){}probe.Dispose();}
+    public override void Dispose(){stop.Cancel();try{loop?.Wait(3000);}catch(AggregateException){}probe.Dispose();relayHttp.Dispose();}
 }
 
 /// <summary>
@@ -352,6 +371,7 @@ internal sealed class OwnSource : WebSource
     internal override IReadOnlyList<WebHost> Hosts=>[new(Host,monitor.HostName,monitor.HostPlatform,monitor.Fresh?"live":"waiting",monitor.LastSample,monitor.Health)];
     internal override WebView View(string host)=>new(Hosts[0],monitor.Snapshot(),monitor.Fresh);
     internal override T Read<T>(string host,Func<Storage,T> work)=>work(monitor.Store);
+    internal override List<InFlightRequest> LiveRequests(string host)=>monitor.CurrentInFlight();
     internal override List<GpuProcess> GpuProcesses=>monitor.GpuProcesses;
     internal override GpuThrottle? Throttle=>monitor.GpuThrottle;
     internal override List<VllmMetrics.Server> Vllm=>monitor.Vllm.Servers;

@@ -76,8 +76,10 @@ public sealed partial class MonitorService : IDisposable
     }
     public HostSnapshot Snapshot()
     {
-        var q=Store.QueueInfo();return new(){Jobs=AgentJobs.All.Where(j=>Settings.ReadAgentUsage||AgentJobs.SourceOf(j)==null).ToList(),Done=Finished,Collectors=CollectorHealth.ToList(),Name=HostName,Platform=HostPlatform,Cpu=CpuName,Gpu=GpuName,LogicalProcessors=LogicalProcessors,SampledAt=LastSample,Health=Health,AgentStatus=AgentStatus,GatewayStatus=GatewayStatus,ReadAgentUsage=Settings.ReadAgentUsage,RetentionDays=Settings.RetentionDays,LastBackup=Settings.LastBackup,BackupError=Settings.LastBackupError,Readings=Readings,Inventory=Inventory,Processes=Processes,AgentApps=AgentApps,ProcessSampleTime=ProcessSampleTime,UnreadableProcesses=UnreadableProcesses,Models=Ollama.Models,Installed=Ollama.Installed,ModelStatus=Ollama.Status,ActiveRequests=Ollama.Active.ToDictionary(),QueueCount=q.Count,QueueBytes=q.Bytes};
+        var q=Store.QueueInfo();return new(){Jobs=AgentJobs.All.Where(j=>Settings.ReadAgentUsage||AgentJobs.SourceOf(j)==null).ToList(),Done=Finished,Collectors=CollectorHealth.ToList(),Name=HostName,Platform=HostPlatform,Cpu=CpuName,Gpu=GpuName,LogicalProcessors=LogicalProcessors,SampledAt=LastSample,Health=Health,AgentStatus=AgentStatus,GatewayStatus=GatewayStatus,ReadAgentUsage=Settings.ReadAgentUsage,RetentionDays=Settings.RetentionDays,LastBackup=Settings.LastBackup,BackupError=Settings.LastBackupError,Readings=Readings,Inventory=Inventory,Processes=Processes,AgentApps=AgentApps,ProcessSampleTime=ProcessSampleTime,UnreadableProcesses=UnreadableProcesses,Models=Ollama.Models,Installed=Ollama.Installed,ModelStatus=Ollama.Status,ActiveRequests=Ollama.Active.ToDictionary(),InFlight=LiveInFlight(),QueueCount=q.Count,QueueBytes=q.Bytes};
     }
+    List<InFlightRequest> LiveInFlight()=>IsRemote?(RemoteSnapshot?.InFlight??[]):Gateway.InFlight.Values.Concat(Relay.InFlight).OrderBy(r=>r.StartMs).Take(50).ToList();
+    internal List<InFlightRequest> CurrentInFlight()=>LiveInFlight();
     public void Start()
     {
         lock(lifetime)

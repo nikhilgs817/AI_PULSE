@@ -117,8 +117,10 @@ public sealed partial class Storage
             case "token-interval":var interval=JsonSerializer.Deserialize<TokenCounterInterval>(e.Payload)??throw new InvalidDataException();Text(interval.Id);Text(interval.Source);Text(interval.Instance);Text(interval.Model);Text(interval.Kind);Time(interval.Start);Time(interval.Time);if(interval.Start>interval.Time||interval.Tokens is <0 or >1_000_000_000_000)throw new InvalidDataException();break;
             case "agent-spawn":
                 var spawn=JsonSerializer.Deserialize<AgentSpawn>(e.Payload)??throw new InvalidDataException();
-                Text(spawn.Source,128);Time(spawn.Time);
+                Text(spawn.Source,128);Time(spawn.Time);Text(spawn.Parent??"",1024);Text(spawn.ParentId??"",64);Text(spawn.Identity??"",1024);
                 if(spawn.Time==0||spawn.Source.Length==0||spawn.Source.Any(char.IsControl)||spawn.Id is not {Length:64}||!spawn.Id.All(Uri.IsHexDigit))throw new InvalidDataException();
+                if((spawn.ParentId??"")!=""&&(spawn.ParentId!.Length!=64||!spawn.ParentId.All(Uri.IsHexDigit)||spawn.ParentId==spawn.Id))throw new InvalidDataException();
+                if((spawn.Parent??"").Any(char.IsControl))throw new InvalidDataException();
                 break;
             case "sample":var s=JsonSerializer.Deserialize<SamplePayload>(e.Payload)??throw new InvalidDataException();Time(s.Time);if(s.Readings.Count>5000)throw new InvalidDataException();foreach(var r in s.Readings)Sensor(r);break;
             case "usage":var u=JsonSerializer.Deserialize<Usage>(e.Payload)??throw new InvalidDataException();Time(u.Time);Text(u.Id);Text(u.Source);Text(u.Model);Text(u.Session);Text(u.Status);if(new[]{u.Input,u.Output,u.Cached,u.CacheWrite,u.Reasoning}.Any(v=>v<0||v>1_000_000_000_000))throw new InvalidDataException();break;

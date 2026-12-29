@@ -90,8 +90,8 @@ internal sealed partial class WebApi : IDisposable
             "trace"=>await data.Trace(one,S("id"),ct),
             "hardware"=>await Task.Run(()=>HardwarePage(one),ct),
             "cluster"=>await Cluster(S("url",choices.Prometheus!=""?choices.Prometheus:data.Settings.ClusterPrometheusUrl),(int)Math.Clamp(N("sec",3600),300,7*86400),ct),
-            "models"=>await Cached($"models {one} {S("model")} {S("agent")}",4,()=>Task.Run(()=>ModelsPage(one,S("model"),S("agent")))),
-            "agents"=>await Cached($"agents {one} {N("days",1)} {S("q")} {S("model")} {S("agent")}",4,()=>Task.Run(()=>AgentsPage(one,(int)N("days",1),S("q"),S("model"),S("agent")))),
+            "models"=>await Cached($"models {one} {S("model")} {S("agent")}",1,()=>Task.Run(()=>ModelsPage(one,S("model"),S("agent")))),
+            "agents"=>await Cached($"agents {one} {N("days",1)} {S("q")} {S("model")} {S("agent")}",1,()=>Task.Run(()=>AgentsPage(one,(int)N("days",1),S("q"),S("model"),S("agent")))),
             "labs"=>LabsPage(one),
             "usage"=>await Cached($"usage {host} {S("period","24h")} {S("source")} {S("model")} {S("agent")}",8,()=>Task.Run(()=>UsagePage(host,S("period","24h"),S("source"),S("model"),S("agent")))),
             "alerts"=>await AlertsPage(one,ct),
@@ -262,20 +262,29 @@ internal sealed partial class WebApi : IDisposable
             requests=calls.OrderByDescending(t=>t.EndMs).Take(60).Select(t=>new{t.Id,t.Source,t.Model,t.Agent,start=t.StartMs,end=t.EndMs,ttft=t.TtftSeconds,rate=t.GenerateRate,load=t.LoadSeconds,input=t.PromptTokens,output=t.OutputTokens,status=t.HttpStatus,t.Outcome,failed=Storage.RequestFailed(t)}),
             // How full the context of each loaded model was at its last request.
             context=view.Snapshot.Models.Where(m=>m.Context>0).Select(m=>{var last=calls.Where(t=>t.Model==m.Name||t.Model+":latest"==m.Name).MaxBy(t=>t.EndMs);return new{m.Name,m.Host,size=m.Context,used=last==null?(long?)null:last.PromptTokens+last.OutputTokens,at=last?.EndMs/1000,cut=last!=null&&last.PromptTokens>=m.Context*.98};}),
-            events=events.Where(e=>model==""||e.Model==""||e.Model==model).OrderByDescending(e=>e.Time).Take(60),vllm=data.IsLocal(host)?data.Vllm:null,gpuTotal=Pick(Values(view),"gpu.local.total")
+            events=events.Where(e=>model==""||e.Model==""||e.Model==model).OrderByDescending(e=>e.Time).Take(60),vllm=data.IsLocal(host)?data.Vllm:null,gpuTotal=Pick(Values(view),"gpu.local.total"),
+            inFlight=LiveCalls(host,model,agent),nowMs=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
         };
+    }
+    List<object> LiveCalls(string host,string model,string agent)
+    {
+        long nowMs=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        return data.LiveRequests(host).Where(r=>(model==""||r.Model==model)&&(agent==""||r.Agent==agent)).OrderBy(r=>r.StartMs)
+            .Select(r=>(object)new{agent=r.Agent,run=r.Run,model=r.Model,start=r.StartMs,elapsedMs=Math.Max(0,nowMs-r.StartMs)}).ToList();
     }
     object AgentsPage(string host,int days,string search,string model,string agent)
     {
         var view=data.View(host);long now=J.Now,since=now-Math.Clamp(days,1,90)*86400L;
-        var (sessions,traces,distributed,spawns)=data.Read(host,s=>(s.Sessions(1,search,since,now,model,agent),s.Traces((now-6*3600)*1000).Where(t=>Fits(t,model,agent)).ToList(),s.Distributed((now-86400)*1000),s.AgentSpawns(Budgets.StartOfLocalDay(DateTimeOffset.Now),now).Where(x=>agent==""||x.Source==agent).ToList()));
+        var (sessions,traces,distributed,spawns,spawnRows)=data.Read(host,s=>(s.Sessions(1,search,since,now,model,agent),s.Traces((now-6*3600)*1000).Where(t=>Fits(t,model,agent)).ToList(),s.Distributed((now-86400)*1000),s.AgentSpawns(Budgets.StartOfLocalDay(DateTimeOffset.Now),now).Where(x=>agent==""||x.Source==agent).ToList(),s.AgentSpawnRows(since,now).Where(x=>agent==""||x.Source==agent).ToList()));
         // Requests of one agent less than two minutes apart are one stretch of work.
         var work=traces.Where(t=>t.Agent!=""||t.Source!="").GroupBy(t=>t.Agent!=""?t.Agent:t.Source).Select(g=>
         {
             var spans=new List<long[]>();foreach(var t in g.OrderBy(t=>t.StartMs))if(spans.Count>0&&t.StartMs-spans[^1][1]<120_000)spans[^1][1]=Math.Max(spans[^1][1],t.EndMs);else spans.Add([t.StartMs,t.EndMs]);
             return new{name=g.Key,app=g.First().Source,requests=g.Count(),tokens=g.Sum(t=>t.PromptTokens+t.OutputTokens),failed=g.Count(Storage.RequestFailed),spans};
         }).OrderByDescending(g=>g.spans[^1][1]).Take(12);
-        return new{sessions=sessions.Select(Session),work,from=(now-6*3600)*1000,to=now*1000,spawns,runs=distributed.GroupBy(t=>t.Run).Where(g=>g.Any(t=>(model==""||t.Model==model))&&g.Any(t=>agent==""||t.Agent==agent)).Select(g=>new{id=g.Key,name=g.OrderBy(t=>t.StartMs).First().Agent,services=g.Select(t=>t.Source.Replace("OTLP · ","")).Distinct(),start=g.Min(t=>t.StartMs),end=g.Max(t=>t.EndMs),spans=g.Count(),failed=g.Any(Storage.RequestFailed)}).OrderByDescending(r=>r.start).Take(30),
+        return new{sessions=sessions.Select(Session),work,from=(now-6*3600)*1000,to=now*1000,spawns,spawnTree=AgentSpawnTree.Order(spawnRows).Take(200).Select(n=>new{n.Id,n.Source,n.Time,n.ParentId,n.Parent,n.Identity,n.Depth,n.Synthetic,label=n.Synthetic?(n.Parent!=""?n.Parent:n.Identity!=""?n.Identity:n.ParentId):n.Identity!=""?n.Identity:n.Source}),
+            inFlight=LiveCalls(host,model,agent),nowMs=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            runs=distributed.GroupBy(t=>t.Run).Where(g=>g.Any(t=>(model==""||t.Model==model))&&g.Any(t=>agent==""||t.Agent==agent)).Select(g=>new{id=g.Key,name=g.OrderBy(t=>t.StartMs).First().Agent,services=g.Select(t=>t.Source.Replace("OTLP · ","")).Distinct(),start=g.Min(t=>t.StartMs),end=g.Max(t=>t.EndMs),spans=g.Count(),failed=g.Any(Storage.RequestFailed)}).OrderByDescending(r=>r.start).Take(30),
             apps=view.Snapshot.AgentApps.Select(a=>new{name=a.App,a.Cpu,memory=a.MemoryMiB,count=a.Processes.Count}).OrderByDescending(a=>a.memory),view.Snapshot.AgentStatus};
     }
     /// <summary>A named period, or "custom:from:to" in Unix seconds.</summary>

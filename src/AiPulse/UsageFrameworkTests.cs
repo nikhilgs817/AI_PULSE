@@ -136,10 +136,17 @@ public static class UsageFrameworkTests
             lifecycleReceiver.Process(startLogs);lifecycleReceiver.Process(startLogs);
             check(lifecycle.AgentSpawns(now,now).Select(s=>s.Count).SequenceEqual(new long[]{1,1,1})&&lifecycle.AgentSpawns(now-20,now-1).Count==0,
                 "Agent starts deduplicate Codex parent/child records, Claude transcripts and OTLP replay; failed starts are ignored");
+            var spawned=lifecycle.AgentSpawnRows(now,now);
+            check(spawned.Any(s=>s.Source=="Codex"&&s.Parent=="parent")&&spawned.Any(s=>s.Source=="Claude Code"&&s.Parent=="parent")&&spawned.Any(s=>s.Source.StartsWith("OTLP")&&s.Parent==""),
+                "Codex and Claude Code starts keep the parent session, and older OTLP starts stay without one");
+            var tree=AgentSpawnTree.Order(spawned);
+            check(tree.Any(n=>n.Synthetic&&n.Parent=="parent")&&tree.Count(n=>n.Depth==1)>=2,
+                "Spawn tree groups children under the parent session when that parent was not itself recorded as a start");
             var baseline=lifecycle.Baseline(new());
             mirror.ApplyBatch("baseline",baseline.Events,false);
             mirror.ApplyBatch("live",lifecycle.Events(),false);
             check(baseline.Complete&&mirror.AgentSpawns(now,now).Sum(s=>s.Count)==3,"Agent starts replicate via baseline and journal without inflating counts");
+            check(mirror.AgentSpawnRows(now,now).Any(s=>s.Parent=="parent"),"Parent links of agent starts replicate with the baseline");
         }
         using(var cluster=new Storage(Path.Combine(root,"cluster-counters.db")))
         {

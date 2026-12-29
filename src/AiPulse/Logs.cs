@@ -138,7 +138,7 @@ public sealed partial class Storage
         if(!ValidId(traceId,32))return [];
         return ReadHistorySnapshot(cancellation,(connection,transaction)=>
         {
-            using var c=Command(connection,transaction,TraceSelect+"WHERE t.run=@p0 AND l.span IS NOT NULL ORDER BY t.start_ms,t.id LIMIT 1000",traceId);
+            using var c=Command(connection,transaction,TraceSelect+"WHERE upper(t.run)=@p0 AND l.span IS NOT NULL ORDER BY t.start_ms,t.id LIMIT 1000",traceId);
             using var r=c.ExecuteReader();var rows=new List<RequestTrace>();
             while(r.Read())rows.Add(ReadTrace(r));
             return rows;

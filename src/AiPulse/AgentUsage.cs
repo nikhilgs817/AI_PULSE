@@ -13,7 +13,7 @@ public sealed class AgentUsage(Storage db,List<string>? configuredRoots=null,Met
     int parseErrors;
     readonly AntigravityUsage antigravity=new(db);
     readonly object importGate=new();
-    const string SpawnImportVersion="agent-spawn-import-v1";
+    const string SpawnImportVersion="agent-spawn-import-v2";
     public void SetRetention(int days)
     {
         lock(importGate){if(days>db.RetentionDays)db.ResetImportCheckpoints();db.RetentionDays=days;nextScan=DateTime.MinValue;nextFile=0;}
@@ -178,7 +178,7 @@ public sealed class AgentUsage(Storage db,List<string>? configuredRoots=null,Met
                 s.Session=p.Str("id",fallback);
                 var child=p.Get("source").Get("subagent").Get("thread_spawn");
                 if(child.ValueKind==JsonValueKind.Object&&child.Str("parent_thread_id")!=""&&Guid.TryParse(p.Str("id"),out var childId))
-                    db.RecordAgentSpawn("Codex",childId.ToString("D"),SpawnTime(p,time));
+                    db.RecordAgentSpawn("Codex",childId.ToString("D"),SpawnTime(p,time),child.Str("parent_thread_id"));
                 return;
             }
             if(s.Session=="")s.Session=fallback;
@@ -186,7 +186,7 @@ public sealed class AgentUsage(Storage db,List<string>? configuredRoots=null,Met
             if(type!="event_msg")return;
             string ev=p.Str("type");
             if(ev=="collab_agent_spawn_end"&&Guid.TryParse(p.Str("new_thread_id"),out var spawned))
-                db.RecordAgentSpawn("Codex",spawned.ToString("D"),time);
+                db.RecordAgentSpawn("Codex",spawned.ToString("D"),time,p.Str("parent_thread_id",s.Session));
             if(ev=="token_count")
             {
                 var info=p.Get("info");var usage=info.Get("total_token_usage");if(usage.ValueKind!=JsonValueKind.Object)return;
@@ -205,7 +205,7 @@ public sealed class AgentUsage(Storage db,List<string>? configuredRoots=null,Met
             string claudeAgent=j.Str("agentId");
             if(j.Get("isSidechain").ValueKind==JsonValueKind.True&&j.Str("sessionId")!=""&&
                claudeAgent.Length is >0 and <=80&&claudeAgent.All(c=>char.IsAsciiLetterOrDigit(c)||c is '-' or '_'))
-                db.RecordAgentSpawn("Claude Code",j.Str("sessionId")+":"+claudeAgent,time);
+                db.RecordAgentSpawn("Claude Code",j.Str("sessionId")+":"+claudeAgent,time,j.Str("sessionId"));
             if(type!="assistant")return;
             var message=j.Get("message");var u=message.Get("usage");if(u.ValueKind!=JsonValueKind.Object)return;
             bool hasInput=u.Get("input_tokens").ValueKind==JsonValueKind.Number,hasOutput=u.Get("output_tokens").ValueKind==JsonValueKind.Number;
