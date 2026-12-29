@@ -39,7 +39,7 @@ jobs:
           function Install($tag){Run (Get-Item "build/$tag/AI-Pulse-Setup-*.exe").FullName ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="'+$app+'" /DATA_DIR="'+$data+'"');Write-Host "Installed $((Get-Item "$app/AiPulse.exe").VersionInfo.FileVersion)"}
           function Remove-App{Run "$app/unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART';Start-Sleep 5;if(Test-Path "$app/AiPulse.exe"){throw 'The app is still there'}}
           function Record($seconds){Run "$app/AiPulse.exe" ('--collect --seconds '+$seconds+' --data-dir "'+$data+'"')}
-          function History($action,$list){python scripts/history_check.py $action $db "build/$list";if($LASTEXITCODE){throw 'History check failed'}}
+          function Compare-Records($action,$list){python scripts/history_check.py $action $db "build/$list";if($LASTEXITCODE){throw 'History check failed'}}
 
           Install $env:TO
           $demo=Start-Process "$app/AiPulse.exe" -ArgumentList '--demo --no-window --tray --port 11462' -WindowStyle Hidden -PassThru
@@ -47,10 +47,10 @@ jobs:
           if(!$ok){throw 'The demo did not open'}
           Stop-Process -Id $demo.Id;$demo.WaitForExit();Remove-App
 
-          Install $env:FROM;Record 60;History save before.json
-          Install $env:TO;History check before.json;Record 30;History check before.json;History save updated.json
-          Install $env:FROM;History check updated.json;Record 20;History check updated.json
-          Remove-App;History check updated.json
+          Install $env:FROM;Record 60;Compare-Records save before.json
+          Install $env:TO;Compare-Records check before.json;Record 30;Compare-Records check before.json;Compare-Records save updated.json
+          Install $env:FROM;Compare-Records check updated.json;Record 20;Compare-Records check updated.json
+          Remove-App;Compare-Records check updated.json
   linux:
     runs-on: ubuntu-24.04
     steps:
