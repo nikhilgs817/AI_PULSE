@@ -12,7 +12,7 @@ Install AI Pulse as usual and open it. Nothing else has to be installed.
 |---|---|
 | `AiPulse` | This interface, on your data |
 | `AiPulse --demo` | The same with invented data, in a temporary folder that is removed when it closes |
-| `AiPulse --classic` | The earlier window. **AI Pulse, earlier window** in the Start menu does the same |
+| `AiPulse --classic` | The earlier window. |
 | `AiPulse --web --source <folder>` | Reads another AI Pulse's history without changing it, with its own files in a folder beside it |
 
 | Option | What it does |
