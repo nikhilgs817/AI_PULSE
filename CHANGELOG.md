@@ -2,10 +2,16 @@
 
 Every release says why it exists, what changed and what it does not do. The table at the end of the [README](README.md#release-revision-history) is the short version. Dates are when the version reached the source. [GitHub Releases](https://github.com/nikhilgs817/AI_PULSE/releases) lists the published downloads.
 
-## Unreleased
+## 8.1.0 - 2027-01-01 - The same page on your own web address
 
+- **Why.** The page answered only on the computer it runs on, and only while its window had been opened once. To look from another computer or a phone you needed something else.
+- **Your own address.** Put the page behind Cloudflare Access with the sign-in you choose. It is the same page from the same program, so the desktop and the web always show the same thing. AI Pulse checks Cloudflare's signed token and your own list of people on every request, and still listens on `127.0.0.1` only. With any of the four settings missing, the address stays closed. [Set it up](docs/NEW-LOOK.md#your-own-web-address).
+- **Some things stay on the computer.** Deleting files, restoring, approving a clean-up, keys, pairing, installing services and closing AI Pulse are refused from the web address.
+- **Starts quietly at sign-in.** With **Start at login** on, Windows starts AI Pulse by the clock without opening a window. Turn the setting off and on once to change an older entry.
 - **Models on computers with shared graphics memory.** A GPU built into the processor, such as Ryzen AI Max, reports only the part the BIOS reserves for it. AI Pulse took that for all of its memory, so nearly every model was marked "Too large for the GPU" and the page said there was no GPU memory free. It now counts the computer's memory as well and leaves the free figure out. Graphics cards with their own memory are judged as before.
-- **Not done.** The GPU memory tiles and graphs still show the reserved part and the shared part apart.
+- **One entry in the Start menu.** "AI Pulse, earlier window" is gone. `AiPulse --classic` still opens it.
+- **Upgrade.** Install over 8.0. Nothing is open to the internet until you set it up.
+- **Not done.** The four settings are in `web.json`, not on a page. The GPU memory tiles and graphs still show the reserved part and the shared part apart.
 
 ## 8.0.1 - 2026-12-28 - Look for a new version works
 

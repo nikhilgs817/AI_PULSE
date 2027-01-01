@@ -1,4 +1,4 @@
-#define AppVersion "8.0.1"
+#define AppVersion "8.1.0"
 #ifndef SourceDir
   #define SourceDir "..\build\win-x64"
 #endif
@@ -42,9 +42,12 @@ Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+[InstallDelete]
+; Until 8.0 there was a second entry, for the earlier window.
+Type: files; Name: "{group}\AI Pulse, earlier window.lnk"
+
 [Icons]
 Name: "{group}\AI Pulse"; Filename: "{app}\AiPulse.exe"; Parameters: "{code:GetDataArguments}"
-Name: "{group}\AI Pulse, earlier window"; Filename: "{app}\AiPulse.exe"; Parameters: "--classic {code:GetDataArguments}"
 Name: "{group}\Uninstall AI Pulse"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\AI Pulse"; Filename: "{app}\AiPulse.exe"; Parameters: "{code:GetDataArguments}"; Tasks: desktopicon
 

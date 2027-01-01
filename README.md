@@ -165,6 +165,7 @@ This table follows source revisions, including previews. [GitHub Releases](https
 
 | Version | What changed |
 |---|---|
+| [8.1.0](CHANGELOG.md) | The same page on your own web address, behind Cloudflare Access with a list of people. Starts quietly at sign-in. |
 | [8.0.1](CHANGELOG.md) | "Look for a new version" works again, and says when there is no release and when GitHub can't be reached. |
 | [8.0.0](docs/NEW-LOOK.md) | A new interface in the same look, an Automation Hub where every background job can be seen and started, also from Command Center, and deep sensors that ask for permission only once. |
 | [7.1.0](docs/DATA-AND-BACKUPS.md#hub-backups) | Restore a computer's Hub history without losing what came after, keep a second copy on another drive, and change Hub backups from Settings. |

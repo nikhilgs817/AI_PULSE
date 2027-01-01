@@ -11,12 +11,14 @@ using Microsoft.Extensions.Logging;
 namespace AiPulse;
 
 /// <summary>
-/// The web interface, served to this computer only. Started with --web it shows real data, with --demo invented data.
+/// The web interface, served to this computer only, and to the people on a list when it has its own address behind Cloudflare Access. Started with --web it shows real data, with --demo invented data.
 /// It never opens the folder of another AI Pulse for writing.
 /// </summary>
 internal static class WebMode
 {
     internal const int DefaultPort=11450;
+    /// <summary>Marks a request that came through the web address, not from this computer.</summary>
+    const string Away="away";
     static readonly JsonSerializerOptions Json=new(JsonSerializerDefaults.Web);
     /// <summary>The program may carry its mode in its name, so a double-click needs no shortcut.</summary>
     internal static bool Wanted(string[] args)=>args.Contains("--web")||args.Contains("--demo")||Opens(args);
@@ -115,7 +117,7 @@ internal static class WebMode
         var builder=WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(k=>{k.Listen(IPAddress.Loopback,port);k.AddServerHeader=false;k.Limits.MaxRequestBodySize=1024*1024;});
-        var app=builder.Build();
+        var app=builder.Build();var access=api.Access;
         app.Use(async(context,next)=>
         {
             var h=context.Response.Headers;
@@ -123,9 +125,13 @@ internal static class WebMode
             h.XContentTypeOptions="nosniff";h["Referrer-Policy"]="no-referrer";h.CacheControl="no-store";h["Cross-Origin-Resource-Policy"]="same-origin";
             // Another site can neither read this page through a changed DNS name nor send it commands.
             string host=context.Request.Host.Value??"";
-            if(host!="127.0.0.1:"+port&&host!="localhost:"+port){context.Response.StatusCode=403;return;}
+            bool remote=access!=null&&string.Equals(host,access.Host,StringComparison.OrdinalIgnoreCase);
+            if(!remote&&host!="127.0.0.1:"+port&&host!="localhost:"+port){context.Response.StatusCode=403;return;}
+            // Through the tunnel every request carries Cloudflare's token, and every one is checked.
+            if(remote&&!await access!.Allows(context.Request.Headers["Cf-Access-Jwt-Assertion"].ToString(),context.RequestAborted)){context.Response.StatusCode=403;await context.Response.WriteAsync("Sign in with an account that is allowed here.");return;}
+            context.Items[Away]=remote;
             bool post=HttpMethods.IsPost(context.Request.Method);string origin=context.Request.Headers.Origin.ToString();
-            if(origin!=""&&origin!="http://"+host||post&&context.Request.Headers["X-AI-Pulse"]!="1"||context.Request.Headers["Sec-Fetch-Site"].ToString() is "cross-site" or "same-site"&&context.Request.Path!="/"){context.Response.StatusCode=403;return;}
+            if(origin!=""&&!string.Equals(origin,(remote?"https://":"http://")+host,StringComparison.OrdinalIgnoreCase)||post&&context.Request.Headers["X-AI-Pulse"]!="1"||context.Request.Headers["Sec-Fetch-Site"].ToString() is "cross-site" or "same-site"&&context.Request.Path!="/"){context.Response.StatusCode=403;return;}
             // Command Center only looks: that must not keep the program open after its window is closed.
             if(context.Request.Path.StartsWithSegments("/api")&&!context.Request.Headers.ContainsKey("X-AI-Pulse-Reader"))api.LastRequest=J.Now;
             try{await next();}
@@ -145,6 +151,7 @@ internal static class WebMode
         app.MapPost("/api/do/{action}",async(string action,HttpContext context)=>
         {
             using var body=await JsonDocument.ParseAsync(context.Request.Body,cancellationToken:context.RequestAborted);
+            if(context.Items[Away] is true&&CfAccess.Refuses(action,body.RootElement))return Results.Json(new{error="This can only be done on the computer AI Pulse runs on."},Json,statusCode:403);
             return Results.Json(await api.Do(action,body.RootElement,context.RequestAborted),Json);
         });
         return app;

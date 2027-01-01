@@ -2,7 +2,7 @@
 
 ![Overview, an investigation, then counting tokens by hand from the Automation Hub](new-look/see-why.gif)
 
-Since 8.0, AI Pulse opens this interface. It is a page that runs on your own computer and answers only there, at `127.0.0.1`. All pictures here use demo data.
+Since 8.0, AI Pulse opens this interface. It is a page that runs on your own computer and answers only there, at `127.0.0.1`, unless you give it [your own web address](#your-own-web-address). All pictures here use demo data.
 
 ## Start it
 
@@ -12,7 +12,7 @@ Install AI Pulse as usual and open it. Nothing else has to be installed.
 |---|---|
 | `AiPulse` | This interface, on your data |
 | `AiPulse --demo` | The same with invented data, in a temporary folder that is removed when it closes |
-| `AiPulse --classic` | The earlier window. **AI Pulse, earlier window** in the Start menu does the same |
+| `AiPulse --classic` | The earlier window. |
 | `AiPulse --web --source <folder>` | Reads another AI Pulse's history without changing it, with its own files in a folder beside it |
 
 | Option | What it does |
@@ -182,6 +182,18 @@ flowchart LR
 AiPulse --demo --no-window --port 11462
 node scripts/new-look-pictures.cjs 11462
 ```
+
+## Your own web address
+
+Open the same page from a phone or another computer, through a Cloudflare tunnel with sign-in. Anyone who gets into an allowed account can see your readings and run jobs, so turn on two-step sign-in for it.
+
+1. In Cloudflare Zero Trust, add a self-hosted Access application for your address, for example `pulse.example.com`, with a policy that allows only your email. Note the team domain and the Audience (AUD) tag.
+2. Quit AI Pulse from its icon by the clock. Add these to `web.json` in its data folder:
+   `"PublicHost": "pulse.example.com", "AccessTeam": "example.cloudflareaccess.com", "AccessAudience": "<AUD tag>", "AllowedEmails": ["you@example.com"]`
+3. Turn on **Start at login** in Settings, and start AI Pulse again.
+4. Only then add the tunnel's public hostname: service HTTP, `127.0.0.1:11450`.
+
+AI Pulse checks Cloudflare's signed token and your list on every request. With any of the four values missing, the address stays closed. It works while the computer is on and AI Pulse runs. Deleting, restoring, keys, pairing and installing stay on the computer itself.
 
 ## If something is wrong
 

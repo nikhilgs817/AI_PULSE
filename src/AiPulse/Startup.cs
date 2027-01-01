@@ -10,8 +10,9 @@ public static class Startup
         if(Path.GetFileNameWithoutExtension(executable).Equals("dotnet",StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("Startup requires the packaged application.");
         if(OperatingSystem.IsWindows())
         {
+            // At sign-in it waits by the clock, without a window, so the page and its web address work at once.
             using var key=Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
-            if(enabled)key.SetValue("AI Pulse",$"\"{executable}\" --data-dir \"{Paths.Root}\"");else key.DeleteValue("AI Pulse",false);
+            if(enabled)key.SetValue("AI Pulse",$"\"{executable}\" --no-window --tray --data-dir \"{Paths.Root}\"");else key.DeleteValue("AI Pulse",false);
         }
         else
         {

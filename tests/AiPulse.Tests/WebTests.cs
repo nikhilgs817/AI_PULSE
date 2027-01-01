@@ -186,6 +186,45 @@ public sealed class WebTests : IDisposable
         }
         finally{await app.StopAsync();await app.DisposeAsync();}
     }
+    [Fact]
+    public async Task ItsWebAddressLetsOnlyListedPeopleInAndKeepsSomeThingsOnTheComputer()
+    {
+        const string host="pulse.example.com",team="demo.cloudflareaccess.com",aud="0123456789abcdef0123456789abcdef",me="you@example.com";
+        static string B(byte[] b)=>Convert.ToBase64String(b).TrimEnd('=').Replace('+','-').Replace('/','_');
+        using var rsa=RSA.Create(2048);using var other=RSA.Create(2048);var open=rsa.ExportParameters(false);int asked=0;
+        string certs=JsonSerializer.Serialize(new{keys=new[]{new{kid="k1",kty="RSA",n=B(open.Modulus!),e=B(open.Exponent!)}}});
+        long now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        string Token(string email=me,string to=aud,long ends=600,string by="https://"+team,string kid="k1",string alg="RS256",RSA? key=null)
+        {
+            string body=B(JsonSerializer.SerializeToUtf8Bytes(new{alg,kid}))+"."+B(JsonSerializer.SerializeToUtf8Bytes(new{iss=by,aud=new[]{to},exp=now+ends,email}));
+            return body+"."+B((key??rsa).SignData(System.Text.Encoding.ASCII.GetBytes(body),HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1));
+        }
+        WebChoices Choices(string? h=host,string? t=team,string? a=aud,params string[] people)=>new(){PublicHost=h,AccessTeam=t,AccessAudience=a,AllowedEmails=[..people]};
+        // A half-set address stays closed.
+        Assert.Null(CfAccess.From(new()));Assert.Null(CfAccess.From(Choices()));Assert.Null(CfAccess.From(Choices(a:"",people:me)));Assert.Null(CfAccess.From(Choices(t:"evil.example.com",people:me)));Assert.Null(CfAccess.From(Choices(h:"127.0.0.1:80",people:me)));
+        var access=CfAccess.From(Choices(people:me.ToUpperInvariant()),_=>{asked++;return Task.FromResult(certs);})!;
+        foreach(var bad in new[]{"","a.b.c",Token("stranger@example.com"),Token(to:"another-app-another-app"),Token(ends:-1),Token(by:"https://evil.cloudflareaccess.com"),Token(key:other),Token(alg:"none"),Token(kid:"k2")})Assert.False(await access.Allows(bad,default),bad);
+        Assert.True(await access.Allows(Token(),default));Assert.Equal(1,asked);
+
+        Paths.Initialize(["--data-dir",Path.Combine(root,"address")]);
+        using var data=WebSource.Create(Path.Combine(root,"nothing"),false);using var api=new WebApi(data,Path.Combine(root,"nothing"));Assert.Null(api.Access);api.Access=access;
+        var app=WebMode.Build(api,Port());await app.StartAsync();
+        try
+        {
+            using var http=new HttpClient{BaseAddress=new(app.Urls.First())};
+            async Task<(HttpStatusCode Code,string Text)> Send(HttpMethod method,string path,string? token,string origin="",string body="{}",bool own=true){using var m=new HttpRequestMessage(method,path);if(method==HttpMethod.Post)m.Content=new StringContent(body,null,"application/json");m.Headers.Host=host;if(token!=null)m.Headers.Add("Cf-Access-Jwt-Assertion",token);if(origin!="")m.Headers.Add("Origin",origin);if(own)m.Headers.Add("X-AI-Pulse","1");using var r=await http.SendAsync(m);return(r.StatusCode,await r.Content.ReadAsStringAsync());}
+            string good=Token(),here="https://"+host;
+            foreach(var path in new[]{"/","/app.js","/health","/api/settings"}){Assert.Equal(HttpStatusCode.Forbidden,(await Send(HttpMethod.Get,path,null)).Code);Assert.Equal(HttpStatusCode.Forbidden,(await Send(HttpMethod.Get,path,Token("stranger@example.com"))).Code);Assert.Equal(HttpStatusCode.OK,(await Send(HttpMethod.Get,path,good)).Code);}
+            Assert.Equal(HttpStatusCode.Forbidden,(await Send(HttpMethod.Post,"/api/do/hub",good,"https://attacker.example")).Code);
+            Assert.Equal(HttpStatusCode.Forbidden,(await Send(HttpMethod.Post,"/api/do/hub",good,here,own:false)).Code);
+            Assert.Equal(HttpStatusCode.OK,(await Send(HttpMethod.Post,"/api/do/hub",good,here,"""{"reportDays":60}""")).Code);
+            foreach(var (action,body) in new[]{("stop","{}"),("window","""{"state":"glass"}"""),("delete","{}"),("restore","{}"),("ai-key","{}"),("service-remove","{}"),("job-set","""{"id":"x","approve":true}""")})
+            {var answer=await Send(HttpMethod.Post,"/api/do/"+action,good,here,body);Assert.Equal(HttpStatusCode.Forbidden,answer.Code);Assert.Contains("on the computer",answer.Text);}
+            // The same page on the computer itself still needs no sign-in, and shows what was changed from outside.
+            Assert.Equal(HttpStatusCode.OK,(await http.GetAsync("/api/settings")).StatusCode);Assert.Contains("\"ReportDays\": 60",File.ReadAllText(Path.Combine(root,"address","web.json")));
+        }
+        finally{await app.StopAsync();await app.DisposeAsync();}
+    }
     static async Task Serve(WebSource data,string current,Func<Func<string,Task<JsonElement>>,Func<string,object,Task<(bool Ok,string Text)>>,Task> check)
     {
         using var api=new WebApi(data,current);var app=WebMode.Build(api,Port());await app.StartAsync();
