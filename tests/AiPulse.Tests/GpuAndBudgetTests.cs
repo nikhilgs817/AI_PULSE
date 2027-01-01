@@ -37,4 +37,34 @@ public class GpuAndBudgetTests
         var day = Budgets.StartOfLocalDay(new DateTimeOffset(2026, 11, 25, 15, 30, 0, TimeSpan.FromHours(5.5)));
         Assert.Equal(new DateTimeOffset(2026, 11, 25, 0, 0, 0, TimeSpan.FromHours(5.5)).ToUnixTimeSeconds(), day);
     }
+
+    static Dictionary<string,double?> Memory(double own,double ram,double shared)=>new(){["gpu.local.total"]=own,["ram.total"]=ram,["gpu.shared.total"]=shared};
+
+    [Theory]
+    [InlineData("AMD Radeon(TM) 8060S Graphics",1.8,126,63)]
+    [InlineData("AMD Radeon(TM) 890M Graphics",4,60,30)]
+    [InlineData("AMD Radeon 780M Graphics",4,60,30)]
+    [InlineData("Intel(R) Arc(TM) 140V GPU (16GB)",4,31,18)]
+    [InlineData("card0 GPU",0.5,62,31)]
+    public void BuiltInGraphicsUseTheComputersMemory(string gpu,double own,double ram,double shared)
+    {
+        var v=Memory(own,ram,shared);
+        Assert.True(GpuCapacity.SharesMemory(v,gpu));
+        Assert.Equal(own+ram,GpuCapacity.ForModels(v,gpu));
+    }
+
+    [Theory]
+    [InlineData("NVIDIA GeForce RTX 4070",12)]
+    [InlineData("AMD Radeon RX 7900 XTX",24)]
+    [InlineData("AMD Radeon RX 7600S",8)]
+    [InlineData("Intel(R) Arc(TM) A770 Graphics",16)]
+    public void ACardWithItsOwnMemoryKeepsItsLimit(string gpu,double own)
+    {
+        var v=Memory(own,64,32);
+        Assert.False(GpuCapacity.SharesMemory(v,gpu));
+        Assert.Equal(own,GpuCapacity.ForModels(v,gpu));
+    }
+
+    [Fact]
+    public void UnknownGraphicsMemoryGivesNoLimit()=>Assert.Null(GpuCapacity.ForModels(new Dictionary<string,double?>{["ram.total"]=64},"AMD Radeon(TM) 8060S Graphics"));
 }

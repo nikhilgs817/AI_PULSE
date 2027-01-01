@@ -262,7 +262,7 @@ internal sealed partial class WebApi : IDisposable
             requests=calls.OrderByDescending(t=>t.EndMs).Take(60).Select(t=>new{t.Id,t.Source,t.Model,t.Agent,start=t.StartMs,end=t.EndMs,ttft=t.TtftSeconds,rate=t.GenerateRate,load=t.LoadSeconds,input=t.PromptTokens,output=t.OutputTokens,status=t.HttpStatus,t.Outcome,failed=Storage.RequestFailed(t)}),
             // How full the context of each loaded model was at its last request.
             context=view.Snapshot.Models.Where(m=>m.Context>0).Select(m=>{var last=calls.Where(t=>t.Model==m.Name||t.Model+":latest"==m.Name).MaxBy(t=>t.EndMs);return new{m.Name,m.Host,size=m.Context,used=last==null?(long?)null:last.PromptTokens+last.OutputTokens,at=last?.EndMs/1000,cut=last!=null&&last.PromptTokens>=m.Context*.98};}),
-            events=events.Where(e=>model==""||e.Model==""||e.Model==model).OrderByDescending(e=>e.Time).Take(60),vllm=data.IsLocal(host)?data.Vllm:null,gpuTotal=Pick(Values(view),"gpu.local.total"),
+            events=events.Where(e=>model==""||e.Model==""||e.Model==model).OrderByDescending(e=>e.Time).Take(60),vllm=data.IsLocal(host)?data.Vllm:null,gpuTotal=GpuCapacity.ForModels(Values(view),view.Snapshot.Gpu),gpuSharesMemory=GpuCapacity.SharesMemory(Values(view),view.Snapshot.Gpu),
             inFlight=LiveCalls(host,model,agent),nowMs=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
         };
     }

@@ -2,6 +2,11 @@
 
 Every release says why it exists, what changed and what it does not do. The table at the end of the [README](README.md#release-revision-history) is the short version. Dates are when the version reached the source. [GitHub Releases](https://github.com/nikhilgs817/AI_PULSE/releases) lists the published downloads.
 
+## Unreleased
+
+- **Models on computers with shared graphics memory.** A GPU built into the processor, such as Ryzen AI Max, reports only the part the BIOS reserves for it. AI Pulse took that for all of its memory, so nearly every model was marked "Too large for the GPU" and the page said there was no GPU memory free. It now counts the computer's memory as well and leaves the free figure out. Graphics cards with their own memory are judged as before.
+- **Not done.** The GPU memory tiles and graphs still show the reserved part and the shared part apart.
+
 ## 8.0.1 - 2026-12-28 - Look for a new version works
 
 - **Why.** "Look for a new version" failed every time with "GitHub didn't answer". It asked GitHub for the latest release, which leaves out previews, and every release so far is a preview.
