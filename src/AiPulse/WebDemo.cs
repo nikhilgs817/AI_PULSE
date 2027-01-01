@@ -28,6 +28,7 @@ internal sealed class DemoSource : WebSource
     readonly AlertEngine alerts;
     readonly CancellationTokenSource stop=new();
     readonly long origin=J.Now;
+    readonly long flightStart=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()-12_000;
     readonly AppSettings settings=new(){OllamaUrl="http://127.0.0.1:11434",DailyTokenBudget=6_000_000,DailyCostBudgetUsd=10,TemperatureWarning=90,VllmEndpoints=[]};
     Task? loop,older;
     internal override string Mode=>"demo";
@@ -117,7 +118,8 @@ internal sealed class DemoSource : WebSource
             Readings=Readings(m,at),Models=off?[]:Models(m,at),Installed=m.Id=="workstation"?Files.Select(f=>new ModelInfo(m.Name,f.Name,"Installed",f.Size,null,f.Quant,f.Context,"d")).ToList():[new(m.Name,Small,"Installed",2.6,null,"Q4_K_M",131072,"d3")],
             AgentApps=off?[]:Apps(m,at),ProcessSampleTime=DateTime.UtcNow,Processes=off?[]:[..Apps(m,at).Select(a=>new ProcessInfo(a.Processes[0].Id,a.App,a.Cpu,a.MemoryMiB)),new(2210,"Browser",3.1,3690),new(811,"AI Pulse",.8,190)],
             Inventory=[new("Processor",m.Cpu,$"{m.Cores/2} cores, {m.Cores} threads"),new("Graphics",m.Gpu,$"{m.Vram:0} GB"),new("Memory","System memory",$"{m.Ram:0} GB"),new("System",m.Platform,"Demo computer")],
-            ModelStatus=new(){[m.Name]=off?"Offline / stale":"Connected"},ActiveRequests=m.Id=="workstation"?new(){[Coder]=1}:[]
+            ModelStatus=new(){[m.Name]=off?"Offline / stale":"Connected"},ActiveRequests=m.Id=="workstation"?new(){[Coder]=1}:[],
+            InFlight=m.Id=="workstation"&&!off?[new("planner","planner-now",Coder,flightStart)]:[]
         },!off);
     }
     internal override T Read<T>(string host,Func<Storage,T> work)=>work(stores.GetValueOrDefault(host)??throw new InvalidDataException("Unknown computer"));
@@ -166,6 +168,11 @@ internal sealed class DemoSource : WebSource
         db.Session("ui-tester","Antigravity","gemini-3-pro","Idle",now-9*60);db.Session("refactor-api","Codex","gpt-5.2-codex","Finished",now-58*60);db.Session("test-fixer","Claude Code","claude-sonnet-5-5","Finished",now-130*60);
         foreach(var (source,detail,seen) in new[]{("Claude Code","Exact counts from its session files",120L),("Codex","Exact counts from its session files",360L),("Ollama","Requests sent through the gateway",180L),("Antigravity","Counts from 12 saved conversations",540L),("OTLP receiver","Accepted a metrics export",240L)})db.SourceState(source,"Receiving",detail,now-seen);
         db.SourceState("Copilot","Not configured","Not found on this computer");
+        db.RecordAgentSpawn("Codex","reviewer",now-180);
+        db.RecordAgentSpawn("Codex","reviewer-lint",now-150,"reviewer");
+        db.RecordAgentSpawn("Codex","reviewer-lint-tests",now-120,"reviewer-lint");
+        db.RecordAgentSpawn("Claude Code","planner:research",now-90,"planner");
+        db.RecordAgentSpawn("Claude Code","planner:docs",now-70,"planner");
         for(int i=0;i<11;i++)db.RecordAgentSpawn(i%3==0?"Codex":"Claude Code","demo-"+i,now-i*2900);
         for(int i=0;i<46;i++)db.RecordClaudeCost(new("cost-"+i,now-i*1700,i%4==0?"claude-haiku-5-5":"claude-sonnet-5-5","planner","prompt-"+i/3,.05+Noise(i,4)*.16));
         void Log(double minute,string level,string source,string text,string model="")=>db.PutLog(new((long)((now+minute*60)*1000),level,source,text,model));
@@ -174,7 +181,7 @@ internal sealed class DemoSource : WebSource
         Log(-3,"INFO","Ollama","Request finished, 38,410 tokens in 41 s",Coder);Log(-14,"INFO","Ollama","Loading model into GPU memory",Coder);Log(-37,"INFO","Ollama","Started again after a crash");Log(-38,"FATAL","Windows","ollama.exe stopped working");
         Log(-38.2,"ERROR","Ollama","Error: runner process ended unexpectedly",Coder);Log(-39,"ERROR","Ollama","Error: request cancelled, connection closed",Coder);Log(-150,"INFO","AI Pulse","Load test finished",Coder);Log(-205,"INFO","AI Pulse","Lab saved");Log(-600,"INFO","AI Pulse","Backup checked, 212 MB");
         // One agent run that crosses three services, for the trace view.
-        const string trace="4bf92f3577b34da6a3ce929d0e0e4736";long s=(now-9*60)*1000;
+        const string trace="4BF92F3577B34DA6A3CE929D0E0E4736";long s=(now-9*60)*1000;
         void Span(string id,string parent,string source,string agent,long from,long to,string model="",long input=0,long output=0)=>db.PutTrace(new(id,"OTLP · "+source,model,agent,trace,s+from,s+to,null,null,null,null,input,output,200,"Completed",id,parent));
         Span("00f067aa0ba902b7","","agent-runner","planner",0,48_000);Span("00f067aa0ba902b8","00f067aa0ba902b7","tool-server","planner",1_200,5_900);Span("00f067aa0ba902b9","00f067aa0ba902b7","ollama-client","planner",6_300,47_000,Coder,36_900,1_510);
     }

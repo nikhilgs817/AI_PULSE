@@ -48,7 +48,7 @@ public sealed partial class Storage
                     7=>TraceSelect+"WHERE (t.end_ms,t.id)>(@p0,@p1) ORDER BY t.end_ms,t.id LIMIT @p2",
                     9=>"SELECT time,level,source,message,model,agent,trace,span,id FROM logs WHERE (time,id)>(@p0,@p1) ORDER BY time,id LIMIT @p2",
                     8=>"SELECT time,title,model,agent,id FROM operations WHERE id NOT LIKE 'local:%' AND (time,id)>(@p0,@p1) ORDER BY time,id LIMIT @p2",
-                    _=>"SELECT id,source,time FROM agent_spawns WHERE (time,id)>(@p0,@p1) ORDER BY time,id LIMIT @p2"
+                    _=>"SELECT id,source,time,coalesce(parent_id,''),coalesce(parent,''),coalesce(identity,'') FROM agent_spawns WHERE (time,id)>(@p0,@p1) ORDER BY time,id LIMIT @p2"
                 };
                 long from=next.Time;string after=next.Key;
                 if(since>0&&next.Stage is not (2 or 3 or 5))
@@ -84,7 +84,7 @@ public sealed partial class Storage
                         case 7:
                             var trace=ReadTrace(reader);kind="request-trace";payload=JsonSerializer.Serialize(trace);time=trace.EndMs;key=trace.Id;break;
                         default:
-                            var spawn=new AgentSpawn(reader.GetString(0),reader.GetString(1),reader.GetInt64(2));
+                            var spawn=new AgentSpawn(reader.GetString(0),reader.GetString(1),reader.GetInt64(2),reader.FieldCount>3?reader.GetString(3):"",reader.FieldCount>4?reader.GetString(4):"",reader.FieldCount>5?reader.GetString(5):"");
                             kind="agent-spawn";payload=JsonSerializer.Serialize(spawn);time=spawn.Time;key=spawn.Id;break;
                     }
                     int size=System.Text.Encoding.UTF8.GetByteCount(payload);if(rows.Count>0&&bytes+size>750_000)return new(rows,next,false);

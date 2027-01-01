@@ -79,6 +79,8 @@ public sealed record HostSnapshot
     public List<ModelInfo> Models {get;init;}=[];
     public List<ModelInfo> Installed {get;init;}=[];
     public Dictionary<string,int> ActiveRequests {get;init;}=[];
+    /// <summary>Model calls in progress on this computer. Empty from an agent before this field existed.</summary>
+    public List<InFlightRequest> InFlight {get;init;}=[];
     public Dictionary<string,string> ModelStatus {get;init;}=[];
     public long QueueCount {get;init;}
     public long QueueBytes {get;init;}
