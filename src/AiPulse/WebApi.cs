@@ -25,6 +25,11 @@ internal sealed class WebChoices
     public JsonElement? Boards {get;set;}
     /// <summary>The Windows tasks on the hub. Nothing yet means they were never looked for.</summary>
     public List<string>? Tasks {get;set;}
+    /// <summary>The page's own web address behind Cloudflare Access. All four, or the page answers on this computer only.</summary>
+    public string? PublicHost {get;set;}
+    public string? AccessTeam {get;set;}
+    public string? AccessAudience {get;set;}
+    public List<string>? AllowedEmails {get;set;}
 }
 
 /// <summary>Turns the data source into what the pages show, and carries out what their buttons ask for.</summary>
@@ -41,6 +46,8 @@ internal sealed partial class WebApi : IDisposable
     readonly CancellationTokenSource stop=new();
     readonly ConcurrentDictionary<string,(long Until,Task<object> Value)> cache=new();
     internal string Mode=>data.Mode;
+    /// <summary>Who may come in through the web address. Null keeps the page on this computer.</summary>
+    internal CfAccess? Access {get;set;}
     internal long LastRequest=J.Now;
     internal event Action? StopRequested;
     /// <summary>Stay by the clock when the window is closed.</summary>
@@ -53,6 +60,7 @@ internal sealed partial class WebApi : IDisposable
         this.data=data;this.sourceRoot=sourceRoot;
         try{choices=File.Exists(choicesFile)?FleetFiles.Read<WebChoices>(choicesFile):new();}
         catch(Exception e)when(e is JsonException or InvalidDataException){Paths.Log("web-choices",e);File.Move(choicesFile,choicesFile+".damaged",true);choices=new();}
+        Access=Demo?null:CfAccess.From(choices);if(Access==null&&!string.IsNullOrWhiteSpace(choices.PublicHost))Paths.Log("web-address",new InvalidDataException("The web address stays closed. web.json needs PublicHost, AccessTeam, AccessAudience and AllowedEmails."));
         quotas=new(Demo,()=>data.Settings.ReadAgentUsage);disk=new(Demo,data.Settings,sourceRoot);jobs=new(Paths.Root,Jobs());if(Demo)tasks=new DemoTasks();
     }
     internal void Start(){quotas.Start();ListTasks();jobs.Start();}
