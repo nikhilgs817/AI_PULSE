@@ -1,0 +1,9 @@
+apiVersion: v2
+name: ai-pulse
+description: Watches your computers and their local AI. The page sits behind sign-in; your computers connect on your private network.
+type: application
+version: 8.3.0
+appVersion: "8.3.0"
+dependencies:
+  - name: app-base          # a copy of command-center kits/chart/app-base, unchanged
+    version: 0.1.0

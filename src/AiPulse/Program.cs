@@ -15,6 +15,8 @@ public static class Program
         if(args.Contains("--claude-quota-statusline"))return ClaudeQuotaStatusLine.Run(args);
         try
         {
+            if(args.Contains("--check-server"))return WebServer.Check(args);
+            if(args.Contains("--server"))return WebServer.Run(args);
             if(WebMode.Wanted(args))return WebMode.Run(args); // before Paths.Initialize: it has its own folder
             Paths.Initialize(args);
             int waitIndex=Array.IndexOf(args,"--wait-for-exit");if(waitIndex>=0&&args.Length>waitIndex+1&&int.TryParse(args[waitIndex+1],out var parentId)){try{System.Diagnostics.Process.GetProcessById(parentId).WaitForExit(20000);}catch(ArgumentException){}}
@@ -46,6 +48,7 @@ public static class Program
             if(args.Contains("--sensor-check"))return SensorPermission.Check();
             if(args.Contains("--allow-usage")){FleetInstaller.AllowUsage(UsageReader.From(args)??throw new ArgumentException("Name the person whose sessions may be counted"));return 0;}
             if(args.Contains("--list-hub-backups")||args.Contains("--restore-hub"))return HubRestore.Command(args);
+            if(args.Contains("--restore-hub-next"))return WebServer.RestoreNext(args);
             if(args.Contains("--fleet-test"))return FleetTests.Run().GetAwaiter().GetResult();
             if(args.Contains("--hub"))return FleetRuntime.Run("hub");
             if(args.Contains("--agent"))return FleetRuntime.Run("agent");

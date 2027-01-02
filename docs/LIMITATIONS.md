@@ -2,7 +2,7 @@
 
 These are the limits of the current version that are known about. Most come from what the operating system, a driver or a service exposes, not from a missing feature. Where a number is missing, AI Pulse shows `—`, never zero.
 
-[VALIDATION.md](VALIDATION.md) lists what was tested on real hardware.
+[VALIDATION.md](archive/VALIDATION.md) lists what was tested on real hardware.
 
 ## Install and platform
 

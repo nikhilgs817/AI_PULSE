@@ -1,0 +1,27 @@
+# What an app chart built on app-base offers. Copy these into the app's values.yaml.
+image:
+  repository: ghcr.io/OWNER/APP
+  tag: ""                 # empty: the chart's appVersion
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+fullnameOverride: ""
+labels: {}
+annotations: {}
+env: {}                   # extra plain settings
+secrets: []               # names of Kubernetes Secrets whose keys become settings
+service:
+  type: ClusterIP
+private:                  # only for apps with a private-network port
+  enabled: true
+  type: ClusterIP
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  annotations: {}
+  tlsSecret: ""
+persistence:
+  size: 5Gi
+  storageClass: ""
+  existingClaim: ""
+resources: {}

@@ -73,7 +73,7 @@ internal abstract class WebSource : IDisposable
         catch(Exception e)when(e is IOException or UnauthorizedAccessException or JsonException or NotSupportedException){return null;}
     }
 
-    internal static WebSource Create(string sourceRoot,bool demo)
+    internal static WebSource Create(string sourceRoot,bool demo,bool server=false)
     {
         if(demo)return new DemoSource();
         if(Path.GetFullPath(sourceRoot)!=Path.GetFullPath(Paths.Root))
@@ -83,7 +83,7 @@ internal abstract class WebSource : IDisposable
             if(File.Exists(Path.Combine(sourceRoot,"data","pulse.db")))return new AttachedSource(sourceRoot,settings??new());
         }
         var mine=Paths.Load();
-        if(mine is {FleetDashboard:true,FleetConnectionFile:{} own}&&Peek<FleetConnection>(own) is {} saved)return new HubSource(Paths.Root,mine,saved,owner:true);
+        if(mine is {FleetDashboard:true,FleetConnectionFile:{} own}&&Peek<FleetConnection>(own) is {} saved)return new HubSource(Paths.Root,mine,saved,owner:true,server);
         return new OwnSource();
     }
 }
@@ -230,6 +230,8 @@ internal sealed class HubSource : WebSource
 {
     /// <summary>Set when this app looks after the connection itself. It then keeps the copy of each computer's history up to date.</summary>
     readonly FleetDashboard? sync;
+    /// <summary>A server only collects: its own hardware is not one of the computers.</summary>
+    readonly bool server;
     long turnAt;
     readonly string cache;
     readonly AppSettings settings;
@@ -241,8 +243,9 @@ internal sealed class HubSource : WebSource
     Task? loop;
     List<HostSummary> hosts=[];
     long contact;
-    internal HubSource(string root,AppSettings settings,FleetConnection connection,bool owner=false)
+    internal HubSource(string root,AppSettings settings,FleetConnection connection,bool owner=false,bool server=false)
     {
+        this.server=server;
         this.settings=settings;this.connection=connection;client=FleetFiles.Client(connection);client.Timeout=TimeSpan.FromSeconds(20);
         cache=Path.Combine(root,"fleet-cache",J.Hash(connection.Url)[..16]);hosts=Peek<List<HostSummary>>(Path.Combine(cache,"hosts.json"))??[];
         probe=new(()=>settings,models:false);if(owner)sync=new(connection){SelectedHost=settings.SelectedHostId??""};
@@ -262,7 +265,7 @@ internal sealed class HubSource : WebSource
     internal override GpuThrottle? Throttle=>probe.Throttle;
     internal override void Start()
     {
-        probe.Start();sync?.Start();
+        if(!server)probe.Start();sync?.Start();
         loop=Task.Run(async()=>
         {
             while(!stop.IsCancellationRequested)

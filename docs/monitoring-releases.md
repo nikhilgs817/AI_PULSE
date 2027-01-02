@@ -145,7 +145,7 @@ To store a service's logs, send OTLP/HTTP to `http://127.0.0.1:4319/v1/logs` and
 
 ```sh
 OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4319
-OTEL_RESOURCE_ATTRIBUTES=service.name=phoenix-api,aipulse.logs=store
+OTEL_RESOURCE_ATTRIBUTES=service.name=my-api,aipulse.logs=store
 ```
 
 Without it, ordinary log lines are discarded as before. Prompt and tool events from Claude Code and `gen_ai` instrumentation are never stored. AI Pulse removes text that looks like a password, token or key, but it cannot recognize every secret. Do not opt in a service that logs private content.
@@ -226,7 +226,7 @@ Hover over history plots to compare the same instant across visible graphs. Drag
 
 ## 3.0.0 • Subscriptions, traces and mobile
 
-[View the screenshot gallery](SCREENSHOTS.md)
+[View the screenshot gallery](archive/SCREENSHOTS.md)
 
 Click the compact meters or choose **Token → Compact meters…** to select ChatGPT, Claude, Gemini or a combination. Gemini displays five-hour and weekly percentages left from Gemini Apps. Antigravity CLI has a separate weekly reading. The Token page keeps all providers visible.
 

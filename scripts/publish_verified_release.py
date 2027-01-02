@@ -31,7 +31,7 @@ version = tag[1:]
 expected = {
     f'AI-Pulse-{version}-win-x64-portable.zip', f'AI-Pulse-Setup-{version}-x64.exe',
     f'ai-pulse_{version}_amd64.deb', f'AI-Pulse-{version}-x86_64.AppImage', f'ai-pulse-{version}-1.x86_64.rpm',
-    'SHA256SUMS-windows.txt', 'SHA256SUMS-linux.txt'
+    f'ai-pulse-{version}.tgz', 'SHA256SUMS-windows.txt', 'SHA256SUMS-linux.txt', 'SHA256SUMS-server.txt'
 }
 require_signed = os.environ.get('REQUIRE_SIGNED_WINDOWS', 'true') == 'true'
 if require_signed:
@@ -42,7 +42,7 @@ assert {a['name'] for a in release['assets']} <= expected, 'Unexpected draft ass
 digests = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
 for manifest in (p for p in files if p.name.startswith('SHA256SUMS-')):
     entries = manifest.read_text(encoding='utf-8-sig').splitlines()
-    assert len(entries) == (3 if require_signed or manifest.name == 'SHA256SUMS-linux.txt' else 2)
+    assert len(entries) == {'SHA256SUMS-server.txt': 1, 'SHA256SUMS-linux.txt': 3}.get(manifest.name, 3 if require_signed else 2)
     for line in entries:
         digest, name = line.split(maxsplit=1)
         name = name.lstrip('*')

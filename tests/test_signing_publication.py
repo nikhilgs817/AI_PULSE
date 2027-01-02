@@ -36,7 +36,7 @@ class PublicationTests(unittest.TestCase):
 
     def stage(self):
         self.files = {}
-        for platform, names in {'windows': ['AI-Pulse-0.3.0-win-x64-portable.zip', 'AI-Pulse-Setup-0.3.0-x64.exe'], 'linux': ['ai-pulse_0.3.0_amd64.deb', 'AI-Pulse-0.3.0-x86_64.AppImage', 'ai-pulse-0.3.0-1.x86_64.rpm']}.items():
+        for platform, names in {'windows': ['AI-Pulse-0.3.0-win-x64-portable.zip', 'AI-Pulse-Setup-0.3.0-x64.exe'], 'linux': ['ai-pulse_0.3.0_amd64.deb', 'AI-Pulse-0.3.0-x86_64.AppImage', 'ai-pulse-0.3.0-1.x86_64.rpm'], 'server': ['ai-pulse-0.3.0.tgz']}.items():
             folder = Path('build/release-upload') / (platform + '-release')
             folder.mkdir(parents=True)
             for name in names:
@@ -46,7 +46,7 @@ class PublicationTests(unittest.TestCase):
         receipt = Path('build/release-upload/windows-release/SIGNING-VERIFICATION.json')
         receipt.write_text(json.dumps(self.receipt))
         self.files[receipt.name] = receipt
-        for platform in ('windows', 'linux'):
+        for platform in ('windows', 'linux', 'server'):
             folder = Path('build/release-upload') / (platform + '-release')
             manifest = folder / f'SHA256SUMS-{platform}.txt'
             manifest.write_text(''.join(f'{self.digest(p)}  {p.name}\n' for p in folder.iterdir()))
@@ -75,7 +75,7 @@ class PublicationTests(unittest.TestCase):
         self.stage(); self.execute()
         self.assertEqual(len(self.calls), 2)
         listed = Path('build/release-upload/SHA256SUMS.txt').read_text().splitlines()
-        self.assertEqual(len(listed), 6)
+        self.assertEqual(len(listed), 7)
         self.assertIn('--prerelease=false', self.calls[1])
 
     def test_rejects_wrong_commit(self):

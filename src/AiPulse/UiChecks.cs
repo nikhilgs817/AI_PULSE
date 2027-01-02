@@ -399,10 +399,10 @@ public sealed partial class MainWindow
                     ..Storage.WorkloadReadings(i>=-1?[new("This PC","qwen3-coder:30b","Loaded",19,18.6,"",0,"")]:[],[new("Codex",[new(1,0,"codex",1,i is >=0 and <4?9:1,1800)])])]);
             string traceId=new('D',32);
             service.Store.PutTrace(new("ui-call","Ollama","qwen3-coder:30b","planner","run-1",(spikeAt+3)*1000,(spikeAt+205)*1000,1.2,2,190,null,48200,6100,200,"Completed"));
-            service.Store.PutTrace(new("ui-root","OTLP · phoenix-web","","",traceId,(spikeAt+2)*1000,(spikeAt+9)*1000,null,null,null,null,0,0,0,"Service span",new('1',16)));
-            service.Store.PutTrace(new("ui-child","OTLP · phoenix-api","","",traceId,(spikeAt+3)*1000,(spikeAt+8)*1000,null,null,null,null,0,0,0,"Service span",new('2',16),new('1',16),true));
+            service.Store.PutTrace(new("ui-root","OTLP · shop-web","","",traceId,(spikeAt+2)*1000,(spikeAt+9)*1000,null,null,null,null,0,0,0,"Service span",new('1',16)));
+            service.Store.PutTrace(new("ui-child","OTLP · orders-api","","",traceId,(spikeAt+3)*1000,(spikeAt+8)*1000,null,null,null,null,0,0,0,"Service span",new('2',16),new('1',16),true));
             service.Store.RecordOperation(new(spikeAt-40,"Loaded · qwen3-coder:30b · This PC","qwen3-coder:30b"));service.Store.RecordOperation(new(spikeAt+260,"Crash · ollama.exe"));
-            service.Store.PutLog(new((spikeAt+8)*1000,"ERROR","phoenix-api","Upstream model timed out after 5 s","","",traceId,new('2',16)));
+            service.Store.PutLog(new((spikeAt+8)*1000,"ERROR","orders-api","Upstream model timed out after 5 s","","",traceId,new('2',16)));
             service.Store.PutLog(new((spikeAt+259)*1000,"FATAL","Windows","ollama.exe 0.9.1 crashed · module ggml.dll · exception c0000005"));
             bool Shows(string text)=>this.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text?.Contains(text,StringComparison.Ordinal)==true);
             await Click("Investigate");
@@ -418,11 +418,11 @@ public sealed partial class MainWindow
             ThemeSwitch().IsChecked=true;await Task.Delay(500);await Shot("investigate-spike-light");ThemeSwitch().IsChecked=false;await Task.Delay(300);
             await Click("Open trace "+traceId);
             Check(await WaitFor(()=>traceSpans?.Count==2)&&openTrace==traceId,"A log line opens its trace");await Task.Delay(300);
-            Check(Shows("phoenix-api · Service span · ERROR"),"The failed child span is visible");
+            Check(Shows("orders-api · Service span · ERROR"),"The failed child span is visible");
             scroller!.Offset=new Vector(0,scroller.Extent.Height);await Shot("investigate-logs-trace");
             Height=820;await Task.Delay(300);
-            this.GetVisualDescendants().OfType<TextBox>().Single(t=>AutomationProperties.GetName(t)=="Search Investigate").Text="upstream phoenix";
-            Check(await WaitFor(()=>foundLogs is [{Entry.Source:"phoenix-api"}]),"Log search matches every word");
+            this.GetVisualDescendants().OfType<TextBox>().Single(t=>AutomationProperties.GetName(t)=="Search Investigate").Text="upstream orders";
+            Check(await WaitFor(()=>foundLogs is [{Entry.Source:"orders-api"}]),"Log search matches every word");
             this.GetVisualDescendants().OfType<TextBox>().Single(t=>AutomationProperties.GetName(t)=="Search Investigate").Text="";
             await Click("Save investigation report");
             Check(Directory.GetFiles(Path.Combine(Paths.Root,"exports"),"investigation-*.md").Any(f=>File.ReadAllText(f).Contains("qwen3-coder:30b")),"The investigation is saved as a report");

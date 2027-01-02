@@ -55,12 +55,17 @@ internal sealed partial class WebApi : IDisposable
     bool Demo=>data.Mode=="demo";
     bool Owner=>data.Locked==null;
 
-    internal WebApi(WebSource data,string sourceRoot)
+    /// <summary>Set when this runs on a server, behind its own sign-in.</summary>
+    internal WebServer? Server {get;}
+    /// <summary>A report, export or pairing file this app made. Null for anything else.</summary>
+    internal string? Made(string name)=>Path.GetFileName(name)==name&&Path.Combine(Exports,name) is var file&&File.Exists(file)?file:null;
+
+    internal WebApi(WebSource data,string sourceRoot,WebServer? server=null)
     {
-        this.data=data;this.sourceRoot=sourceRoot;
+        this.data=data;this.sourceRoot=sourceRoot;Server=server;
         try{choices=File.Exists(choicesFile)?FleetFiles.Read<WebChoices>(choicesFile):new();}
         catch(Exception e)when(e is JsonException or InvalidDataException){Paths.Log("web-choices",e);File.Move(choicesFile,choicesFile+".damaged",true);choices=new();}
-        Access=Demo?null:CfAccess.From(choices);if(Access==null&&!string.IsNullOrWhiteSpace(choices.PublicHost))Paths.Log("web-address",new InvalidDataException("The web address stays closed. web.json needs PublicHost, AccessTeam, AccessAudience and AllowedEmails."));
+        Access=Demo||server!=null?null:CfAccess.From(choices);if(Access==null&&!string.IsNullOrWhiteSpace(choices.PublicHost))Paths.Log("web-address",new InvalidDataException("The web address stays closed. web.json needs PublicHost, AccessTeam, AccessAudience and AllowedEmails."));
         quotas=new(Demo,()=>data.Settings.ReadAgentUsage);disk=new(Demo,data.Settings,sourceRoot);jobs=new(Paths.Root,Jobs());if(Demo)tasks=new DemoTasks();
     }
     internal void Start(){quotas.Start();ListTasks();jobs.Start();}
@@ -105,7 +110,7 @@ internal sealed partial class WebApi : IDisposable
             "alerts"=>await AlertsPage(one,ct),
             "storage"=>disk.View(S("root"),q["path"].FirstOrDefault()??""),
             "automation-review"=>new{id=S("id",""),files=jobs.Preview(S("id",""))},
-            "automation"=>new{jobs=jobs.View(),backups=Backups(),data.Mode,data.Locked,choices.CopyFolder,choices.ReportDays,exports=Exports,restore=Owner,waiting=jobs.NeedsYou,folder=BackupFolder},
+            "automation"=>new{jobs=jobs.View(),backups=Backups(),data.Mode,data.Locked,choices.CopyFolder,choices.ReportDays,exports=Exports,restore=Owner&&Server==null,waiting=jobs.NeedsYou,folder=BackupFolder},
             "tasks"=>await Task.Run(TaskList,ct),
             "settings"=>SettingsPage(),
             "compare"=>await Task.Run(()=>Compare(one),ct),
@@ -124,14 +129,14 @@ internal sealed partial class WebApi : IDisposable
     static List<object> Loaded(WebView view)=>view.Snapshot.Models.OrderByDescending(m=>m.GpuGiB??m.MemoryGiB??0).Select(m=>(object)new{m.Host,m.Name,m.State,memory=m.MemoryGiB,gpu=m.GpuGiB,m.Quantization,m.Context,active=view.Snapshot.ActiveRequests.GetValueOrDefault(m.Name),cpuShare=ModelResidency.CpuShare(m)}).ToList();
     async Task<object> Now(string host,string one,string model,string agent,CancellationToken ct)
     {
-        if(one=="")return new{Mode,version=WebMode.Version,note="The hub knows no computers yet.",hosts=Array.Empty<object>()};
+        if(one=="")return new{Mode,version=WebMode.Version,note=Server==null?"The hub knows no computers yet.":"Add the first one. It sends its readings here from then on.",server=Server!=null,hosts=Array.Empty<object>()};
         var view=data.View(one);var v=Values(view);var alerting=await data.Alerting(ct);
         var open=alerting?.Incidents.Where(i=>i.End==0).ToList()??[];
         object? today=null;string? tokensError=null;
         try{today=await Cached($"today {one} {model} {agent}",10,()=>Task.Run(()=>Today(one,model,agent)));}catch(Exception e)when(e is WebDataException or Microsoft.Data.Sqlite.SqliteException or InvalidOperationException){tokensError=e is WebDataException?e.Message:"The token history could not be read just now.";}
         return new
         {
-            Mode,version=WebMode.Version,data.Note,data.Locked,now=J.Now,hosts=data.Hosts,host,one,local=data.IsLocal(one),view.Fresh,at=view.Snapshot.SampledAt,view.Snapshot.Health,view.Snapshot.Cpu,view.Snapshot.Gpu,cores=view.Snapshot.LogicalProcessors,platform=view.Snapshot.Platform,
+            Mode,version=WebMode.Version,server=Server!=null,data.Note,data.Locked,now=J.Now,hosts=data.Hosts,host,one,local=data.IsLocal(one),view.Fresh,at=view.Snapshot.SampledAt,view.Snapshot.Health,view.Snapshot.Cpu,view.Snapshot.Gpu,cores=view.Snapshot.LogicalProcessors,platform=view.Snapshot.Platform,
             v=Vitals(v),s=host=="all"?null:v.Where(x=>x.Value!=null).ToDictionary(x=>x.Key,x=>Math.Round(x.Value!.Value,2)),loaded=Loaded(view),modelStatus=view.Snapshot.ModelStatus,network=Networks(view),
             apps=view.Snapshot.AgentApps.Select(a=>new{name=a.App,a.Cpu,memory=a.MemoryMiB,count=a.Processes.Count}).OrderByDescending(a=>a.memory),
             limits=quotas.View(),open=open.Select(Incident),alertsKnown=alerting!=null,quiet=alerting?.Windows.Where(w=>(w.Host==""||w.Host==one)&&AlertRules.Covers(w,J.Now)).Select(w=>new{w.Id,w.Name,w.End,w.Days}),tempLimit=TempLimit(alerting,one),today,tokensError,autoExplain=Owner&&data.Settings.ExplainCriticalIncidents,lab=labs.Current is {} lab?new{lab.Name,lab.StartMs}:null,waiting=jobs.NeedsYou,test=test,
@@ -353,7 +358,7 @@ internal sealed partial class WebApi : IDisposable
     object SettingsPage()
     {
         var s=data.Settings;
-        return new{data.Mode,data.Locked,version=WebMode.Version,ai=choices.Ai,small=SmallModels(),pull,tray=TrayOn,canTray=Demo||OperatingSystem.IsWindows(),keys=WebAi.Providers.ToDictionary(p=>p,WebAi.HasKey),driveClient=data.Settings.DriveClientId,canSaveKeys=OperatingSystem.IsWindows(),bridge=AiBridge.Connected,localModels=data.Hosts.Any(h=>data.IsLocal(h.Id))?data.View(data.Hosts.First(h=>data.IsLocal(h.Id)).Id).Snapshot.Installed.Where(m=>!m.Name.Contains("embed",StringComparison.OrdinalIgnoreCase)).Select(m=>m.Name).Distinct():[],hosts=data.Hosts,
+        return new{data.Mode,data.Locked,server=Server!=null,version=WebMode.Version,ai=choices.Ai,small=SmallModels(),pull,tray=TrayOn,canTray=Demo||OperatingSystem.IsWindows(),keys=WebAi.Providers.ToDictionary(p=>p,WebAi.HasKey),driveClient=data.Settings.DriveClientId,canSaveKeys=OperatingSystem.IsWindows(),bridge=AiBridge.Connected,localModels=data.Hosts.Any(h=>data.IsLocal(h.Id))?data.View(data.Hosts.First(h=>data.IsLocal(h.Id)).Id).Snapshot.Installed.Where(m=>!m.Name.Contains("embed",StringComparison.OrdinalIgnoreCase)).Select(m=>m.Name).Distinct():[],hosts=data.Hosts,
             monitor=new{s.RetentionDays,s.LogRetentionDays,s.CollectLogs,s.ReadAgentUsage,s.EnableGateway,s.GatewayPort,s.TelemetryPort,s.OllamaUrl,s.VllmEndpoints,s.RemoteEndpoints,s.DailyTokenBudget,s.DailyCostBudgetUsd,s.TemperatureWarning,s.StartAtLogin,s.MetricsPilotPort,s.UsageRoots,backupNow=BackupFolder,s.BackupDailyCopies,s.BackupWeeklyCopies,s.BackupBudgetMiB,s.WifiInterfaceId,s.RequestSensorsAtLaunch,s.ExplainCriticalIncidents,backupFolder=s.BackupDirectory??""},
             hub=data.Hub!=null||Demo,readers=data.View(data.DefaultHost).Snapshot.Collectors.Select(c=>new{c.Name,ok=J.Now<=c.NextAttempt+60&&c.LastError==null,last=c.LastCompleted}),folder=Paths.Root,source=Owner?"":sourceRoot};
     }

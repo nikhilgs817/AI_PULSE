@@ -1,0 +1,7 @@
+*
+!src/
+!docs/telemetry/Enable-OllamaCapture.ps1
+!Directory.Build.props
+!NuGet.Config
+**/bin
+**/obj

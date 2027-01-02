@@ -31,3 +31,4 @@ kubeconfig*
 usage-relay.json
 setup-rollback.json
 app-backup-*/
+server.env

@@ -225,6 +225,91 @@ public sealed class WebTests : IDisposable
         }
         finally{await app.StopAsync();await app.DisposeAsync();}
     }
+    /// <summary>A made-up sign-in provider. It signs what the test asks for.</summary>
+    sealed class Provider:HttpMessageHandler
+    {
+        internal const string At="https://id.example.com";
+        readonly RSA key=RSA.Create(2048);readonly ECDsa curve=ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        internal Func<object>? Claims;internal string Alg="RS256",Asked="";
+        internal static string B(byte[] b)=>Convert.ToBase64String(b).TrimEnd('=').Replace('+','-').Replace('/','_');
+        internal string Token(object claims,string? alg=null)
+        {
+            alg??=Alg;string body=B(JsonSerializer.SerializeToUtf8Bytes(new{alg,kid=alg}))+"."+B(JsonSerializer.SerializeToUtf8Bytes(claims));var bytes=System.Text.Encoding.ASCII.GetBytes(body);
+            return body+"."+B(alg=="ES256"?curve.SignData(bytes,HashAlgorithmName.SHA256):key.SignData(bytes,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1));
+        }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage r,CancellationToken ct)
+        {
+            string path=r.RequestUri!.AbsolutePath;object answer;
+            if(path.EndsWith("openid-configuration"))answer=new{issuer=At,authorization_endpoint=At+"/auth",token_endpoint=At+"/token",jwks_uri=At+"/keys"};
+            else if(path=="/keys"){var p=key.ExportParameters(false);var c=curve.ExportParameters(false);answer=new{keys=new object[]{new{kid="RS256",kty="RSA",n=B(p.Modulus!),e=B(p.Exponent!)},new{kid="ES256",kty="EC",crv="P-256",x=B(c.Q.X!),y=B(c.Q.Y!)}}};}
+            else{Asked=Uri.UnescapeDataString(await r.Content!.ReadAsStringAsync(ct));if(Claims==null)return new(HttpStatusCode.BadRequest);answer=new{id_token=Token(Claims())};}
+            return new(HttpStatusCode.OK){Content=new StringContent(JsonSerializer.Serialize(answer),null,"application/json")};
+        }
+    }
+    static Dictionary<string,string?> ServerSettings()=>new(){["AIPULSE_PUBLIC_URL"]="https://pulse.example.com",["AIPULSE_ALLOWED_EMAILS"]="Ada@example.com; sam@example.com",["AIPULSE_OIDC_ISSUER"]=Provider.At,["AIPULSE_OIDC_CLIENT_ID"]="client",["AIPULSE_OIDC_CLIENT_SECRET"]="secret",["AIPULSE_SESSION_KEY"]="a-made-up-session-key-for-the-tests"};
+
+    [Fact]
+    public void AServerSaysWhatIsMissingAndWhereItsHubIs()
+    {
+        string Problem(string name,string? value){var s=ServerSettings();s[name]=value;return new ServerDoor(s.GetValueOrDefault).Problem();}
+        Assert.Equal("",new ServerDoor(ServerSettings().GetValueOrDefault).Problem());
+        foreach(var (name,value) in new[]{("AIPULSE_PUBLIC_URL",""),("AIPULSE_PUBLIC_URL","http://pulse.example.com"),("AIPULSE_ALLOWED_EMAILS",""),("AIPULSE_OIDC_CLIENT_SECRET",""),("AIPULSE_OIDC_ISSUER","http://id.example.com"),("AIPULSE_GATEWAY_AUDIENCE","x")})Assert.Contains(name=="AIPULSE_GATEWAY_AUDIENCE"?"AIPULSE_GATEWAY_JWKS_URL":name,Problem(name,value));
+        WebServer At(string address,string network=""){var s=ServerSettings();s["AIPULSE_HUB_ADDRESS"]=address;s["AIPULSE_HUB_NETWORK"]=network;return new(s.GetValueOrDefault);}
+        Assert.Equal("https://192.0.2.10:11440",At("192.0.2.10").HubUrl);Assert.Equal("https://hub.example.com:31440",At("hub.example.com:31440").HubUrl);Assert.Equal("https://[2001:db8::1]:11440",At("[2001:db8::1]").HubUrl);
+        Assert.Throws<WebDataException>(()=>At("").ForComputers(new()));Assert.Throws<InvalidDataException>(()=>At("https://hub.example.com/x"));Assert.Throws<InvalidDataException>(()=>At("192.0.2.10","Internet"));
+        var pair=At("192.0.2.10","VPN").ForComputers(new(){Url="https://127.0.0.1:11440",CertificateSha256="ab",Token="kept here"});Assert.Equal(("https://192.0.2.10:11440","VPN","ab",""),(pair.Url,pair.NetworkType,pair.CertificateSha256,pair.Token));
+    }
+
+    [Fact]
+    public async Task OnAServerNobodyGetsInWithoutSigningIn()
+    {
+        var provider=new Provider();var settings=ServerSettings();var server=new WebServer(settings.GetValueOrDefault,new ServerDoor(settings.GetValueOrDefault,provider));
+        Paths.Initialize(["--data-dir",Path.Combine(root,"server")]);
+        using var data=WebSource.Create(Path.Combine(root,"nothing"),false);using var api=new WebApi(data,Path.Combine(root,"nothing"),server);var app=WebMode.Build(api,Port());await app.StartAsync();
+        try
+        {
+            using var http=new HttpClient(new SocketsHttpHandler{AllowAutoRedirect=false,UseCookies=false}){BaseAddress=new("http://127.0.0.1:"+new Uri(app.Urls.First()).Port)};
+            async Task<(HttpStatusCode Code,string Text,string To,string Cookie)> Ask(string path,string cookie="",string host="pulse.example.com",string? post=null,string origin="",bool page=false)
+            {
+                using var m=new HttpRequestMessage(post==null?HttpMethod.Get:HttpMethod.Post,path);m.Headers.Host=host;if(cookie!="")m.Headers.Add("Cookie",cookie);if(origin!="")m.Headers.Add("Origin",origin);if(page)m.Headers.Add("Accept","text/html");
+                if(post!=null){m.Content=new StringContent(post,null,"application/json");m.Headers.Add("X-AI-Pulse","1");}
+                using var r=await http.SendAsync(m);return(r.StatusCode,await r.Content.ReadAsStringAsync(),r.Headers.Location?.ToString()??"",r.Headers.TryGetValues("Set-Cookie",out var set)?string.Join("; ",set.Select(s=>s.Split(';')[0]).Where(s=>!s.EndsWith('='))):"");
+            }
+            Assert.Equal(HttpStatusCode.OK,(await Ask("/healthz",host:"10.0.0.7")).Code);Assert.Equal(HttpStatusCode.ServiceUnavailable,(await Ask("/readyz")).Code);server.Ready=()=>true;Assert.Equal(HttpStatusCode.OK,(await Ask("/readyz")).Code);
+            foreach(var path in new[]{"/","/health","/api/settings","/file/x","/app.js"})Assert.Equal(HttpStatusCode.Unauthorized,(await Ask(path)).Code);
+            Assert.Equal(HttpStatusCode.Forbidden,(await Ask("/api/settings",host:"127.0.0.1")).Code);Assert.Equal("/signin",(await Ask("/",page:true)).To);
+
+            // The whole round trip, and what must fail in it.
+            async Task<(string State,string Nonce,string Flow)> Begin(){var go=await Ask("/signin",page:true);var q=go.To.Split('?')[1].Split('&').Select(x=>x.Split('=')).ToDictionary(x=>x[0],x=>Uri.UnescapeDataString(x[1]));Assert.StartsWith(Provider.At+"/auth?",go.To);Assert.Equal("https://pulse.example.com/signin/callback",q["redirect_uri"]);return(q["state"],q["nonce"],go.Cookie);}
+            long now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            async Task<(HttpStatusCode Code,string Text,string To,string Cookie)> Come(Func<string,object> claims,Func<string,string>? state=null){var (s,n,flow)=await Begin();provider.Claims=()=>claims(n);return await Ask("/signin/callback?code=abc&state="+(state?.Invoke(s)??s),flow,page:true);}
+            object Claims(string nonce,string email="ada@example.com",string aud="client",string iss=Provider.At,long ends=300,bool verified=true)=>new{iss,aud,exp=now+ends,nonce,email,email_verified=verified};
+            string session="";
+            foreach(var alg in new[]{"RS256","ES256"}){provider.Alg=alg;var came=await Come(n=>Claims(n));Assert.Equal((HttpStatusCode.Redirect,"/"),(came.Code,came.To));session=came.Cookie;}
+            Assert.Contains("code_verifier=",provider.Asked);Assert.Contains("client_secret=secret",provider.Asked);
+            foreach(var bad in new Func<string,object>[]{n=>Claims("other"),n=>Claims(n,"eve@example.com"),n=>Claims(n,aud:"other"),n=>Claims(n,iss:"https://evil.example"),n=>Claims(n,ends:-60),n=>Claims(n,verified:false)})Assert.Equal(HttpStatusCode.Forbidden,(await Come(bad)).Code);
+            Assert.Equal(HttpStatusCode.Forbidden,(await Come(n=>Claims(n),_=>"other")).Code);Assert.Equal(HttpStatusCode.Forbidden,(await Ask("/signin/callback?code=a&state=b",page:true)).Code);
+
+            var page=await Ask("/api/settings",session);Assert.Equal(HttpStatusCode.OK,page.Code);Assert.Contains("\"server\":true",page.Text);
+            Assert.Equal(HttpStatusCode.Unauthorized,(await Ask("/api/settings",session[..^2]+"00")).Code);
+            Assert.Equal(HttpStatusCode.Unauthorized,(await Ask("/api/settings","aipulse_session="+server.Door.SessionFor("eve@example.com"))).Code);
+            Assert.Equal(HttpStatusCode.Forbidden,(await Ask("/api/do/hub",session,post:"{}",origin:"https://evil.example")).Code);Assert.Equal(HttpStatusCode.OK,(await Ask("/api/do/hub",session,post:"{}",origin:"https://pulse.example.com")).Code);
+            foreach(var action in new[]{"stop","delete","ai-key","hub-create","agent-install","open-folder","restore"})Assert.Equal(HttpStatusCode.Forbidden,(await Ask("/api/do/"+action,session,post:"{}")).Code);
+            File.WriteAllText(Path.Combine(Paths.Root,"exports","report.txt"),"made here");Assert.Equal("made here",(await Ask("/file/report.txt",session)).Text);Assert.Equal(HttpStatusCode.NotFound,(await Ask("/file/..%2Fsettings.json",session)).Code);
+        }
+        finally{await app.StopAsync();await app.DisposeAsync();}
+    }
+
+    [Fact]
+    public async Task AServerTakesAGatewaysWordOnlyWhenItIsSigned()
+    {
+        var provider=new Provider();var settings=ServerSettings();settings["AIPULSE_GATEWAY_JWKS_URL"]=Provider.At+"/keys";settings["AIPULSE_GATEWAY_AUDIENCE"]="app";settings["AIPULSE_GATEWAY_ISSUER"]="https://gate.example.com";
+        var door=new ServerDoor(settings.GetValueOrDefault,provider);long now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        async Task<string?> Who(string token){var c=new Microsoft.AspNetCore.Http.DefaultHttpContext();c.Request.Headers["Cf-Access-Jwt-Assertion"]=token;c.Request.Headers.Cookie="aipulse_session="+door.SessionFor("ada@example.com");return await door.Who(c.Request,default);}
+        object Claims(string email="ada@example.com",string aud="app",string iss="https://gate.example.com",long ends=60)=>new{iss,aud=new[]{aud},exp=now+ends,email};
+        Assert.Equal("ada@example.com",await Who(provider.Token(Claims())));
+        foreach(var bad in new[]{"","a.b.c",provider.Token(Claims("eve@example.com")),provider.Token(Claims(aud:"other")),provider.Token(Claims(iss:"https://evil.example")),provider.Token(Claims(ends:-60)),provider.Token(Claims(),"none"),provider.Token(Claims())+"x"})Assert.Null(await Who(bad));
+    }
     static async Task Serve(WebSource data,string current,Func<Func<string,Task<JsonElement>>,Func<string,object,Task<(bool Ok,string Text)>>,Task> check)
     {
         using var api=new WebApi(data,current);var app=WebMode.Build(api,Port());await app.StartAsync();

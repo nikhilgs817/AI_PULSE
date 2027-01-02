@@ -50,18 +50,32 @@ For UI captures, `--capture` saves the rendered window after startup. `--expande
 
 ## Documentation rules
 
-Documentation ships in the same commit as the change it describes. `ReleaseDocumentationTests` fails the build when the first two rows are missing or a link is broken.
+Documentation ships in the same commit as the change it describes. `ReleaseDocumentationTests` fails the build when the first row is missing or a link is broken.
 
 | When | Update |
 |---|---|
-| Every version | `CHANGELOG.md`: date, **Why**, what changed, what was fixed and **Not done** |
-| Every version | Last section of `README.md`: one row in the revision history |
-| A page is new or looks different | `docs/USER-GUIDE.md` and its screenshot in `docs/images/` (from `--ui-test`, sample data only) and `docs/SCREENSHOTS.md` |
-| A setting, port or variable | `docs/CONFIGURATION.md` |
+| Every version | `CHANGELOG.md`: date, **Why**, what changed, what was fixed and **Not done**, and one row in the table at its end |
+| A page is new or looks different | `docs/USER-GUIDE.md`, and [take the pictures again](#take-the-pictures-again) |
+| A job, a clean-up rule, backup or restore | `docs/OPERATIONS.md` |
+| A setting, port or variable | `docs/CONFIGURATION.md`, and `docs/SERVER.md` when a server uses it |
+| Something it can read or connect to, or Command Center | `docs/CONNECT.md` |
 | New data is stored or sent | `PRIVACY.md` and `docs/DATA-AND-BACKUPS.md` |
-| Install or upgrade order | `docs/INSTALLATION.md` |
+| Install or upgrade order | `docs/INSTALL.md` |
+| A part, a port or who is trusted | `docs/ARCHITECTURE.md` |
 | Something it cannot do | `docs/LIMITATIONS.md` |
-| A Command Center tool or vital | `docs/USER-GUIDE.md` here, and `CHANGELOG.md` and `docs/USER-GUIDE.md` in Command Center |
+
+Notes that are only history go to `docs/archive/`.
+
+## Take the pictures again
+
+All pictures come from the demo, so nothing in them is real. Node with Playwright and `ffmpeg` are needed.
+
+```
+AiPulse --demo --no-window --port 11462
+node scripts/new-look-pictures.cjs 11462
+```
+
+It takes every page in dark and light, the panels and one GIF for each main task into `docs/new-look`. Add a folder and some names to take only those: `node scripts/new-look-pictures.cjs 11462 docs/new-look overview,see-why`. Look at every picture before you commit it.
 
 ## Release checklist
 
@@ -86,7 +100,7 @@ Agent resource checks cover process-tree ownership, descendants beyond the top-2
 
 ## Central monitoring evolution
 
-The accepted [hub and Host Agent architecture](FLEET-ARCHITECTURE.md) and [ADR-0001](adr/0001-central-hub-and-host-agents.md) describe the next service-based design. The released desktop collector remains local-only until those service, sync and pairing gates pass. [Monitoring research](MONITORING-RESEARCH.md) explains the Overview/chart/metric choices.
+The accepted [hub and Host Agent architecture](FLEET-ARCHITECTURE.md) and [ADR-0001](adr/0001-central-hub-and-host-agents.md) describe the next service-based design. The released desktop collector remains local-only until those service, sync and pairing gates pass. [Monitoring research](archive/MONITORING-RESEARCH.md) explains the Overview/chart/metric choices.
 
 ## Upgrade test
 

@@ -131,16 +131,17 @@ internal sealed partial class WebApi
             case "drive-connect":MustOwn();await disk.Connect(OpenPage,ct);return Said("Google Drive is connected");
             case "phone-link":case "phone-revoke":
             {
-                if(data is not HubSource hub)throw new WebDataException("A phone link needs the hub.");bool create=action=="phone-link";
+                if(data is not HubSource hub)throw new WebDataException("A phone link needs the hub.");bool create=action=="phone-link";if(create&&Server?.HubUrl=="")_=Server.ForComputers(hub.Connection);
                 using var answer=await hub.Client.PostAsync("/fleet/v1/mobile/"+(create?"enable":"revoke"),null,ct);if(!answer.IsSuccessStatusCode)throw new WebDataException("The hub refused. Check its version.");
-                return create?new{link=hub.Connection.Url.TrimEnd('/')+"/mobile#key="+await answer.Content.ReadAsStringAsync(ct)}:Said("The phone link no longer works");
+                return create?new{link=(Server?.ForComputers(hub.Connection).Url??hub.Connection.Url.TrimEnd('/'))+"/mobile#key="+await answer.Content.ReadAsStringAsync(ct)}:Said("The phone link no longer works");
             }
             case "pair":
             {
                 if(data is not HubSource hub)throw new WebDataException("Adding a computer needs the hub.");string name=S("name").Trim();if(name.Length is 0 or >100)throw new InvalidDataException("Give the computer a name.");
+                var to=Server?.ForComputers(hub.Connection)??new(){Url=hub.Connection.Url,CertificateSha256=hub.Connection.CertificateSha256,NetworkType=hub.Connection.NetworkType};
                 using var answer=await hub.Client.PostAsJsonAsync("/fleet/v1/pair",new{},ct);if(!answer.IsSuccessStatusCode)throw new WebDataException("The hub refused. Check its version.");
                 var ticket=await answer.Content.ReadFromJsonAsync<PairingTicket>(ct)??throw new WebDataException("The hub gave no code.");string file=Path.Combine(Exports,"host-agent-pairing-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".json");
-                FleetFiles.Write(file,new HostAgentConfig{Name=name,PairingCode=ticket.Code,Connection=new(){Url=hub.Connection.Url,CertificateSha256=hub.Connection.CertificateSha256,NetworkType=hub.Connection.NetworkType}});
+                FleetFiles.Write(file,new HostAgentConfig{Name=name,PairingCode=ticket.Code,Connection=to});
                 return new{text="The pairing file is ready",file=Path.GetFileName(file)};
             }
             case "adapter":
@@ -364,7 +365,7 @@ internal sealed partial class WebApi
         }){Button="Check"});
         list.Add(new("sweep",hand,"Test how many requests a model can take",choices.SweepModel==""?"Sends more and more requests together. The GPU is busy for about a minute.":$"Runs again with {choices.SweepModel}. The GPU is busy for about a minute.",never,ct=>Test("sweep",choices.SweepModel,"",ct)){Opens=()=>choices.SweepModel==""?"tests":null});
         list.Add(new("evals",hand,"Test if the answers stayed good",choices.EvalsModel==""?"Asks your own questions and compares the answers with the ones you expect.":$"Asks {choices.EvalsSuite} again with {choices.EvalsModel}.",never,ct=>Test("evals",choices.EvalsModel,choices.EvalsSuite,ct)){Opens=()=>choices.EvalsModel==""?"tests":null});
-        if(Owner)list.Add(new("restore",hand,"Put a copy back","You choose the copy. The current history is saved first, then AI Pulse restarts.",never,Nothing){Button="Choose",Opens=()=>"copies"});
+        if(Owner&&Server==null)list.Add(new("restore",hand,"Put a copy back","You choose the copy. The current history is saved first, then AI Pulse restarts.",never,Nothing){Button="Choose",Opens=()=>"copies"});
         list.Add(new("restart",hand,"Restart AI Pulse","This window reloads after a few seconds.",never,Nothing){Button="Restart"});
         list.Add(new("reset",hand,"Reset the pages","Forgets your boards, AI choice and folders on this page. Your history, rules and backups stay as they are.",never,_=>
         {
@@ -409,6 +410,8 @@ internal sealed partial class WebApi
     object Backups()=>Storage.BackupFiles(BackupFolder).Select(b=>new{file=Path.GetFileName(b.File),b.Bytes,at=new DateTimeOffset(b.At,TimeSpan.Zero).ToUnixTimeSeconds()}).ToList();
     void Restart()
     {
+        // On a server the container starts the program again.
+        if(Server!=null){StopRequested?.Invoke();return;}
         var start=new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!){UseShellExecute=false};
         // Run through "dotnet AiPulse.dll", the program itself is the first argument.
         if(Path.GetFileNameWithoutExtension(Environment.ProcessPath)=="dotnet")start.ArgumentList.Add(typeof(WebApi).Assembly.Location);

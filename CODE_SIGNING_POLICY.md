@@ -29,6 +29,6 @@ The portable ZIP is assembled after application signing. SHA-256 manifests are w
 
 ## Privacy and system changes
 
-See the [privacy policy](PRIVACY.md), [sensor setup](docs/INSTALLATION.md#deep-sensors-on-windows) and [central service guide](docs/CENTRAL-MONITORING.md). Users explicitly configure remote destinations and authorize service/driver installation. Services have documented removal steps and preserve user data. No remote command execution is part of the fleet telemetry protocol.
+See the [privacy policy](PRIVACY.md), [sensor setup](docs/INSTALL.md#deep-sensors-on-windows) and [central service guide](docs/CENTRAL-MONITORING.md). Users explicitly configure remote destinations and authorize service/driver installation. Services have documented removal steps and preserve user data. No remote command execution is part of the fleet telemetry protocol.
 
 For signing-process concerns, contact the maintainer through the [security reporting instructions](SECURITY.md). An Authenticode signature identifies a build's publisher and integrity; it does not guarantee compatibility with every device policy.
