@@ -4,7 +4,7 @@
 
 Source `92a5965a90db7c30eb7cdaddf9fe84afba03f815` passed [Windows and Ubuntu CI run 39315549733](https://github.com/nikhilgs817/AI_PULSE/actions/runs/39315549733). Both platforms passed **29 data checks and 49 UI checks**. CI also passed Windows installer/uninstaller checks, Ubuntu DEB installation/removal, AppImage extraction/launch, bundled-runtime tests and real Linux CPU/RAM persistence.
 
-Results: [Windows data](validation/windows-data-v021.txt), [Windows UI](validation/windows-ui-v021.txt), [Ubuntu data](validation/linux-data-v021.txt), [Ubuntu UI](validation/linux-ui-v021.txt). The Windows data report was repeated successfully using the final installed executable.
+Results: [Windows data](../validation/windows-data-v021.txt), [Windows UI](../validation/windows-ui-v021.txt), [Ubuntu data](../validation/linux-data-v021.txt), [Ubuntu UI](../validation/linux-ui-v021.txt). The Windows data report was repeated successfully using the final installed executable.
 
 ## What the checks cover
 
@@ -26,7 +26,7 @@ After the owner approved the helper, fresh CPU temperature readings resumed (app
 
 ## Real Ollama checks
 
-All seven [installed-app Ollama checks](validation/ollama-windows-v021.json) passed: non-streaming, streaming, concurrent generation/embedding, two resident models, preserved HTTP 404, exact accounting and provider-matched decode rate. Three Qwen requests recorded exactly **75 input and 45 output tokens**. Existing `qwen3:8b` and `nomic-embed-text:latest` models were used; no weights were downloaded, and test residency expires after five minutes.
+All seven [installed-app Ollama checks](../validation/ollama-windows-v021.json) passed: non-streaming, streaming, concurrent generation/embedding, two resident models, preserved HTTP 404, exact accounting and provider-matched decode rate. Three Qwen requests recorded exactly **75 input and 45 output tokens**. Existing `qwen3:8b` and `nomic-embed-text:latest` models were used; no weights were downloaded, and test residency expires after five minutes.
 
 During that test, observed Ollama summed working set rose from about **178 MiB to 6,238 MiB**, its readable process count rose from **3 to 7**, and observed GPU load reached **65%**. These are sampled measurements on this machine, not a throughput benchmark or exact per-model resource allocation.
 

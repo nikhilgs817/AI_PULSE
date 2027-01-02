@@ -4,7 +4,7 @@
 
 Source `d5ea477392ee6298b2ad188494d10fc7525388d7` passed [Windows and Ubuntu CI run 39369763954](https://github.com/nikhilgs817/AI_PULSE/actions/runs/39369763954). Both platforms passed **36 data checks and 56 UI checks**, along with Windows installer/uninstaller, Ubuntu DEB installation/removal, AppImage extraction/launch, bundled-runtime and Linux CPU/RAM persistence checks.
 
-Results: [Windows data](validation/windows-data-v022.txt), [Windows UI](validation/windows-ui-v022.txt), [Ubuntu data](validation/linux-data-v022.txt), [Ubuntu UI](validation/linux-ui-v022.txt). The Windows data checks were repeated successfully using the final installed executable.
+Results: [Windows data](../validation/windows-data-v022.txt), [Windows UI](../validation/windows-ui-v022.txt), [Ubuntu data](../validation/linux-data-v022.txt), [Ubuntu UI](../validation/linux-ui-v022.txt). The Windows data checks were repeated successfully using the final installed executable.
 
 ## New checks and retained coverage
 
@@ -26,7 +26,7 @@ After the owner approved the deep sensor helper, fresh CPU temperature readings 
 
 ## Real Ollama checks
 
-All seven [installed-app Ollama checks](validation/ollama-windows-v022.json) passed: non-streaming, streaming, concurrent generation/embedding, two resident models, preserved HTTP 404, exact accounting and provider-matched decode rate. Three Qwen requests recorded exactly **75 input and 45 output tokens**. Existing `qwen3:8b` and `nomic-embed-text:latest` models were used; no weights were downloaded. Test model residency expires after five minutes.
+All seven [installed-app Ollama checks](../validation/ollama-windows-v022.json) passed: non-streaming, streaming, concurrent generation/embedding, two resident models, preserved HTTP 404, exact accounting and provider-matched decode rate. Three Qwen requests recorded exactly **75 input and 45 output tokens**. Existing `qwen3:8b` and `nomic-embed-text:latest` models were used; no weights were downloaded. Test model residency expires after five minutes.
 
 These are integration and accounting checks, not a model performance benchmark. Direct requests that bypass the monitoring gateway are outside its request-token coverage.
 
@@ -36,7 +36,7 @@ The guide includes fresh installed-Windows Overview and Wi-Fi screenshots, an Ub
 
 Physical Ubuntu Wi-Fi, GPU and temperature validation remains unperformed; Ubuntu package, desktop and fixture checks passed in CI. Protected processes can make app totals incomplete, and working sets can share pages. Cloud-host CPU/RAM and per-process GPU allocations are not exposed. Shared/unified GPU allocations overlap system RAM.
 
-The [central hub / Host Agent architecture](FLEET-ARCHITECTURE.md) is a documented next stage. This release does **not** install boot-time host services, pair remote hosts, synchronize an offline outbox or provide the fleet host dropdown.
+The [central hub / Host Agent architecture](../FLEET-ARCHITECTURE.md) is a documented next stage. This release does **not** install boot-time host services, pair remote hosts, synchronize an offline outbox or provide the fleet host dropdown.
 
 ## Published artifacts
 

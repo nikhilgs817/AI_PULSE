@@ -6,7 +6,7 @@ The central hub, boot-time Host Agents, offline queue and host-scoped dashboard 
 
 Windows passed **36 data checks, 33 fleet checks and 63 UI checks**. Ubuntu passed **36 data checks, 32 fleet checks and 63 UI checks**. The extra Windows fleet check exercises metadata access when the configured signed-in user is missing or mismatched.
 
-Reports: [Windows data](validation/windows-data-v030.txt), [Windows fleet](validation/windows-fleet-v030.txt), [Windows UI](validation/windows-ui-v030.txt), [Ubuntu data](validation/linux-data-v030.txt), [Ubuntu fleet](validation/linux-fleet-v030.txt), [Ubuntu UI](validation/linux-ui-v030.txt).
+Reports: [Windows data](../validation/windows-data-v030.txt), [Windows fleet](../validation/windows-fleet-v030.txt), [Windows UI](../validation/windows-ui-v030.txt), [Ubuntu data](../validation/linux-data-v030.txt), [Ubuntu fleet](../validation/linux-fleet-v030.txt), [Ubuntu UI](../validation/linux-ui-v030.txt).
 
 ## Published packages
 
@@ -49,11 +49,11 @@ A later pre-upgrade snapshot passed SQLite integrity checks and was retained bef
 
 The shared UI checks cover host switching, an All hosts view, scoped token/model/process data, compact host selection, search, window controls, compact orientation, daily tokens/active agents, date/time chart axes, Wi-Fi link versus traffic and the one-year retention range.
 
-![All hosts with two synthetic test machines](images/fleet-all-hosts-fixture.png)
+![All hosts with two synthetic test machines](../images/fleet-all-hosts-fixture.png)
 
-![Selected host with isolated data](images/fleet-selected-host-fixture.png)
+![Selected host with isolated data](../images/fleet-selected-host-fixture.png)
 
-![Compact host selection](images/fleet-compact-fixture.png)
+![Compact host selection](../images/fleet-compact-fixture.png)
 
 These are explicitly synthetic Windows/Ubuntu hosts used by the interface checks. No second physical computer has yet been paired. A full local central-installation screenshot is not available because Application Control blocked startup.
 
@@ -61,4 +61,4 @@ These are explicitly synthetic Windows/Ubuntu hosts used by the interface checks
 
 Physical Ubuntu GPU, temperature and Wi-Fi coverage remains untested. Sensor availability depends on the machine, driver and permissions; protected processes can make per-app totals incomplete. The hub cannot remotely approve sensor elevation. The Windows metadata reader waits for the matching console user and does not read private logs with SYSTEM file access. A multi-session user companion, automatic reconciliation after a hub database rollback, remote upgrades and Kubernetes pod collectors remain future work.
 
-This preview targets small personal installations; it has no claimed large-fleet capacity. Offline queue payload is capped at 2 GiB per host, with additional disk space needed for databases and backups. See [central setup and recovery limits](CENTRAL-MONITORING.md) before enabling services.
+This preview targets small personal installations; it has no claimed large-fleet capacity. Offline queue payload is capped at 2 GiB per host, with additional disk space needed for databases and backups. See [central setup and recovery limits](../CENTRAL-MONITORING.md) before enabling services.

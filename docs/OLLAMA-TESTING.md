@@ -38,4 +38,4 @@ Models are kept alive for five minutes and then expire normally; the script does
 
 The real test completed in approximately 23 seconds. All seven checks passed. Three Qwen calls returned **75 input tokens and 45 output tokens**, exactly matching SQLite. Decode rate matched `eval_count / (eval_duration / 1e9)`. Qwen and the embedding model were simultaneously resident. The nonexistent model returned HTTP 404.
 
-See [VALIDATION.md](VALIDATION.md) for subsequent regression tests, installation checks and remaining limits. This verifies accounting for observed calls; it does not validate sensor calibration, model quality, every compatible endpoint, or every GPU driver.
+See [VALIDATION.md](archive/VALIDATION.md) for subsequent regression tests, installation checks and remaining limits. This verifies accounting for observed calls; it does not validate sensor calibration, model quality, every compatible endpoint, or every GPU driver.

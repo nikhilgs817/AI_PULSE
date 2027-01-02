@@ -2,7 +2,7 @@
 
 Most settings live on the **Settings** page. Everything is also in `settings.json` in the data folder, which you can edit while the app is closed.
 
-For what each feature does, see [FEATURES.md](FEATURES.md). For install steps, see [INSTALLATION.md](INSTALLATION.md).
+For what each feature does, see [FEATURES.md](FEATURES.md). For install steps, see [INSTALLATION.md](INSTALL.md).
 
 ## Where AI Pulse keeps its files
 

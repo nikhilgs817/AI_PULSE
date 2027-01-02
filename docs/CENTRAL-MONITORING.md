@@ -28,7 +28,7 @@ These are simulated hosts. A Live badge indicates current samples. Stale means t
 4. Approve the operating-system service installation. The agent starts now and automatically at boot, without opening a dashboard or waiting for sign-in. Close the target's dashboard or configure it to use the hub to avoid duplicate standalone collection.
 5. Select the host in the main dashboard. Other computer names, model names and session IDs can be identical; histories remain isolated by installation identity.
 
-On Windows the services use separate protected binaries under Program Files and data under ProgramData\AIPULSE. On Ubuntu they use /usr/lib/aipulse-services and /var/lib/aipulse-hub or /var/lib/aipulse-agent. They cannot safely run privileged binaries from a user-writable project folder. Source, builds, documentation and dashboard data for the development installation remain under custom_apps.
+On Windows the services use separate protected binaries under Program Files and data under ProgramData\AIPULSE. On Ubuntu they use /usr/lib/aipulse-services and /var/lib/aipulse-hub or /var/lib/aipulse-agent. They cannot safely run privileged binaries from a user-writable project folder.
 
 ## Offline operation and history
 
@@ -74,4 +74,4 @@ This first fleet version targets small personal installations. Hardware and prot
 
 Per-user companion IPC, certificate rotation UI, automatic remote upgrades and Kubernetes pod collectors remain later work. Hub data and protected enrollment configuration need coordinated administrator backups; do not put an older host database in place by hand while agents continue uploading, because they no longer have what they delivered. Use the [restore command](DATA-AND-BACKUPS.md#restore-a-computers-history), which makes the agent send it again. No supported large-fleet capacity is claimed.
 
-See [architecture](FLEET-ARCHITECTURE.md), [protocol implementation](../src/AiPulse/FleetHub.cs) and [monitoring research](MONITORING-RESEARCH.md).
+See [architecture](FLEET-ARCHITECTURE.md), [protocol implementation](../src/AiPulse/FleetHub.cs) and [monitoring research](archive/MONITORING-RESEARCH.md).

@@ -6,4 +6,4 @@
 - All charts display dated time ticks, units and a visible timezone. Hover reveals observation time and UTC offset; missing history remains a gap.
 - Documented central hub/Host Agent architecture with offline buffering, boot services, host selection and LAN/VPN/Internet profiles. Fleet service deployment is planned and is not shipped in this local-only UI release.
 
-[Illustrated guide](https://github.com/nikhilgs817/AI_PULSE/blob/main/docs/USER-GUIDE.md) · [Fleet architecture](https://github.com/nikhilgs817/AI_PULSE/blob/main/docs/FLEET-ARCHITECTURE.md) · [Monitoring research](https://github.com/nikhilgs817/AI_PULSE/blob/main/docs/MONITORING-RESEARCH.md)
+[Illustrated guide](https://github.com/nikhilgs817/AI_PULSE/blob/main/docs/archive/EARLIER-WINDOW.md) · [Fleet architecture](https://github.com/nikhilgs817/AI_PULSE/blob/main/docs/FLEET-ARCHITECTURE.md) · [Monitoring research](https://github.com/nikhilgs817/AI_PULSE/blob/main/docs/archive/MONITORING-RESEARCH.md)

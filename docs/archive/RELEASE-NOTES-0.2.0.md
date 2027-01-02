@@ -24,7 +24,7 @@ Ubuntu/Linux: `ai-pulse_0.2.0_amd64.deb` or `AI-Pulse-0.2.0-x86_64.AppImage`.
 
 The runtime and SQLite engine are included. Close AIPULSE with Ctrl+Q before upgrading. Personal history remains in the existing data folder. The compact layout replaces the older resizable widget; pin and retention preferences are preserved.
 
-[Illustrated guide](https://github.com/nikhilgs817/AI_PULSE/blob/main/docs/USER-GUIDE.md) · [Installation](https://github.com/nikhilgs817/AI_PULSE/blob/main/docs/INSTALLATION.md) · [Validation results](https://github.com/nikhilgs817/AI_PULSE/blob/main/docs/VALIDATION.md)
+[Illustrated guide](https://github.com/nikhilgs817/AI_PULSE/blob/main/docs/archive/EARLIER-WINDOW.md) · [Installation](https://github.com/nikhilgs817/AI_PULSE/blob/main/docs/INSTALL.md) · [Validation results](https://github.com/nikhilgs817/AI_PULSE/blob/main/docs/archive/VALIDATION.md)
 
 ### Validation and boundaries
 

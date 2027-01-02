@@ -11,7 +11,7 @@ A compact native dashboard for local AI workloads, with the cyan-to-violet ECG w
 - Windows setup EXE and portable ZIP, Ubuntu DEB and Linux AppImage, each bundling the runtime and database engine.
 - Named remote Ollama endpoints for future k3s-hosted models.
 
-See [installation](INSTALLATION.md), the [illustrated user guide](USER-GUIDE.md) and [validation report](VALIDATION.md).
+See [installation](../INSTALL.md), the [illustrated user guide](EARLIER-WINDOW.md) and [validation report](VALIDATION.md).
 
 ## Scope and limitations
 

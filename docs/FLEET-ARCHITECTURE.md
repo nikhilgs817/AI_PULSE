@@ -121,4 +121,4 @@ The existing local database is backed up and imported under a stable **This PC**
 - [.NET Worker Services](https://learn.microsoft.com/en-us/dotnet/core/extensions/workers) and [Windows Service integration](https://learn.microsoft.com/en-us/dotnet/core/extensions/windows-service): supervised background host.
 - [systemd service lifecycle](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html): boot/start/recovery semantics on Ubuntu.
 - [SQLite WAL](https://www.sqlite.org/wal.html): local database concurrency and commit-durability considerations.
-- [Monitoring research and UI decisions](MONITORING-RESEARCH.md): the observability product documentation informing this design.
+- [Monitoring research and UI decisions](archive/MONITORING-RESEARCH.md): the observability product documentation informing this design.

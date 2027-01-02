@@ -231,7 +231,7 @@ public sealed class InvestigationTests : IDisposable
         static KeyValue A(string k,string v)=>new(){Key=k,Value=new(){StringValue=v}};
         ExportLogsServiceRequest Export(bool optIn,string body,string name="")
         {
-            var resource=new Resource();resource.Attributes.Add(A("service.name","phoenix-api"));if(optIn)resource.Attributes.Add(A("aipulse.logs","store"));
+            var resource=new Resource();resource.Attributes.Add(A("service.name","orders-api"));if(optIn)resource.Attributes.Add(A("aipulse.logs","store"));
             var record=new LogRecord{TimeUnixNano=(ulong)J.Now*1_000_000_000,SeverityNumber=SeverityNumber.Error,Body=new(){StringValue=body},EventName=name,TraceId=ByteString.CopyFrom(Convert.FromHexString(TraceId))};
             var scope=new ScopeLogs();scope.LogRecords.Add(record);var logs=new ResourceLogs{Resource=resource};logs.ScopeLogs.Add(scope);
             var request=new ExportLogsServiceRequest();request.ResourceLogs.Add(logs);return request;
@@ -242,7 +242,7 @@ public sealed class InvestigationTests : IDisposable
         Assert.Empty(db.SearchLogs(new(0,J.Now)));
         receiver.Process(Export(true,"order failed token=abc123secret"));
         var line=Assert.Single(db.SearchLogs(new(0,J.Now)));
-        Assert.Equal(("ERROR","phoenix-api","order failed token=[redacted]",TraceId),(line.Level,line.Source,line.Message,line.TraceId));
+        Assert.Equal(("ERROR","orders-api","order failed token=[redacted]",TraceId),(line.Level,line.Source,line.Message,line.TraceId));
     }
 
     [Fact]

@@ -25,4 +25,4 @@ Reference: [vmagent persistent buffering](https://docs.victoriametrics.com/victo
 
 ## Initial Windows result
 
-On the Minisforum, verified Windows archives for v1.155.0 were used with the isolated loopback setup. vmagent attempted to forward samples while the backend was unavailable. After startup, two RAM samples timestamped before backend startup were present in VictoriaMetrics. This verifies retry and backfill across a short outage with the agent kept running. It does not establish disk persistence across an agent restart, LAN security, or sustained CPU, memory and storage costs.
+On the test computer, verified Windows archives for v1.155.0 were used with the isolated loopback setup. vmagent attempted to forward samples while the backend was unavailable. After startup, two RAM samples timestamped before backend startup were present in VictoriaMetrics. This verifies retry and backfill across a short outage with the agent kept running. It does not establish disk persistence across an agent restart, LAN security, or sustained CPU, memory and storage costs.

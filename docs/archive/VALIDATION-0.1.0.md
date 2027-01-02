@@ -15,7 +15,7 @@ Release: 0.1.0 preview. Validation performed on October 18, 2026. Results below 
 - The isolated elevated sensor helper connects to the unprivileged dashboard. A live compact screenshot shows CPU temperature at 46 °C and GPU VR SoC at 33 °C alongside both loaded models.
 - Actual screenshots cover Compact, Overview, Hardware, Models and Settings, with the approved ECG branding.
 - The Windows installer completed successfully under a custom directory and created a working desktop shortcut pointing to the configured data folder. The installed executable passed the nine data tests.
-- All seven live Ollama checks passed again from the installed app. See the [machine-readable result](validation/ollama-windows.json).
+- All seven live Ollama checks passed again from the installed app. See the [machine-readable result](../validation/ollama-windows.json).
 - An actual snapshot's SHA-256 and SQLite integrity check passed. CLI restoration into an isolated folder recovered exact token totals and preserved the previous database as a rollback copy.
 - Sign-in startup was enabled and the registered executable/data paths were verified. History survived application restarts.
 
@@ -35,9 +35,9 @@ The [build workflow](https://github.com/nikhilgs817/AI_PULSE/actions/workflows/b
 
 The Ubuntu screenshot below is from the CI virtual machine. It has no exposed GPU or Ollama service; unavailable readings correctly remain blank.
 
-![Ubuntu virtual desktop with live memory collection](images/ubuntu.png)
+![Ubuntu virtual desktop with live memory collection](../images/ubuntu.png)
 
-Saved test output: [Windows](validation/windows-data-tests.txt), [Linux](validation/linux-data-tests.txt).
+Saved test output: [Windows](../validation/windows-data-tests.txt), [Linux](../validation/linux-data-tests.txt).
 
 ## Test hardware
 

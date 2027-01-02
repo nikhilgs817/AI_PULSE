@@ -34,4 +34,4 @@ Closing the dashboard window no longer stops central ingestion; turning off its 
 4. Add the host dropdown, All hosts view, scoped navigation and selectable network profiles.
 5. Validate role-specific Windows/Ubuntu installers and actual multi-system acceptance.
 
-The detailed [fleet design](../FLEET-ARCHITECTURE.md) defines the contracts, deployment behaviour and release gates. [Monitoring research](../MONITORING-RESEARCH.md) records the official product documentation used as input.
+The detailed [fleet design](../FLEET-ARCHITECTURE.md) defines the contracts, deployment behaviour and release gates. [Monitoring research](../archive/MONITORING-RESEARCH.md) records the official product documentation used as input.

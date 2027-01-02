@@ -40,4 +40,4 @@ The [node metrics documentation](https://learn.netdata.cloud/docs/dashboards-and
 4. Models loaded/generating, app CPU/RAM contributors and today's separate on-prem/tool token totals.
 5. Storage/network pressure, latest observed requests, collection coverage and backup state.
 
-This is the proposed mapping of the research to AIPULSE. Features in the roadmap stay labelled planned until their collectors, service lifecycle and UI tests pass. See [the fleet architecture](FLEET-ARCHITECTURE.md) for transport, security, migration and acceptance gates.
+This is the proposed mapping of the research to AIPULSE. Features in the roadmap stay labelled planned until their collectors, service lifecycle and UI tests pass. See [the fleet architecture](../FLEET-ARCHITECTURE.md) for transport, security, migration and acceptance gates.

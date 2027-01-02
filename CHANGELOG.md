@@ -1,6 +1,6 @@
 # Changelog
 
-Every release says why it exists, what changed and what it does not do. The table at the end of the [README](README.md#release-revision-history) is the short version. Dates are when the version reached the source. [GitHub Releases](https://github.com/nikhilgs817/AI_PULSE/releases) lists the published downloads.
+Every release says why it exists, what changed and what it does not do. The [table at the end](#release-revision-history) is the short version. Dates are when the version reached the source. [GitHub Releases](https://github.com/nikhilgs817/AI_PULSE/releases) lists the published downloads.
 
 ## 8.3.0 - 2027-01-02 - AI Pulse on a server
 
@@ -16,7 +16,7 @@ Every release says why it exists, what changed and what it does not do. The tabl
 ## 8.2.0 - 2027-01-02 - Red Hat servers
 
 - **Why.** Linux had a package for Ubuntu only, and adding a computer to a hub needed its desktop.
-- **An RPM for RHEL 9 and 10.** Desktop libraries are only recommended, so it also fits a server without a screen. [Install it](docs/INSTALLATION.md#red-hat-enterprise-linux).
+- **An RPM for RHEL 9 and 10.** Desktop libraries are only recommended, so it also fits a server without a screen. [Install it](docs/INSTALL.md#red-hat-enterprise-linux).
 - **One command adds a server to your hub.** `sudo ai-pulse --join-hub <pairing file>` checks that the hub answers, installs the Host Agent and waits until the hub accepts it. `--hub-address` helps when the server doesn't know the hub's name.
 - **SELinux.** The service program gets the label a service needs.
 - **Fixed: updating a Linux Host Agent.** Installing over a running one failed, because Linux doesn't replace a running program. It is now stopped first.
@@ -27,7 +27,7 @@ Every release says why it exists, what changed and what it does not do. The tabl
 ## 8.1.0 - 2027-01-01 - The same page on your own web address
 
 - **Why.** The page answered only on the computer it runs on, and only while its window had been opened once. To look from another computer or a phone you needed something else.
-- **Your own address.** Put the page behind Cloudflare Access with the sign-in you choose. It is the same page from the same program, so the desktop and the web always show the same thing. AI Pulse checks Cloudflare's signed token and your own list of people on every request, and still listens on `127.0.0.1` only. With any of the four settings missing, the address stays closed. [Set it up](docs/NEW-LOOK.md#your-own-web-address).
+- **Your own address.** Put the page behind Cloudflare Access with the sign-in you choose. It is the same page from the same program, so the desktop and the web always show the same thing. AI Pulse checks Cloudflare's signed token and your own list of people on every request, and still listens on `127.0.0.1` only. With any of the four settings missing, the address stays closed. [Set it up](docs/CONNECT.md#your-own-web-address).
 - **Some things stay on the computer.** Deleting files, restoring, approving a clean-up, keys, pairing, installing services and closing AI Pulse are refused from the web address.
 - **Starts quietly at sign-in.** With **Start at login** on, Windows starts AI Pulse by the clock without opening a window. Turn the setting off and on once to change an older entry.
 - **Models on computers with shared graphics memory.** A GPU built into the processor, such as Ryzen AI Max, reports only the part the BIOS reserves for it. AI Pulse took that for all of its memory, so nearly every model was marked "Too large for the GPU" and the page said there was no GPU memory free. It now counts the computer's memory as well and leaves the free figure out. Graphics cards with their own memory are judged as before.
@@ -46,7 +46,7 @@ Every release says why it exists, what changed and what it does not do. The tabl
 ## 8.0.0 - 2026-12-27 - One place to run everything
 
 - **Why.** The window had 14 pages, and finding out why a GPU was hot meant visiting several of them. Work that ran in the background could not be seen or started. Windows asked for a permission each time the deep sensors were needed.
-- **A new interface.** AI Pulse now opens it by itself. It has the same pages and graphs in the same dark navy look, plus a light one, an end-to-end filter for model, agent and lab, 5-hour and weekly limits with their reset times, and any time range you like. It runs on `127.0.0.1` only. [Guide](docs/NEW-LOOK.md).
+- **A new interface.** AI Pulse now opens it by itself. It has the same pages and graphs in the same dark navy look, plus a light one, an end-to-end filter for model, agent and lab, 5-hour and weekly limits with their reset times, and any time range you like. It runs on `127.0.0.1` only. [Guide](docs/USER-GUIDE.md).
 - **Automation Hub.** Every job is in one list with its last result, last good run and next run: readings, alert rules, token counts, limits, backups, clean-ups, tests and your own Windows tasks. Each has a button to run it now. The counts of Claude Code, Codex and Antigravity can be started by hand, also when a hub and Host Agents do the counting.
 - **Command Center** lists and starts the same jobs.
 - **Deep sensors ask once.** Allow them one time. After that they start with AI Pulse without a question, and are opened again when they go missing. A Host Agent does this without asking at all.
@@ -173,13 +173,48 @@ Every release says why it exists, what changed and what it does not do. The tabl
 
 | Version | Date | Notes |
 |---|---|---|
-| 0.3.5 | 2026-11-09 | [Update notes](docs/UPDATE-0.3.5.md) |
-| 0.3.4 | 2026-11-08 | [Update notes](docs/UPDATE-0.3.4.md) |
-| 0.3.3 | 2026-11-06 | [Update notes](docs/UPDATE-0.3.3.md) |
-| 0.3.2 | 2026-11-06 | [Update notes](docs/UPDATE-0.3.2.md) |
-| 0.3.1 | | [Update notes](docs/GLASS-0.3.1.md) |
-| 0.3.0 | 2026-10-20 | [Release notes](docs/RELEASE-NOTES-0.3.0.md) |
-| 0.2.2 | 2026-10-20 | [Release notes](docs/RELEASE-NOTES-0.2.2.md) |
-| 0.2.1 | 2026-10-19 | [Release notes](docs/RELEASE-NOTES-0.2.1.md) |
-| 0.2.0 | 2026-10-19 | [Release notes](docs/RELEASE-NOTES-0.2.0.md) |
-| 0.1.0 | 2026-10-18 | [Release notes](docs/RELEASE-NOTES-0.1.0.md) |
+| 0.3.5 | 2026-11-09 | [Update notes](docs/archive/UPDATE-0.3.5.md) |
+| 0.3.4 | 2026-11-08 | [Update notes](docs/archive/UPDATE-0.3.4.md) |
+| 0.3.3 | 2026-11-06 | [Update notes](docs/archive/UPDATE-0.3.3.md) |
+| 0.3.2 | 2026-11-06 | [Update notes](docs/archive/UPDATE-0.3.2.md) |
+| 0.3.1 | | [Update notes](docs/archive/GLASS-0.3.1.md) |
+| 0.3.0 | 2026-10-20 | [Release notes](docs/archive/RELEASE-NOTES-0.3.0.md) |
+| 0.2.2 | 2026-10-20 | [Release notes](docs/archive/RELEASE-NOTES-0.2.2.md) |
+| 0.2.1 | 2026-10-19 | [Release notes](docs/archive/RELEASE-NOTES-0.2.1.md) |
+| 0.2.0 | 2026-10-19 | [Release notes](docs/archive/RELEASE-NOTES-0.2.0.md) |
+| 0.1.0 | 2026-10-18 | [Release notes](docs/archive/RELEASE-NOTES-0.1.0.md) |
+
+## Release revision history
+
+This table follows source revisions, including previews. [GitHub Releases](https://github.com/nikhilgs817/AI_PULSE/releases) lists the published downloads. The changelog has the reasons and dates.
+
+| Version | What changed |
+|---|---|
+| [8.3.0](#830---2027-01-02---ai-pulse-on-a-server) | AI Pulse on a server: container image, Compose file and Helm chart behind a sign-in. New guides. |
+| 8.2.0 | An RPM for Red Hat servers, and one command that adds a server to your hub. |
+| 8.1.0 | The same page on your own web address, behind Cloudflare Access with a list of people. Starts quietly at sign-in. |
+| 8.0.1 | "Look for a new version" works again, and says when there is no release and when GitHub can't be reached. |
+| [8.0.0](docs/USER-GUIDE.md) | A new interface in the same look, an Automation Hub where every background job can be seen and started, also from Command Center, and deep sensors that ask for permission only once. |
+| [7.1.0](docs/DATA-AND-BACKUPS.md#hub-backups) | Restore a computer's Hub history without losing what came after, keep a second copy on another drive, and change Hub backups from Settings. |
+| [7.0.2](docs/DATA-AND-BACKUPS.md#central-service-data) | The Hub keeps several days and weeks of backups instead of only the newest, with an adjustable limit. |
+| 7.0.1 | Overview and Command Center show when the Hub last backed up its history, and whether that failed. |
+| [7.0.0](docs/monitoring-releases.md#700--dashboards-for-each-job) | Named dashboards with nine templates, reusable widgets, any reading as a value or graph, and JSON import and export. Phone view with incidents, temperatures, models, tokens and one-hour graphs. |
+| [6.0.0](docs/monitoring-releases.md#600--alerts-that-reach-you) | Alert engine in the Hub service. Visual rule builder with AND, OR, durations and severity. Email, Discord, Telegram and webhook channels with retries. Incidents with evidence, recovery, cooldowns and maintenance windows. Likely cause through AI Bridge. Read-only `incidents` tool for Command Center. |
+| [5.0.0](docs/monitoring-releases.md#500--investigate-a-spike) | Investigate page with spike detection, workload attribution, synchronized graphs and a saved report. Per-model and per-app memory and CPU history. Searchable logs with Ollama failures, Windows crash records and opt-in OTLP log lines. Traces and log search across hosts through the Hub. The Hub and Agent answer right after a restart: large histories are checked in the background, and the Hub is reached over IPv4 first. Read-only `investigate`, `search_logs`, `trace` and `hosts` tools for Command Center and AI agents. |
+| [4.0.0](docs/monitoring-releases.md#400--investigate-a-workload) | Workload and lab filters, linked zoom, collector watchdog with separate idle, disabled and stale states, incident history, lifecycle markers and duration-based alerts with recovery routing. Bounds session heartbeats to observation time on shared filesystems. Includes the intervening Command Center subscription integration and selectable Gemini, Claude and ChatGPT meters. |
+| 3.0.0 | Distributed OTLP trace views, read-only mobile monitoring and subscription meters in fleet mode. |
+| 2.0.0 | Shared graph cursors, drag zoom and alert and lab markers. |
+| 1.0.0 | Monitoring health, linked page ranges and navigation from Overview tiles. |
+| 0.3.8 | Command Center MCP controls and fixes for fleet token import and Hub history. |
+| 0.3.7 | Telemetry recovery, configurable History charts and AMD temperature fallback. |
+| 0.3.6 | On-prem capture and replication of reported agent starts. |
+| [0.3.5](docs/archive/UPDATE-0.3.5.md) | Active sessions appear while historical usage files are being imported. |
+| [0.3.4](docs/archive/UPDATE-0.3.4.md) | Persistent Ollama capture and additional token telemetry sources. |
+| [0.3.3](docs/archive/UPDATE-0.3.3.md) | Compressed backups with independent storage and retention limits. |
+| [0.3.2](docs/archive/UPDATE-0.3.2.md) | Token time windows and compact workload information. |
+| [0.3.1](docs/archive/GLASS-0.3.1.md) | Glass styling for the compact window. |
+| [0.3.0](docs/archive/RELEASE-NOTES-0.3.0.md) | Central Hub, boot-time Host Agents and fleet monitoring. |
+| [0.2.2](docs/archive/RELEASE-NOTES-0.2.2.md) | Expanded Overview, capacity, activity and network monitoring. |
+| [0.2.1](docs/archive/RELEASE-NOTES-0.2.1.md) | Denser compact dashboard with active agents and daily tokens. |
+| [0.2.0](docs/archive/RELEASE-NOTES-0.2.0.md) | Horizontal and vertical compact layouts and expanded navigation. |
+| [0.1.0](docs/archive/RELEASE-NOTES-0.1.0.md) | Initial desktop preview with hardware, loaded models and usage monitoring. |

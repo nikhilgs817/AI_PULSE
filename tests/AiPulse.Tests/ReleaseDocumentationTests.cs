@@ -22,9 +22,9 @@ public sealed class ReleaseDocumentationTests
         Assert.True(entry.Success,"CHANGELOG.md needs a dated entry for "+version);
         Assert.Contains("**Why.**",entry.Value);
         Assert.Contains("**Not done.**",entry.Value);
-        string readme=Read("README.md");
-        Assert.Matches($@"(?m)^\| \[?{Regex.Escape(version)}\b",readme[readme.LastIndexOf("\n## ",StringComparison.Ordinal)..]);
-        Assert.StartsWith("\n## Release revision history",readme[readme.LastIndexOf("\n## ",StringComparison.Ordinal)..]);
+        string log=Read("CHANGELOG.md"),last=log[log.LastIndexOf("\n## ",StringComparison.Ordinal)..];
+        Assert.StartsWith("\n## Release revision history",last);
+        Assert.Matches($@"(?m)^\| \[?{Regex.Escape(version)}\b",last);
     }
 
     [Fact]

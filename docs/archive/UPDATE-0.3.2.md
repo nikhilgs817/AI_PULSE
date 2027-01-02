@@ -18,7 +18,7 @@ The widget shows GPU utilization, local GPU allocation/capacity, available RAM, 
 - New agents negotiate individual bad-record rejection. Rejected records are quarantined locally, with durable hub rejection receipts so replay does not silently accept them later. Queue management UI remains pending.
 - Overview offers a deterministic, read-only measured explanation without a model.
 
-The optional assistant remains experimental, off by default, with no bundled weights and a curated Google/Microsoft catalog. Model-answer quality and full runtime setup remain pending. The [loopback metrics pilot](METRICS-PILOT.md) is also off by default and does not replace SQLite or the fleet transport.
+The optional assistant remains experimental, off by default, with no bundled weights and a curated Google/Microsoft catalog. Model-answer quality and full runtime setup remain pending. The [loopback metrics pilot](../METRICS-PILOT.md) is also off by default and does not replace SQLite or the fleet transport.
 
 ## Validation scope
 

@@ -6,9 +6,9 @@ This is a cross-platform interpretation of the visual style, not Apple's native 
 
 Both 560 × 142 horizontal and 260 × 256 vertical layouts retain their dimensions, pinning, surface dragging, daily activity and expandable model list. Fleet mode retains the extra host-selector row. Glass overlays do not intercept pointer input. Expanding restores the solid dark dashboard and its maximize/restore controls.
 
-![Horizontal liquid-style compact widget](images/compact-liquid-horizontal.png)
+![Horizontal liquid-style compact widget](../images/compact-liquid-horizontal.png)
 
-![Vertical liquid-style compact widget](images/compact-liquid-vertical.png)
+![Vertical liquid-style compact widget](../images/compact-liquid-vertical.png)
 
 These are control-rendered UI captures. Their transparent pixels inherit the page background; native desktop transparency depends on the desktop behind the installed app. Counts and readings are isolated test observations.
 
@@ -20,7 +20,7 @@ This is a focused visual update. The optional assistant and other unfinished int
 
 The UI checks verify native-blur requests, a transparent compact window background, a dark fallback, passive visual overlays and restoration of the opaque expanded window. Existing interaction checks cover orientation changes, model-list scrolling, maximize/restore, navigation and host selection. Native desktop blur must also be inspected on a real desktop; a control-rendered test image alone cannot prove compositor behavior.
 
-Windows local validation passed 36 data checks and 51 UI interaction checks, including fleet host selection. The desktop reported `Transparent` for the final clear-glass material; a native preview was also inspected. The earlier acrylic prototype was replaced after visual feedback. The [UI results](validation/glass-windows-ui.txt) record this boundary. Linux CI and local installation are verified separately. Data and backup folders are kept outside the application installation and are preserved during upgrades.
+Windows local validation passed 36 data checks and 51 UI interaction checks, including fleet host selection. The desktop reported `Transparent` for the final clear-glass material; a native preview was also inspected. The earlier acrylic prototype was replaced after visual feedback. The [UI results](../validation/glass-windows-ui.txt) record this boundary. Linux CI and local installation are verified separately. Data and backup folders are kept outside the application installation and are preserved during upgrades.
 
 The local 0.3.1 installer completed successfully using application source `c8c36256d616ec4d838fc75255aec395c530ea24`. Its installed DLL hash matched the packaged build, and all 36 installed data checks passed. The existing database passed SQLite integrity validation with no decrease in retained usage, hardware samples, summaries or sessions. Live readings, including CPU temperature after the user approved the sensor helper, resumed. A verified pre-upgrade database and application backup were kept outside Git.
 

@@ -96,7 +96,7 @@ Local agent frameworks call Ollama (or vLLM) directly, so nothing tells AI Pulse
 - `X-Agent-Name`: the agent's name, for example `planner` (1–80 letters, digits, space or `_ . : / @ # + -`).
 - `X-Agent-Run` (optional): one ID per agent run or task, so the timeline groups that run's calls.
 
-With `httpx` (Phoenix-style clients): `httpx.Client(base_url=..., headers={"X-Agent-Name": "planner", "X-Agent-Run": run_id})`. The headers are forwarded to Ollama and ignored there. AI Pulse stores only the name, run ID, timings and token counts.
+With `httpx`: `httpx.Client(base_url=..., headers={"X-Agent-Name": "planner", "X-Agent-Run": run_id})`. The headers are forwarded to Ollama and ignored there. AI Pulse stores only the name, run ID, timings and token counts.
 
 Then **Agents → Working now** lists agents with calls in progress, **Agent timeline** shows each run's model calls on a time axis, and the Overview **Active agents** count includes named agents active within 5 minutes.
 

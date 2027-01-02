@@ -13,4 +13,4 @@ The fleet setup guide documents network requirements, storage limits, user-metad
 
 [Central monitoring guide](https://github.com/nikhilgs817/AI_PULSE/blob/main/docs/CENTRAL-MONITORING.md)
 
-[Validation results and screenshots](https://github.com/nikhilgs817/AI_PULSE/blob/main/docs/VALIDATION.md). Windows and Ubuntu CI cover boot service registration/restart, live hardware delivery, offline buffering, replay, host isolation and the dashboard; a second physical host and physical Ubuntu GPU/Wi-Fi hardware have not been validated. Earlier real Ollama checks apply to standalone 0.2.2, not an installed local 0.3.0 fleet.
+[Validation results and screenshots](https://github.com/nikhilgs817/AI_PULSE/blob/main/docs/archive/VALIDATION.md). Windows and Ubuntu CI cover boot service registration/restart, live hardware delivery, offline buffering, replay, host isolation and the dashboard; a second physical host and physical Ubuntu GPU/Wi-Fi hardware have not been validated. Earlier real Ollama checks apply to standalone 0.2.2, not an installed local 0.3.0 fleet.

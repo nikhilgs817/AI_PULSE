@@ -11,4 +11,4 @@
 
 Windows installer and portable ZIP, Ubuntu DEB and Linux AppImage bundle the runtime and SQLite. This remains an unsigned preview. CPU temperature on Windows uses the existing session-scoped sensor-helper approval.
 
-[Illustrated guide](https://github.com/nikhilgs817/AI_PULSE/blob/main/docs/USER-GUIDE.md) · [Validation](https://github.com/nikhilgs817/AI_PULSE/blob/main/docs/VALIDATION.md)
+[Illustrated guide](https://github.com/nikhilgs817/AI_PULSE/blob/main/docs/archive/EARLIER-WINDOW.md) · [Validation](https://github.com/nikhilgs817/AI_PULSE/blob/main/docs/archive/VALIDATION.md)
