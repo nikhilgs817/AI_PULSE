@@ -9,6 +9,8 @@ Every release says why it exists, what changed and what it does not do. The [tab
 - **Closed by default.** Everybody signs in with Google or another OpenID Connect provider, or through a gateway such as Cloudflare Access, and must be on your list. With anything missing, nobody gets in and the page says which setting is missing.
 - **Add a computer from the browser.** The server's page makes the pairing file and downloads it. Reports and exports are downloads there too.
 - **Put a computer's history back** with one command and a restart. The history it replaces is kept.
+- **Seen from Command Center on a server.** With `commandCenter.enabled` in the chart, or `CC_PRIVATE_PORT`, and a key, Command Center 2.4.0 on the same server shows this app and its jobs. Off unless you set it. [How](docs/SERVER.md#see-it-in-command-center).
+- **Fixed: jobs on a new server.** Until the first computer was added, the Automation page failed and the daily backup didn't start.
 - **New guides.** A shorter README, one user guide for the current interface, and separate pages for installing, connecting, operating and how it is built. Older notes moved to `docs/archive`.
 - **Upgrade.** Install over 8.2. Nothing changes on your computers.
 - **Not done.** Deleting files, keys and Google Drive are not offered on a server. One container runs at a time: a second copy must not write to the same history.

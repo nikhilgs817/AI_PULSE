@@ -6,4 +6,4 @@ version: 8.3.0
 appVersion: "8.3.0"
 dependencies:
   - name: app-base          # a copy of command-center kits/chart/app-base, unchanged
-    version: 0.1.0
+    version: 0.2.0

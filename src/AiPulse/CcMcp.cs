@@ -13,6 +13,8 @@
 // The original lives in github.com/nikhilgs817/command-center kits/; each app keeps a copy.
 #nullable enable
 using System.Collections.Concurrent;
+using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -36,7 +38,7 @@ public sealed record CcWriteResult(bool Restart = false, IReadOnlyDictionary<str
 
 public sealed class CcServer
 {
-    public const string Protocol = "cc/1", KitVersion = "1.1.0";
+    public const string Protocol = "cc/1", KitVersion = "1.2.0";
     static readonly string[] McpVersions = ["2025-06-18", "2025-03-26", "2024-11-05"];
     static readonly string[] Types = ["text", "number", "switch", "choice", "secret", "path", "time", "list"];
     static readonly string[] KnownFlags = ["read_only", "restart", "confirm", "market_hours"];
@@ -546,6 +548,71 @@ public sealed class CcServer
         }
         foreach (var t in running.Values.ToArray()) t.Join(TimeSpan.FromMinutes(30));
         return 0;
+    }
+
+    /// <summary>On a server Command Center runs beside the app, not on the same machine. With CC_PRIVATE_PORT set, the
+    /// same tools answer at /mcp on that port for the private network. Every call needs CC_MCP_TOKEN, 32 characters or
+    /// more. Calls from a browser or through a proxy are refused. Returns null when CC_PRIVATE_PORT isn't set; dispose
+    /// what it returns to stop.</summary>
+    public IDisposable? ServePrivate(Func<string, string?>? env = null)
+    {
+        env ??= Environment.GetEnvironmentVariable;
+        string port = (env("CC_PRIVATE_PORT") ?? "").Trim(), token = (env("CC_MCP_TOKEN") ?? "").Trim();
+        if (port == "") return null;
+        if (!int.TryParse(port, out int number) || number is < 1 or > 65535) throw new ArgumentException("CC_PRIVATE_PORT must be a port number.");
+        if (token.Length < 32) throw new ArgumentException("CC_PRIVATE_PORT needs CC_MCP_TOKEN with 32 characters or more.");
+        var listener = new HttpListener();
+        listener.Prefixes.Add($"http://*:{number}/");
+        listener.Start();
+        var key = SHA256.HashData(Encoding.UTF8.GetBytes("Bearer " + token));
+        var gate = new object();
+        _ = Task.Run(async () =>
+        {
+            while (listener.IsListening)
+            {
+                HttpListenerContext call;
+                try { call = await listener.GetContextAsync(); }
+                catch (Exception e) when (e is HttpListenerException or ObjectDisposedException or InvalidOperationException) { if (listener.IsListening) continue; return; }
+                _ = Task.Run(() => AnswerPrivate(call, key, gate));
+            }
+        });
+        return listener;
+    }
+
+    void AnswerPrivate(HttpListenerContext call, byte[] key, object gate)
+    {
+        try
+        {
+            var (ask, reply) = (call.Request, call.Response);
+            var names = ask.Headers.AllKeys.Select(k => (k ?? "").ToLowerInvariant());
+            JsonObject? answer = null;
+            if (names.Any(k => k is "origin" or "forwarded" || k.StartsWith("x-forwarded-", StringComparison.Ordinal) || k.StartsWith("cf-", StringComparison.Ordinal))) reply.StatusCode = 403;
+            else if (ask.Url?.AbsolutePath != "/mcp") reply.StatusCode = 404;
+            else if (!CryptographicOperations.FixedTimeEquals(SHA256.HashData(Encoding.UTF8.GetBytes(ask.Headers["Authorization"] ?? "")), key)) reply.StatusCode = 401;
+            else if (ask.HttpMethod != "POST") reply.StatusCode = 405;
+            else
+            {
+                var body = new MemoryStream();
+                var part = new byte[16384];
+                for (int n; body.Length <= 1_000_000 && (n = ask.InputStream.Read(part)) > 0;) body.Write(part, 0, n);
+                if (body.Length > 1_000_000) reply.StatusCode = 413;
+                else
+                {
+                    try { lock (gate) answer = JsonNode.Parse(body.ToArray()) is JsonObject m ? Handle(m) : Error(null, -32600, "Invalid request"); }
+                    catch (JsonException) { answer = Error(null, -32700, "Parse error"); }
+                    reply.StatusCode = answer is null ? 202 : 200;
+                }
+            }
+            if (answer is not null)
+            {
+                var text = Encoding.UTF8.GetBytes(answer.ToJsonString());
+                reply.ContentType = "application/json";
+                reply.ContentLength64 = text.Length;
+                reply.OutputStream.Write(text);
+            }
+            reply.Close();
+        }
+        catch (Exception e) when (e is HttpListenerException or IOException or ObjectDisposedException or InvalidOperationException) { call.Response.Abort(); }   // the caller went away
     }
 
     // ------------------------------------------------------------------ helpers

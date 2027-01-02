@@ -7,9 +7,10 @@ namespace AiPulse;
 
 /// <summary>
 /// The Automation Hub's jobs for Command Center. While the new look is open it is asked directly. While it is closed the
-/// list it left behind answers, so a job that was missed still shows, and nothing is started to find out.
+/// list it left behind answers, so a job that was missed still shows, and nothing is started to find out. On a server this
+/// runs in the same program as the page, and asks it without the sign-in in between.
 /// </summary>
-internal sealed class HubControl(string folder)
+internal sealed class HubControl(string folder,WebApi? inside=null)
 {
     internal const string ListFile="automation-list.json";
     /// <summary>The app's own folder. While a new version is only being tried, its files are in a folder beside it.</summary>
@@ -24,7 +25,8 @@ internal sealed class HubControl(string folder)
     {
         if(!fresh&&seen.Jobs!=null&&seen.Until>Environment.TickCount64)return (seen.Jobs,seen.Open);
         List<JsonElement>? jobs=null;bool open=false;
-        if(Address() is {} url)
+        if(inside!=null){jobs=inside.JobList();open=true;}
+        else if(Address() is {} url)
             try
             {
                 // Another program may have taken the port since, so it has to say that it is AI Pulse.
@@ -76,13 +78,15 @@ internal sealed class HubControl(string folder)
     object Run(string id,Action<double,string> progress)
     {
         var (jobs,open)=Look(true);var job=jobs.FirstOrDefault(j=>j.Str("id")==id);
-        if(!open||Address() is not {} url)throw new CcToolException("Open AI Pulse first. Its jobs run only while it is open.");
+        string? url=inside==null?Address():null;
+        if(!open||inside==null&&url==null)throw new CcToolException("Open AI Pulse first. Its jobs run only while it is open.");
         if(job.ValueKind!=JsonValueKind.Object)throw new CcToolException("AI Pulse no longer has this job.");
         if((Flag(job,"always")||Flag(job,"external"))&&!Flag(job,"check"))throw new CcToolException("This runs by itself. There is nothing to start.");
         if(Flag(job,"review")&&!Flag(job,"approved"))throw new CcToolException("Open AI Pulse, press Review on this job and approve it there first.");
         if(job.Str("opens")!="")throw new CcToolException("Open AI Pulse to start this one, because it needs a choice from you.");
         progress(.1,"Started");long begun=J.Now;
-        using(var answer=Ask(http.PostAsJsonAsync(url+"/api/do/job-run",new{id})))
+        if(inside!=null)Ask(inside.Do("job-run",JsonSerializer.SerializeToElement(new{id}),CancellationToken.None));
+        else using(var answer=Ask(http.PostAsJsonAsync(url+"/api/do/job-run",new{id})))
             if(!answer.IsSuccessStatusCode)throw new CcToolException(Ask(answer.Content.ReadFromJsonAsync<JsonElement>()).Str("error") is {Length:>0} why?why:"AI Pulse refused this job.");
         for(int wait=0;wait<900;wait++)
         {

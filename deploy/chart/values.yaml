@@ -34,6 +34,9 @@ service:
 private:                      # port 11440, for your computers
   enabled: true
   type: ClusterIP             # LoadBalancer or NodePort lets computers outside the cluster reach it. Private network only
+commandCenter:                # Command Center on the same cluster sees this app and its jobs
+  enabled: false              # true needs CC_MCP_TOKEN, 32 random characters or more, in one of the secrets
+  port: 8799
 ingress:
   enabled: false
   className: ""

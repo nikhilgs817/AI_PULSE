@@ -157,6 +157,14 @@ public static class AppControl
 
     static string Version => typeof(AppControl).Assembly.GetName().Version?.ToString(3) ?? "0";
 
+    /// <summary>What Command Center sees of a server: its jobs, its log and how many computers report to it.</summary>
+    internal static CcServer ForServer(WebApi api, WebServer server) =>
+        new HubControl(Paths.Root, api).AddTo(new CcServer("ai-pulse", "AI Pulse", Version, Path.Combine(Paths.Root, "logs", "cc-runs.json"))
+            .AddLog("app", Path.Combine(Paths.Root, "logs", "app.log"))
+            .SetStatus(() => server.Door.Problem() is { Length: > 0 } missing ? new CcStatus("warn", "Closed to everyone. " + missing)
+                : !server.Ready() ? new CcStatus("warn", "The hub isn't ready yet")
+                : new CcStatus("ok", "Running", [("Paired computers", WebServer.Computers.ToString(System.Globalization.CultureInfo.InvariantCulture), "ok")])));
+
     public static CcServer Build() =>
         AppInvestigation.AddTools(new HubControl(HubControl.DefaultFolder).AddTo(new CcServer("ai-pulse", "AI Pulse", Version, Path.Combine(Paths.Root, "logs", "cc-runs.json"))
             .AddSettings(Groups, Read, Write)

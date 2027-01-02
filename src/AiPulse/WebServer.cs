@@ -43,6 +43,7 @@ internal sealed class WebServer
     static readonly HashSet<string> Never=["window","open-folder","show-folder","stop","delete","restore","task-add","task-remove","sensors","ai-key","drive-connect","drive-disconnect","drive-client","claude-connect","hub-create","hub-use","hub-connect","hub-alone","agent-install","service-remove"];
     internal static bool Refuses(string action)=>Never.Contains(action);
 
+    internal static int Computers=>HubRestore.List(HubFolder).Count();
     static string HubFolder=>Path.Combine(Paths.Root,"hub");
     /// <summary>Notes which computer's history goes back. The next start does it, because the hub must be stopped for it.</summary>
     internal static int RestoreNext(string[] args)
@@ -96,6 +97,7 @@ internal sealed class WebServer
             // A job that was missed runs right away, and it needs the hub.
             for(int i=0;i<60&&!server.Ready();i++)if(ended.Token.WaitHandle.WaitOne(500))break;
             api.Start();
+            using var command=AppControl.ForServer(api,server).ServePrivate();      // for Command Center, only when CC_PRIVATE_PORT is set
             ended.Token.WaitHandle.WaitOne();
             app.StopAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();app.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }

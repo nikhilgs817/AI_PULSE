@@ -324,12 +324,15 @@ internal sealed class HubSource : WebSource
     string Checked(string id)=>Guid.TryParseExact(id,"N",out _)?id:throw new InvalidDataException("Unknown computer");
     internal override T Read<T>(string host,Func<Storage,T> work)
     {
+        if(host=="")throw new WebDataException("No computer reports to this AI Pulse yet.");
         string file=Path.Combine(cache,Checked(host),"pulse.db");
         if(!File.Exists(file))throw new WebDataException(sync!=null?"The history of this computer is still being copied from the hub.":"Your current AI Pulse has not copied this computer's history yet. Open it there once and choose this computer.");
         using var store=Storage.OpenReadOnly(file,settings.RetentionDays);return work(store);
     }
     internal override WebView View(string host)
     {
+        // A new server has no computer yet: its page and its jobs still work.
+        if(host==""&&Hosts.Count==0)return new(new("","","","waiting",0,""),new HostSnapshot(),false);
         var known=Hosts.FirstOrDefault(h=>h.Id==host)??throw new InvalidDataException("Unknown computer");
         if(states.TryGetValue(host,out var state))return new(known,state.Data,state.Live&&Connected&&J.Now-state.Seen<15);
         HostSnapshot? cached=null;
