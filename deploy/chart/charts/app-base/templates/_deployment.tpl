@@ -44,6 +44,10 @@ spec:
             - name: private
               containerPort: {{ .app.privatePort }}
             {{- end }}
+            {{- with include "app-base.commandCenter" . }}
+            - name: command
+              containerPort: {{ . }}
+            {{- end }}
           {{- $env := merge (deepCopy (.ctx.Values.env | default dict)) .env }}
           env:
             {{- range $name := keys $env | sortAlpha }}
@@ -51,6 +55,10 @@ spec:
             - name: {{ $name }}
               value: {{ get $env $name | toString | quote }}
             {{- end }}
+            {{- end }}
+            {{- with include "app-base.commandCenter" . }}
+            - name: CC_PRIVATE_PORT
+              value: {{ . | quote }}
             {{- end }}
           {{- with .ctx.Values.secrets }}
           envFrom:

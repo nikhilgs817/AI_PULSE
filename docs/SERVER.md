@@ -131,6 +131,17 @@ Without `ingress.enabled` the page has no public address at all. Port 11440 is f
 
 From then on the page looks as in [the guide](USER-GUIDE.md#the-pages). A computer that loses the server keeps its readings and sends them when it is back.
 
+## See it in Command Center
+
+[Command Center](https://github.com/nikhilgs817/command-center/blob/main/docs/SERVER.md) 2.4.0 or later on the same server can show this app, its jobs and their history. It comes in over the private network with a key. Whoever has that key can also run the jobs, so give it to nobody else.
+
+1. Make a key: `openssl rand -hex 32`. Set it here as `CC_MCP_TOKEN`, and in Command Center as `COMMAND_CENTER_TOKEN_AI_PULSE`.
+2. Open the port:
+   - **Kubernetes:** set `commandCenter.enabled: true`. The address is `http://<release>-ai-pulse-control:8799/mcp`.
+   - **Docker Compose:** set `CC_PRIVATE_PORT=8799` in `server.env`, and join Command Center's network as [its guide](https://github.com/nikhilgs817/command-center/blob/main/docs/SERVER.md#with-docker-compose) shows.
+
+Without these settings the port is closed. Never give it a public address.
+
 ## Back up, and put a copy back
 
 The hub copies the history of each computer every day and keeps 3 daily and 4 weekly copies, on the same volume. Back the volume up elsewhere as well, or you lose both with the disk.
@@ -151,7 +162,7 @@ With Compose: `docker compose exec app dotnet /opt/ai-pulse/AiPulse.dll --data-d
 - **Update** is a new image, as above.
 - **Keys** come from the server's secret store, not from the page.
 - **Plan limits** need a program that is signed in on a computer, so they stay on that computer's own page.
-- **Command Center and AI Bridge** work with AI Pulse on a computer.
+- **AI Bridge** works with AI Pulse on a computer.
 
 ## Something is wrong
 

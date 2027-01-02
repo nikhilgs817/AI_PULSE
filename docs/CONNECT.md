@@ -87,4 +87,4 @@ Command Center finds AI Pulse by `commandcenter.json` and starts it with `AiPuls
 
 Command Center can also ask what happened at a moment: [the questions it can ask](monitoring-releases.md#ask-from-command-center-or-an-ai-agent). If Command Center reads your plan limits, AI Pulse uses its numbers and does not ask a second time.
 
-AI Pulse does not need Command Center.
+AI Pulse does not need Command Center. On a server, Command Center reads it over the private network: [set it up](SERVER.md#see-it-in-command-center).

@@ -31,6 +31,7 @@ internal sealed partial class WebApi
         Tray.ShowGlass(host,Make,page,id==""?null:async()=>{if(await Task.Run(()=>SmallWindow.Hide(id)))await Task.Delay(35);});
     }
 
+    internal List<JsonElement> JobList()=>[..JsonSerializer.SerializeToElement(jobs.View(),Web).EnumerateArray()];
     internal async Task<object> Do(string action,JsonElement body,CancellationToken ct)
     {
         string S(string key)=>body.Str(key);string host=S("host");if(!data.Hosts.Any(h=>h.Id==host))host=data.DefaultHost;
@@ -282,12 +283,12 @@ internal sealed partial class WebApi
         Task<string> Nothing(CancellationToken _)=>throw new WebDataException(data.Locked??"Start this one with its button on the page.");
         list.Add(new("readings",always,"Read the sensors",Owner?"Hardware, models, agents and logs, every few seconds. A reader that fails tries again by itself.":data.Mode=="hub"?"Done by the service on each computer.":"Done by your current AI Pulse, every two seconds.",never,Nothing){Always=true,Late=Owner?0:120,Parts=Readers,RunBy=()=>
         {
-            var parts=Readers();var bad=parts.Where(p=>!p.Ok).ToList();long at=data.View(data.DefaultHost).Snapshot.SampledAt;
-            return parts.Count==0?null:new(at,bad.Count==0,bad.Count==0?parts.Count==1?"Working":$"All {parts.Count} are working":string.Join(", ",bad.Take(2).Select(p=>p.Name))+(bad.Count>2?$" and {bad.Count-2} more":"")+(bad.Count==1?" has stopped":" have stopped"),0);
+            var parts=Readers();if(parts.Count==0)return null;var bad=parts.Where(p=>!p.Ok).ToList();long at=data.View(data.DefaultHost).Snapshot.SampledAt;
+            return new(at,bad.Count==0,bad.Count==0?parts.Count==1?"Working":$"All {parts.Count} are working":string.Join(", ",bad.Take(2).Select(p=>p.Name))+(bad.Count>2?$" and {bad.Count-2} more":"")+(bad.Count==1?" has stopped":" have stopped"),0);
         },Runs=Owner?"restart":null,Button="Restart"});
         list.Add(new("alert-rules",always,"Check the alert rules","Every rule is checked with each new reading. AI Pulse only tells you, it never stops a model.",never,CheckRules){Always=true,Check=true,Button="Check now",RunBy=()=>
         {
-            var view=data.View(data.DefaultHost);return new(view.Snapshot.SampledAt,view.Fresh,view.Fresh?"Working":"No new readings to check",0);
+            if(data.DefaultHost=="")return null;var view=data.View(data.DefaultHost);return new(view.Snapshot.SampledAt,view.Fresh,view.Fresh?"Working":"No new readings to check",0);
         }});
         list.Add(DeepSensorsJob());
         list.AddRange(Collectors());
@@ -378,6 +379,7 @@ internal sealed partial class WebApi
     /// <summary>Every reader with its last reading. Another AI Pulse on this computer keeps its readers to itself, so its newest reading and its token sources are shown.</summary>
     List<JobPart> Readers()
     {
+        if(data.DefaultHost=="")return [];     // a new server, before its first computer
         var view=data.View(data.DefaultHost);var s=view.Snapshot;
         if(s.Collectors.Count>0)return s.Collectors.Select(c=>new JobPart(ReaderNames.GetValueOrDefault(c.Name,c.Name),c.LastCompleted,c.LastError==null&&J.Now<=c.NextAttempt+60,c.LastError==null?J.Now<=c.NextAttempt+60?"":"No answer":"Failed, tries again")).ToList();
         var parts=new List<JobPart>{new("Hardware",s.SampledAt,view.Fresh&&data.Note=="",view.Fresh&&data.Note==""?"":"Your current AI Pulse is closed")};

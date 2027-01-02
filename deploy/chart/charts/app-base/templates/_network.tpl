@@ -29,6 +29,22 @@ spec:
       port: {{ .app.privatePort }}
       targetPort: private
 {{- end }}
+{{- with include "app-base.commandCenter" . }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "app-base.fullname" $.ctx }}-control      # its own service, so it never follows private.type out of the cluster
+  {{- include "app-base.metadata" $ | nindent 2 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "app-base.selector" $.ctx | nindent 4 }}
+  ports:
+    - name: command
+      port: {{ . }}
+      targetPort: command
+{{- end }}
 {{- end -}}
 
 {{- define "app-base.ingress" -}}

@@ -43,4 +43,26 @@ public sealed class CommandCenterControlTests
         Assert.Contains("cc_job_run", names);
         Assert.True(CcMcp.CcServer.MarketOpen(new DateTime(2026, 12, 14, 14, 31, 0, DateTimeKind.Utc)));
     }
+
+    [Fact]
+    public void AServerWithoutComputersStillShowsAndRunsItsJobs()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "aip-cc-" + Guid.NewGuid().ToString("N"));
+        Paths.Initialize(["--data-dir", root]);
+        var server = new WebServer(_ => null);
+        using var data = new HubSource(root, new AppSettings(), new FleetConnection { Url = "https://127.0.0.1:1", CertificateSha256 = new string('0', 64), Token = "t" }, owner: true, server: true);
+        using var api = new WebApi(data, root, server);
+        Assert.Empty(data.Hosts);
+        Assert.NotEmpty(api.JobList());
+        Assert.Throws<WebDataException>(() => data.Read("", s => s.SourceStates()));
+
+        var w = new StringWriter();
+        AppControl.ForServer(api, server).ServeStdio(new StringReader("""
+            {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"cc_jobs"}}
+            {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"cc_status"}}
+            """), w);
+        var said = w.ToString().Trim().Split('\n').Select(l => JsonNode.Parse(l)!["result"]!["structuredContent"]!).ToArray();
+        Assert.Contains(said[0]["jobs"]!.AsArray(), j => j!["id"]!.GetValue<string>() == "hub-backup");
+        Assert.Equal("warn", said[1]["state"]!.GetValue<string>());      // closed until its sign-in is set
+    }
 }

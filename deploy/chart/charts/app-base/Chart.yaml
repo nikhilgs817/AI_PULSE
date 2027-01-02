@@ -2,4 +2,4 @@ apiVersion: v2
 name: app-base
 description: The shared base chart. One copy of an app, data on a volume, no public address unless asked for.
 type: library
-version: 0.1.0
+version: 0.2.0

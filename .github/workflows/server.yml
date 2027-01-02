@@ -26,15 +26,24 @@ jobs:
           kind create cluster --name check --wait 120s
           kind load docker-image ai-pulse:check --name check
           KEY=$(openssl rand -hex 32); echo "::add-mask::$KEY"; echo "AIPULSE_SESSION_KEY=$KEY" >> "$GITHUB_ENV"
-          kubectl create secret generic keys --from-literal=AIPULSE_SESSION_KEY="$KEY" --from-literal=AIPULSE_OIDC_CLIENT_ID=check --from-literal=AIPULSE_OIDC_CLIENT_SECRET=check
+          kubectl create secret generic keys --from-literal=AIPULSE_SESSION_KEY="$KEY" --from-literal=AIPULSE_OIDC_CLIENT_ID=check --from-literal=AIPULSE_OIDC_CLIENT_SECRET=check --from-literal=CC_MCP_TOKEN="$(openssl rand -hex 32)"
           cat > values.yaml <<'EOF'
           publicUrl: https://pulse.example.com
           hubAddress: 127.0.0.1
           signIn: {allowedEmails: [sam@example.com]}
           secrets: [keys]
+          commandCenter: {enabled: true}
           image: {repository: ai-pulse, tag: check, pullPolicy: Never}
           EOF
           helm install ai-pulse deploy/chart -f values.yaml --wait --timeout 5m
+      - name: Ask it for its jobs, as Command Center does, before it has a computer
+        run: |
+          kubectl port-forward svc/ai-pulse-control 8799:8799 >/dev/null &
+          KEY=$(kubectl get secret keys -o jsonpath='{.data.CC_MCP_TOKEN}' | base64 -d); echo "::add-mask::$KEY"
+          ask() { curl -s --retry 30 --retry-delay 1 --retry-all-errors -o said.json -w '%{http_code}' "$@" http://127.0.0.1:8799/mcp -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"cc_jobs","arguments":{}}}'; }
+          test "$(ask)" = 401
+          test "$(ask -H "Authorization: Bearer $KEY")" = 200
+          python3 -c 'import json; jobs = json.load(open("said.json"))["result"]["structuredContent"]["jobs"]; assert jobs; print("Command Center can read", len(jobs), "jobs")'
       - name: Pair a computer, restart, restore, upgrade, roll back
         run: |
           forward() {

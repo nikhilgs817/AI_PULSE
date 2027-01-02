@@ -19,6 +19,11 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 {{- end }}
 {{- end -}}
 
+{{/* The port where the app answers a Command Center on the same private network, or nothing when that is off. */}}
+{{- define "app-base.commandCenter" -}}
+{{- with .ctx.Values.commandCenter }}{{- if .enabled }}{{- .port | default 8799 }}{{- end }}{{- end }}
+{{- end -}}
+
 {{- define "app-base.metadata" -}}
 labels:
   {{- include "app-base.labels" .ctx | nindent 2 }}
