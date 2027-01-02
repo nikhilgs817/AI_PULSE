@@ -103,7 +103,7 @@ sudo apt remove ai-pulse
 For RHEL 9 and 10 on x64, and systems built from it. Every build installs the package on clean AlmaLinux 9 and 10 systems. Those tests run in containers, without SELinux.
 
 ```bash
-sudo dnf install https://github.com/nikhilgs817/AI_PULSE/releases/download/v8.2.0/ai-pulse-8.2.0-1.x86_64.rpm
+sudo dnf install https://github.com/nikhilgs817/AI_PULSE/releases/download/v8.3.0/ai-pulse-8.3.0-1.x86_64.rpm
 ```
 
 On a server without a desktop, add it to your hub with one pairing file. Make the file on the hub's computer: **Settings**, then add a computer. It works once, for 10 minutes. Copy it to the server and run:

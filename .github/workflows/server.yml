@@ -1,0 +1,75 @@
+# Tries the server version where it will run: the chart in a new Kubernetes cluster, the image on an ARM computer.
+# build.yml runs it for main and for tags. On a pull request it runs only when something it checks has changed.
+name: Server
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    paths: [deploy/**, Dockerfile, .dockerignore, compose.yaml, server.env.example, scripts/check_server.py, .github/workflows/server.yml, src/**]
+permissions:
+  contents: read
+jobs:
+  cluster:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build the image and the chart
+        run: |
+          VERSION=$(grep -oP '<Version>\K[^<]+' src/AiPulse/AiPulse.csproj)
+          test "$VERSION" = "$(grep -oP '^version: \K.*' deploy/chart/Chart.yaml)"
+          docker build -t ai-pulse:check .
+          mkdir -p build/releases && helm lint deploy/chart && helm package deploy/chart -d build/releases
+          (cd build/releases && sha256sum *.tgz > SHA256SUMS-server.txt && cat SHA256SUMS-server.txt)
+      - name: Install it in a new cluster
+        run: |
+          kind create cluster --name check --wait 120s
+          kind load docker-image ai-pulse:check --name check
+          KEY=$(openssl rand -hex 32); echo "::add-mask::$KEY"; echo "AIPULSE_SESSION_KEY=$KEY" >> "$GITHUB_ENV"
+          kubectl create secret generic keys --from-literal=AIPULSE_SESSION_KEY="$KEY" --from-literal=AIPULSE_OIDC_CLIENT_ID=check --from-literal=AIPULSE_OIDC_CLIENT_SECRET=check
+          cat > values.yaml <<'EOF'
+          publicUrl: https://pulse.example.com
+          hubAddress: 127.0.0.1
+          signIn: {allowedEmails: [sam@example.com]}
+          secrets: [keys]
+          image: {repository: ai-pulse, tag: check, pullPolicy: Never}
+          EOF
+          helm install ai-pulse deploy/chart -f values.yaml --wait --timeout 5m
+      - name: Pair a computer, restart, restore, upgrade, roll back
+        run: |
+          forward() {
+            pkill -f 'kubectl port-forward' || true
+            kubectl port-forward svc/ai-pulse 11450:11450 >/dev/null & kubectl port-forward svc/ai-pulse-private 11440:11440 >/dev/null &
+            for i in $(seq 30); do curl -sf http://127.0.0.1:11450/readyz >/dev/null && return; sleep 1; done; exit 1
+          }
+          try() { python3 scripts/check_server.py "$1" http://127.0.0.1:11450 ${2:-}; }
+          again() { kubectl rollout restart deploy/ai-pulse; kubectl rollout status deploy/ai-pulse --timeout=5m; forward; }
+          forward; try shut https://127.0.0.1:11440
+          mkdir agent && try pair agent/agent.json && echo '{"ReadAgentUsage":false}' > agent/settings.json && chmod -R a+rwX agent
+          docker run -d --name computer --network host --entrypoint dotnet -v "$PWD/agent:/agent" ai-pulse:check /opt/ai-pulse/AiPulse.dll --agent --data-dir /agent
+          try live; again; try same
+          kubectl exec deploy/ai-pulse -- dotnet /opt/ai-pulse/AiPulse.dll --data-dir /data --restore-hub-next harbour-pc
+          again; kubectl logs deploy/ai-pulse | grep 'Restored harbour-pc'; try same
+          helm upgrade ai-pulse deploy/chart -f values.yaml --set env.TZ=Europe/Paris --wait --timeout 5m; forward; try same
+          helm rollback ai-pulse 1 --wait --timeout 5m; forward; try same
+      - name: What the cluster says
+        if: failure()
+        run: |
+          docker logs computer || true
+          kubectl get all,pvc; kubectl describe pods | tail -40; kubectl logs --tail=80 deploy/ai-pulse; kubectl exec deploy/ai-pulse -- cat /data/logs/app.log | tail -30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-release
+          retention-days: 7
+          path: build/releases/*
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build it and start it
+        run: |
+          docker build -t ai-pulse:check .
+          cp server.env.example server.env
+          AIPULSE_IMAGE=ai-pulse:check docker compose --env-file server.env up -d --no-build
+          for i in $(seq 60); do curl -sf http://127.0.0.1:11450/readyz && exit 0; sleep 1; done
+          docker compose --env-file server.env logs; exit 1

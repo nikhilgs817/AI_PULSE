@@ -1,0 +1,44 @@
+# AI Pulse on a home server. See docs/SERVER.md.
+#
+#   1. Copy server.env.example to server.env and fill it in. Keep it to yourself: it holds secrets.
+#   2. docker compose --env-file server.env up -d
+#
+# The page is published on this machine only. Put your own HTTPS proxy in front of it, or set AIPULSE_DOMAIN and add
+# "--profile https" to get one with a certificate.
+name: ai-pulse
+services:
+  app:
+    image: ${AIPULSE_IMAGE:-ghcr.io/nikhilgs817/ai_pulse:8.3.0}
+    build: .
+    restart: unless-stopped
+    env_file: ${AIPULSE_ENV:-server.env}
+    ports:
+      - "127.0.0.1:11450:11450"                                # the page, for a proxy on this machine
+      - "${AIPULSE_HUB_BIND:-127.0.0.1}:11440:11440"           # your computers: a private network address, never a public one
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "dotnet", "/opt/ai-pulse/AiPulse.dll", "--check-server"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+  https:
+    profiles: [https]
+    image: caddy:2
+    restart: unless-stopped
+    command: ["caddy", "reverse-proxy", "--from", "${AIPULSE_DOMAIN:-localhost}", "--to", "app:11450"]
+    ports:
+      - "443:443"
+      - "80:80"
+    volumes:
+      - caddy:/data
+    depends_on: [app]
+volumes:
+  data:
+  caddy:

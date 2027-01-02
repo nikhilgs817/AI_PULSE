@@ -1,0 +1,52 @@
+# AI Pulse. Secrets are never written here: they live in Kubernetes Secrets that you name under `secrets`.
+# See docs/SERVER.md.
+publicUrl: ""                 # the address people open; taken from ingress.host when empty
+signIn:
+  allowedEmails: []           # who may come in; empty lets nobody in
+  sessionHours: 24
+  oidc:
+    issuer: ""                # empty: Google
+  gateway:                    # instead of OIDC, when a gateway such as Cloudflare Access signs people in
+    jwksUrl: ""
+    audience: ""
+    issuer: ""
+    header: ""
+
+# The address your computers use for this server, with a port when it isn't 11440. It goes into the pairing files.
+hubAddress: ""
+hubNetwork: Private LAN       # or VPN
+
+# Kubernetes Secrets whose keys become settings: AIPULSE_OIDC_CLIENT_ID, AIPULSE_OIDC_CLIENT_SECRET, AIPULSE_SESSION_KEY,
+# and if you use them ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY and AIPULSE_ALERT_WEBHOOK.
+secrets: []
+
+image:
+  repository: ghcr.io/nikhilgs817/ai_pulse
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+fullnameOverride: ""
+labels: {}
+annotations: {}
+env: {}
+service:
+  type: ClusterIP
+private:                      # port 11440, for your computers
+  enabled: true
+  type: ClusterIP             # LoadBalancer or NodePort lets computers outside the cluster reach it. Private network only
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  annotations: {}
+  tlsSecret: ""
+persistence:
+  size: 10Gi              # history and daily copies of every computer
+  storageClass: ""
+  existingClaim: ""
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 1Gi

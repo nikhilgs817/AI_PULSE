@@ -38,3 +38,24 @@ jobs:
           path: build/release-upload
       - name: Verify signatures receipt, upload and publish release files
         run: python3 scripts/publish_verified_release.py publish
+  # The image comes from the same source as the published files. amd64 and arm64.
+  image:
+    needs: publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Build and push the image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx build --platform linux/amd64,linux/arm64 -t "$IMAGE:${TAG#v}" -t "$IMAGE:latest" --push .

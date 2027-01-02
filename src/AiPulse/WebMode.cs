@@ -45,12 +45,14 @@ internal static class WebMode
     }
     static string? Value(string[] args,string name){int i=Array.IndexOf(args,name);return i<0?null:i+1<args.Length&&!args[i+1].StartsWith("--",StringComparison.Ordinal)?args[i+1]:throw new ArgumentException("Pass "+name+" followed by a value.");}
 
+    internal static int Port(string[] args)=>int.TryParse(Value(args,"--port"),out int wanted)&&wanted is >0 and <=65535?wanted:DefaultPort;
+
     internal static int Run(string[] args)
     {
         bool demo=args.Contains("--demo")||Named(args,"AI Pulse demo"),own=!demo&&Opens(args)&&!Named(args,"AI Pulse new look");
         string source=Path.GetFullPath(Value(args,own?"--data-dir":"--source")??Paths.DefaultRoot);
         string root=own?source:demo?Path.Combine(Path.GetTempPath(),"ai-pulse-demo-"+Environment.ProcessId):Path.GetFullPath(Value(args,"--data-dir")??Path.TrimEndingDirectorySeparator(Paths.DefaultRoot)+" new look");
-        int port=int.TryParse(Value(args,"--port"),out int wanted)&&wanted is >0 and <=65535?wanted:DefaultPort;bool window=!args.Contains("--no-window");
+        int port=Port(args);bool window=!args.Contains("--no-window");
         if(demo)foreach(var old in Directory.EnumerateDirectories(Path.GetTempPath(),"ai-pulse-demo-*"))
             // A demo that was ended by force leaves its folder behind. Its number is the process that made it.
             if(int.TryParse(Path.GetFileName(old)["ai-pulse-demo-".Length..],out int id)&&!Alive(id))try{Directory.Delete(old,true);}catch(Exception e)when(e is IOException or UnauthorizedAccessException){}
@@ -116,22 +118,24 @@ internal static class WebMode
     {
         var builder=WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
-        builder.WebHost.ConfigureKestrel(k=>{k.Listen(IPAddress.Loopback,port);k.AddServerHeader=false;k.Limits.MaxRequestBodySize=1024*1024;});
-        var app=builder.Build();var access=api.Access;
+        builder.WebHost.ConfigureKestrel(k=>{k.Listen(api.Server==null?IPAddress.Loopback:IPAddress.Any,port);k.AddServerHeader=false;k.Limits.MaxRequestBodySize=1024*1024;});
+        var app=builder.Build();var access=api.Access;var server=api.Server;
         app.Use(async(context,next)=>
         {
             var h=context.Response.Headers;
             h.ContentSecurityPolicy="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
             h.XContentTypeOptions="nosniff";h["Referrer-Policy"]="no-referrer";h.CacheControl="no-store";h["Cross-Origin-Resource-Policy"]="same-origin";
+            // On a server the door answers first: nobody reaches anything below without being signed in and on the list.
+            if(server!=null&&!await server.Door.Opens(context,server.Ready))return;
             // Another site can neither read this page through a changed DNS name nor send it commands.
             string host=context.Request.Host.Value??"";
-            bool remote=access!=null&&string.Equals(host,access.Host,StringComparison.OrdinalIgnoreCase);
-            if(!remote&&host!="127.0.0.1:"+port&&host!="localhost:"+port){context.Response.StatusCode=403;return;}
+            bool remote=server==null&&access!=null&&string.Equals(host,access.Host,StringComparison.OrdinalIgnoreCase);
+            if(server==null&&!remote&&host!="127.0.0.1:"+port&&host!="localhost:"+port){context.Response.StatusCode=403;return;}
             // Through the tunnel every request carries Cloudflare's token, and every one is checked.
             if(remote&&!await access!.Allows(context.Request.Headers["Cf-Access-Jwt-Assertion"].ToString(),context.RequestAborted)){context.Response.StatusCode=403;await context.Response.WriteAsync("Sign in with an account that is allowed here.");return;}
             context.Items[Away]=remote;
             bool post=HttpMethods.IsPost(context.Request.Method);string origin=context.Request.Headers.Origin.ToString();
-            if(origin!=""&&!string.Equals(origin,(remote?"https://":"http://")+host,StringComparison.OrdinalIgnoreCase)||post&&context.Request.Headers["X-AI-Pulse"]!="1"||context.Request.Headers["Sec-Fetch-Site"].ToString() is "cross-site" or "same-site"&&context.Request.Path!="/"){context.Response.StatusCode=403;return;}
+            if(origin!=""&&!string.Equals(origin,server!=null?server.Door.Url:(remote?"https://":"http://")+host,StringComparison.OrdinalIgnoreCase)||post&&context.Request.Headers["X-AI-Pulse"]!="1"||context.Request.Headers["Sec-Fetch-Site"].ToString() is "cross-site" or "same-site"&&context.Request.Path!="/"){context.Response.StatusCode=403;return;}
             // Command Center only looks: that must not keep the program open after its window is closed.
             if(context.Request.Path.StartsWithSegments("/api")&&!context.Request.Headers.ContainsKey("X-AI-Pulse-Reader"))api.LastRequest=J.Now;
             try{await next();}
@@ -148,10 +152,13 @@ internal static class WebMode
         }
         app.MapGet("/health",()=>Results.Json(new{app="ai-pulse",version=Version,mode=api.Mode,tray=Tray.Ready},Json));
         app.MapGet("/api/{page}",async(string page,HttpContext context)=>Results.Json(await api.Get(page,context.Request.Query,context.RequestAborted),Json));
+        // A server has no screen to open a folder on, so its files are downloaded.
+        if(server!=null)app.MapGet("/file/{name}",(string name)=>api.Made(name) is {} file?Results.File(file,"application/octet-stream",Path.GetFileName(file)):Results.NotFound());
         app.MapPost("/api/do/{action}",async(string action,HttpContext context)=>
         {
             using var body=await JsonDocument.ParseAsync(context.Request.Body,cancellationToken:context.RequestAborted);
             if(context.Items[Away] is true&&CfAccess.Refuses(action,body.RootElement))return Results.Json(new{error="This can only be done on the computer AI Pulse runs on."},Json,statusCode:403);
+            if(server!=null&&WebServer.Refuses(action))return Results.Json(new{error="This can't be done from the page of a server. The server guide shows how."},Json,statusCode:403);
             return Results.Json(await api.Do(action,body.RootElement,context.RequestAborted),Json);
         });
         return app;

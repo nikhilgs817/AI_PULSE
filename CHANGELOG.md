@@ -2,6 +2,17 @@
 
 Every release says why it exists, what changed and what it does not do. The table at the end of the [README](README.md#release-revision-history) is the short version. Dates are when the version reached the source. [GitHub Releases](https://github.com/nikhilgs817/AI_PULSE/releases) lists the published downloads.
 
+## 8.3.0 - 2027-01-02 - AI Pulse on a server
+
+- **Why.** The hub had to live on one of your own computers, and that computer had to stay on. The page could only be opened from elsewhere through a tunnel to it.
+- **One container for the page and the hub.** An image for amd64 and arm64, a Compose file and a Helm chart. Your computers connect out to it and keep their readings while it is away. [Set it up](docs/SERVER.md).
+- **Closed by default.** Everybody signs in with Google or another OpenID Connect provider, or through a gateway such as Cloudflare Access, and must be on your list. With anything missing, nobody gets in and the page says which setting is missing.
+- **Add a computer from the browser.** The server's page makes the pairing file and downloads it. Reports and exports are downloads there too.
+- **Put a computer's history back** with one command and a restart. The history it replaces is kept.
+- **New guides.** A shorter README, one user guide for the current interface, and separate pages for installing, connecting, operating and how it is built. Older notes moved to `docs/archive`.
+- **Upgrade.** Install over 8.2. Nothing changes on your computers.
+- **Not done.** Deleting files, keys and Google Drive are not offered on a server. One container runs at a time: a second copy must not write to the same history.
+
 ## 8.2.0 - 2027-01-02 - Red Hat servers
 
 - **Why.** Linux had a package for Ubuntu only, and adding a computer to a hub needed its desktop.

@@ -1,0 +1,16 @@
+{{- $app := dict "port" 11450 "privatePort" 11440 "uid" 10001 "dataPath" "/data" "health" "/healthz" "ready" "/readyz" }}
+{{- $url := .Values.publicUrl }}
+{{- if and (not $url) .Values.ingress.enabled .Values.ingress.host }}{{- $url = printf "https://%s" .Values.ingress.host }}{{- end }}
+{{- $env := dict
+  "AIPULSE_HUB_ADDRESS" .Values.hubAddress
+  "AIPULSE_HUB_NETWORK" .Values.hubNetwork
+  "AIPULSE_PUBLIC_URL" $url
+  "AIPULSE_ALLOWED_EMAILS" (join "," .Values.signIn.allowedEmails)
+  "AIPULSE_SESSION_HOURS" .Values.signIn.sessionHours
+  "AIPULSE_OIDC_ISSUER" .Values.signIn.oidc.issuer
+  "AIPULSE_GATEWAY_JWKS_URL" .Values.signIn.gateway.jwksUrl
+  "AIPULSE_GATEWAY_AUDIENCE" .Values.signIn.gateway.audience
+  "AIPULSE_GATEWAY_ISSUER" .Values.signIn.gateway.issuer
+  "AIPULSE_GATEWAY_HEADER" .Values.signIn.gateway.header
+}}
+{{ include "app-base.all" (dict "ctx" . "app" $app "env" $env) }}
