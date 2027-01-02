@@ -1,8 +1,8 @@
-"""Produce a Debian package with the self-contained runtime, SQLite and desktop integration.
+"""Produce a Debian package, and an RPM for Red Hat systems where rpmbuild exists, with the self-contained runtime, SQLite and desktop integration.
 Uses only Python's standard library; can run on Windows or Linux.
 """
 import io, pathlib, tarfile, time, argparse, os, hashlib, shutil, subprocess, tempfile
-p=argparse.ArgumentParser();p.add_argument('--source',default='build/linux-x64');p.add_argument('--output',default='build/releases');p.add_argument('--version',default='8.1.0');a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--source',default='build/linux-x64');p.add_argument('--output',default='build/releases');p.add_argument('--version',default='8.2.0');a=p.parse_args()
 source=pathlib.Path(a.source);out=pathlib.Path(a.output);out.mkdir(parents=True,exist_ok=True)
 assert (source/'AiPulse').is_file(),'Publish linux-x64 first'
 
@@ -37,6 +37,44 @@ for f in sorted(source.rglob('*')):
 files.append(('usr/bin/ai-pulse',b'#!/bin/sh\nexec /usr/lib/ai-pulse/AiPulse "$@"\n',0o755))
 files.append(('usr/share/applications/ai-pulse.desktop',b'[Desktop Entry]\nType=Application\nName=AI Pulse\nComment=Hardware and AI model monitoring\nExec=ai-pulse\nIcon=ai-pulse\nTerminal=false\nCategories=System;Monitor;\nStartupWMClass=AiPulse\n',0o644))
 files.append(('usr/share/pixmaps/ai-pulse.png',pathlib.Path('src/AiPulse/Assets/pulse.png').read_bytes(),0o644))
+
+def rpm():
+    # The .NET runtime is inside, so its own libraries are not looked up as dependencies and are not stripped.
+    # A server needs no desktop libraries: they are only recommended.
+    target=out/f'ai-pulse-{a.version}-1.x86_64.rpm'
+    with tempfile.TemporaryDirectory(prefix='rpm-stage-',dir=source.parent) as staging:
+        stage=pathlib.Path(staging).resolve();tree=stage/'tree'
+        for name,data,mode in files:
+            f=tree/name;f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(data);f.chmod(mode)
+        (stage/'ai-pulse.spec').write_text(f'''%global debug_package %{{nil}}
+%global __os_install_post %{{nil}}
+%global _build_id_links none
+%global _binary_payload w6.xzdio
+Name: ai-pulse
+Version: {a.version}
+Release: 1
+Summary: Local hardware and AI model monitoring dashboard
+License: MIT
+URL: https://github.com/nikhilgs817/AI_PULSE
+AutoReqProv: no
+Requires: glibc >= 2.34, libgcc, libstdc++, zlib, openssl-libs, libicu, shadow-utils
+Recommends: libX11, libICE, libSM, fontconfig, freetype
+%description
+Dashboard with bundled SQLite history and backups, and the Host Agent that sends
+this computer's readings to a hub. No separate .NET installation is needed.
+%install
+cp -a {tree}/. %{{buildroot}}/
+%files
+%defattr(-,root,root,-)
+/usr/lib/ai-pulse
+/usr/bin/ai-pulse
+/usr/share/applications/ai-pulse.desktop
+/usr/share/pixmaps/ai-pulse.png
+''')
+        subprocess.run(['rpmbuild','-bb','--quiet','--target','x86_64','--define',f'_topdir {stage}/rpm','--define',f'_rpmdir {stage}/out',str(stage/'ai-pulse.spec')],check=True)
+        shutil.copyfile(next((stage/'out').rglob('*.rpm')),target)
+    print(target);print(hashlib.sha256(target.read_bytes()).hexdigest())
+if shutil.which('rpmbuild'):rpm()
 if shutil.which('dpkg-deb'):
     # Use the native builder to handle long filenames and Debian archive details.
     target=out/f'ai-pulse_{a.version}_amd64.deb'

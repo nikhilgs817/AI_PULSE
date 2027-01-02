@@ -98,6 +98,31 @@ To upgrade, install the new DEB. To remove app files:
 sudo apt remove ai-pulse
 ```
 
+## Red Hat Enterprise Linux
+
+For RHEL 9 and 10 on x64, and systems built from it. Every build installs the package on clean AlmaLinux 9 and 10 systems. Those tests run in containers, without SELinux.
+
+```bash
+sudo dnf install https://github.com/nikhilgs817/AI_PULSE/releases/download/v8.2.0/ai-pulse-8.2.0-1.x86_64.rpm
+```
+
+On a server without a desktop, add it to your hub with one pairing file. Make the file on the hub's computer: **Settings**, then add a computer. It works once, for 10 minutes. Copy it to the server and run:
+
+```bash
+sudo ai-pulse --join-hub host-agent-pairing.json
+```
+
+- If the server doesn't know the hub's name, add `--hub-address 192.0.2.10` with the hub's own IP address. Give that computer a fixed address in your router, because the server keeps using it.
+- Add `--count-tokens` to count the tokens of Claude Code and Codex for the account that types `sudo`.
+
+The command checks that the hub answers before it installs anything. It then starts the Host Agent, which also starts after every reboot and needs no open port on the server. Where SELinux is on, its program gets the label that services need.
+
+```bash
+systemctl status aipulse-agent
+sudo ai-pulse --install-fleet agent --source-config /var/lib/aipulse-agent   # after installing a newer RPM
+sudo ai-pulse --remove-fleet agent                                          # history and pairing stay in /var/lib/aipulse-agent
+```
+
 Personal history remains in your user data folder.
 
 ## Sharing with friends and family

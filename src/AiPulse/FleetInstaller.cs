@@ -138,6 +138,8 @@ public static class FleetInstaller
         {
             if(Environment.UserName!="root")throw new UnauthorizedAccessException("Service installation requires administrator privileges");
             Directory.CreateDirectory(root);Directory.CreateDirectory(binaryRoot);File.SetUnixFileMode(root,UnixFileMode.UserRead|UnixFileMode.UserWrite|UnixFileMode.UserExecute);
+            // A running program can't be replaced, and starting a running service would keep the old one.
+            if(File.Exists("/etc/systemd/system/aipulse-"+role+".service"))Run("systemctl","stop","aipulse-"+role);
             CopyRuntime(AppContext.BaseDirectory,binaryRoot);CopyConfig(role,sourceConfig,root);
             if(relay!=null)FleetFiles.Write(Path.Combine(root,"usage-relay.json"),relay);
             try{Run("id","aipulse");}catch(IOException){Run("useradd","--system","--no-create-home","--shell","/usr/sbin/nologin","aipulse");}
@@ -148,10 +150,19 @@ public static class FleetInstaller
                 if(int.TryParse(origin,out int uid)&&uid>0&&File.ReadLines("/etc/passwd").Any(line=>line.Split(':') is var parts&&parts.Length>3&&parts[2]==uid.ToString()))account=uid.ToString();
             }
             Run("chown","-R",account,root);Run("chmod","-R","go-rwx",root);Run("chmod","+x",exe);
+            AllowUnderSELinux(exe);
             string unit="aipulse-"+role;
             File.WriteAllText("/etc/systemd/system/"+unit+".service",$"[Unit]\nDescription=AIPULSE {role}\nAfter=network.target\n\n[Service]\nType=simple\nUser={account}\nWorkingDirectory={root}\nEnvironment=DOTNET_EnableDiagnostics=0\nPrivateTmp=true\nExecStart={exe} --{role} --data-dir {root}\nRestart=always\nRestartSec=5\nUMask=0077\nNoNewPrivileges=true\nProtectSystem=strict\nProtectHome=read-only\nReadWritePaths={root}\n\n[Install]\nWantedBy=multi-user.target\n");
             Run("systemctl","daemon-reload");Run("systemctl","enable","--now",unit);
         }
+    }
+    /// <summary>Red Hat systems start a service freely only when its program is labelled as one. Files copied below /usr/lib are labelled as libraries.</summary>
+    static void AllowUnderSELinux(string exe)
+    {
+        if(!File.Exists("/sys/fs/selinux/enforce"))return;
+        // semanage keeps the label when the system relabels its files; small installations don't have it.
+        try{Run("semanage","fcontext","-a","-t","bin_t",exe);}catch(Exception e)when(e is IOException or System.ComponentModel.Win32Exception){}
+        Run("chcon","-t","bin_t",exe);
     }
     static void CopyConfig(string role,string source,string destination)
     {
@@ -162,10 +173,13 @@ public static class FleetInstaller
             File.WriteAllText(Path.Combine(destination,"seed-history"),"Seed retained minute history and usage on first agent start.");
         }
         // Identity and credentials survive upgrades. Config replacement is an explicit separate operation.
+        // An agent that never reached its hub has neither: its pairing code has run out, so the new file counts.
+        string saved=Path.Combine(destination,"agent.json");
+        bool unpaired=role=="agent"&&Path.GetFullPath(source)!=Path.GetFullPath(destination)&&File.Exists(saved)&&FleetFiles.Read<HostAgentConfig>(saved).HostId=="";
         foreach(string name in role=="hub"?new[]{"hub.json","hub.pfx"}:new[]{"agent.json","settings.json"})
         {
-            string target=Path.Combine(destination,name);if(File.Exists(target))continue;
-            string file=Path.Combine(source,name);if(File.Exists(file)){File.Copy(file,target);FleetFiles.Protect(target);}
+            string target=Path.Combine(destination,name);if(File.Exists(target)&&!unpaired)continue;
+            string file=Path.Combine(source,name);if(File.Exists(file)){File.Copy(file,target,true);FleetFiles.Protect(target);}
         }
     }
     static void CopyRuntime(string source,string destination)
