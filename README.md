@@ -48,6 +48,7 @@ Choose a matching build from [GitHub Releases](https://github.com/nikhilgs817/AI
 
 - **Windows x64** — Run the setup EXE or extract a portable ZIP.
 - **Ubuntu Desktop x64** — Install the DEB with your package manager.
+- **Red Hat (RHEL 9, 10)** — Install the RPM. [Steps, also for a server without a desktop](docs/INSTALLATION.md#red-hat-enterprise-linux).
 - **Linux portable** — Allow execution on the AppImage before opening it.
 
 The app bundles its .NET runtime, interface and SQLite database engine. **You do not install Python, Docker, .NET or a database server to use it.** Ubuntu still relies on standard OS libraries, resolved by the package manager. The database is created automatically on first launch.
@@ -165,6 +166,7 @@ This table follows source revisions, including previews. [GitHub Releases](https
 
 | Version | What changed |
 |---|---|
+| [8.2.0](CHANGELOG.md) | An RPM for Red Hat servers, and one command that adds a server to your hub. |
 | [8.1.0](CHANGELOG.md) | The same page on your own web address, behind Cloudflare Access with a list of people. Starts quietly at sign-in. |
 | [8.0.1](CHANGELOG.md) | "Look for a new version" works again, and says when there is no release and when GitHub can't be reached. |
 | [8.0.0](docs/NEW-LOOK.md) | A new interface in the same look, an Automation Hub where every background job can be seen and started, also from Command Center, and deep sensors that ask for permission only once. |

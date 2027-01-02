@@ -2,6 +2,17 @@
 
 Every release says why it exists, what changed and what it does not do. The table at the end of the [README](README.md#release-revision-history) is the short version. Dates are when the version reached the source. [GitHub Releases](https://github.com/nikhilgs817/AI_PULSE/releases) lists the published downloads.
 
+## 8.2.0 - 2027-01-02 - Red Hat servers
+
+- **Why.** Linux had a package for Ubuntu only, and adding a computer to a hub needed its desktop.
+- **An RPM for RHEL 9 and 10.** Desktop libraries are only recommended, so it also fits a server without a screen. [Install it](docs/INSTALLATION.md#red-hat-enterprise-linux).
+- **One command adds a server to your hub.** `sudo ai-pulse --join-hub <pairing file>` checks that the hub answers, installs the Host Agent and waits until the hub accepts it. `--hub-address` helps when the server doesn't know the hub's name.
+- **SELinux.** The service program gets the label a service needs.
+- **Fixed: updating a Linux Host Agent.** Installing over a running one failed, because Linux doesn't replace a running program. It is now stopped first.
+- **Fixed: a second try after a failed pairing.** The old, expired code was kept and the new pairing file ignored.
+- **Upgrade.** Install over 8.1. Nothing changes on Windows.
+- **Not done.** Tested on AlmaLinux 9 and 10 in containers, which have no SELinux and no graphics card.
+
 ## 8.1.0 - 2027-01-01 - The same page on your own web address
 
 - **Why.** The page answered only on the computer it runs on, and only while its window had been opened once. To look from another computer or a phone you needed something else.
